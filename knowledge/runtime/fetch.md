@@ -34,6 +34,11 @@ Unknown fields and malformed options are rejected before the request.
 
 ## Server (REST, GraphQL, WebSocket routes)
 
+Experimental REST and GraphQL background jobs also support the assigned
+`fetch-json` form with a dotted URL path and optional options path; failures
+fail the job instead of returning an HTTP response. See
+[Background jobs](background-jobs.md) for restrictions and shutdown behavior.
+
 ```rune
 @Values
 weather_url = "https://api.open-meteo.com/v1/forecast?latitude=49.28&longitude=-123.12&current=temperature_2m"

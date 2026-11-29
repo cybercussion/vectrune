@@ -4,7 +4,7 @@ This page describes the current direction for Vectrune execution semantics acros
 
 ## Overview
 
-Vectrune currently has two execution-facing entry points:
+Vectrune currently has three execution-facing entry points:
 
 - `.rune` documents with `run:` blocks
 - `.vect` interactive scripts executed directly by the CLI
@@ -23,6 +23,11 @@ Rune `run:` blocks currently execute through the core runtime and are optimized 
 - server-side response handling
 
 This path is mature for app behavior, but much of its step execution still originates from string-like command forms.
+Experimental background jobs use a restricted, prevalidated step executor
+because the legacy path does not yet report every failure reliably. Both paths
+use `src/object_syntax.rs` for portable object and array expressions. Jobs
+compile those expressions before execution and propagate evaluation errors;
+this is an incremental shared component, not yet a unified interpreter.
 
 ### `.vect` prototype execution
 
@@ -36,6 +41,9 @@ Current behavior includes:
 - output interpolation such as `stdio -> "Hello {name}"`
 
 The `.vect` runner already uses a more structured interpreter shape than the current Rune `run:` path.
+Its `ExecProgram` and runtime offer a potential foundation for convergence, but
+cannot simply replace Rune app execution: app context, builtin failure
+semantics, lifecycle, and HTTP-specific control flow still need integration.
 
 ### `.vectrune` prototype execution
 
@@ -130,5 +138,4 @@ Current implementation anchors include:
 - `src/main.rs`
 - `tests/integration_vect_cli.rs`
 - `tests/integration_vectrune_cli.rs`
-
 

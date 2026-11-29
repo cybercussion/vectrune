@@ -1,0 +1,18 @@
+version = 1
+
+[package]
+name = "example-health"
+version = "0.1.0"
+description = "Example reusable liveness route"
+authors = ["Vectrune contributors"]
+license = "MIT"
+readme = "README.md"
+keywords = ["rest", "health"]
+
+[compatibility]
+vectrune = ">=0.3.13"
+hosts = ["native"]
+app_types = ["REST"]
+
+[exports]
+health = "health.rune"

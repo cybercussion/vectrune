@@ -13,7 +13,7 @@ fn ignored(entry: &walkdir::DirEntry) -> bool {
         && entry.file_type().is_dir()
         && matches!(
             entry.file_name().to_str(),
-            Some("target" | "node_modules" | ".git" | ".venv" | "_site" | "dist" | "build")
+            Some("target" | "node_modules" | ".git" | ".venv" | ".vectrune" | "_site" | "dist" | "build")
         )
 }
 
@@ -54,13 +54,14 @@ fn inputs(path: &Path, seen: &mut HashSet<PathBuf>) {
                 if let Some(import) = line.trim().strip_prefix("import ") {
                     let import = import.trim();
                     if import.starts_with('"') && import.ends_with('"') {
-                        inputs(
-                            &path
-                                .parent()
-                                .unwrap_or(Path::new("."))
-                                .join(&import[1..import.len() - 1]),
-                            seen,
-                        );
+                        let base = path.parent().unwrap_or(Path::new("."));
+                        let import = &import[1..import.len() - 1];
+                        let resolved = if let Some(package) = import.strip_prefix("pkg:") {
+                            crate::packages::resolve_import(base, package).ok()
+                        } else {
+                            Some(base.join(import))
+                        };
+                        if let Some(resolved) = resolved { inputs(&resolved, seen); }
                     }
                 }
             }
@@ -70,6 +71,10 @@ fn inputs(path: &Path, seen: &mut HashSet<PathBuf>) {
 
 pub fn snapshot(path: &Path) -> BTreeMap<PathBuf, Option<u64>> {
     let mut files = HashSet::new();
+    if let Some(root) = crate::packages::project_root(path) {
+        files.insert(root.join("vectrune.toml"));
+        files.insert(root.join("vectrune.lock"));
+    }
     // Watch sibling fixtures when the entry is a file as well as its external imports.
     inputs(
         if path.is_dir() {

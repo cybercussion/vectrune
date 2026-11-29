@@ -1,0 +1,5 @@
+#!RUNE
+
+@Route/GET/health
+run:
+    respond 200 "OK"

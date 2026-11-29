@@ -463,8 +463,7 @@ pub async fn call_builtin(
 
     // User-defined function invocation
     if let Some(serde_json::Value::Array(_)) = ctx.get(&format!("func:{}", name)) {
-        invoke_func(app_state, name, ctx, args, assign_to).await;
-        return BuiltinResult::Ok
+        return invoke_func(app_state, name, ctx, args, assign_to).await;
     }
 
     match name {

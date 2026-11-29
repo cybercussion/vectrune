@@ -1,0 +1,29 @@
+@App
+name = Background Job Demo
+type = REST
+host = 127.0.0.1
+port = 3000
+
+@Route/GET /health
+run:
+    respond 200 "OK"
+
+@Values
+startup_data = "{\"message\":\"ready\"}"
+
+@BackgroundJob/startup
+mode = once
+run:
+    parse-json startup_data
+    event = "startup"
+    details = { service: "Background Job Demo", events: ["startup", "ready"] }
+    event_json = to-string details
+    log "Starting {details.service}: {event} ({body.message})"
+    log "Background job started"
+
+@BackgroundJob/heartbeat
+mode = interval
+interval_ms = 5000
+on_failure = stop
+run:
+    log "Background heartbeat"

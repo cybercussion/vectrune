@@ -32,6 +32,10 @@ pub enum LoadError {
     ImportCycle { path: String },
     #[error("Test file {path} is excluded from application loading; use `vectrune test` to load .test.rune files")]
     TestImport { path: String },
+    #[error("Failed to resolve package import {path}: {message}")]
+    PackageImport { path: String, message: String },
+    #[error("Package section collision at @{section}: {first} and {second}")]
+    PackageCollision { section: String, first: String, second: String },
 }
 
 pub fn load_rune_document_from_path(path: &Path) -> Result<RuneDocument, LoadError> {
@@ -148,7 +152,7 @@ fn load_rune_document_from_path_inner(
             })?
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|entry| {
-                entry.is_dir()
+                (entry.is_dir() && entry.file_name().is_none_or(|name| name != ".vectrune"))
                     || (entry.extension().and_then(|ext| ext.to_str()) == Some("rune")
                         && !is_test_source(entry)
                         && !entry.canonicalize().is_ok_and(|path| is_test_source(&path)))
@@ -161,7 +165,7 @@ fn load_rune_document_from_path_inner(
         };
         for entry in entries {
             let imported = load_rune_document_from_path_inner(&entry, visiting, loaded, false)?;
-            doc.merge(imported);
+            merge_loaded(&mut doc, imported)?;
         }
         Ok(doc)
     } else {
@@ -201,10 +205,32 @@ fn load_rune_document_from_content_inner(
         sections: Vec::new(),
     };
     for import_path in imports {
-        let resolved = base_dir.join(import_path);
+        let resolved = if let Some(package) = import_path.strip_prefix("pkg:") {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                crate::packages::resolve_import(base_dir, package).map_err(|error| LoadError::PackageImport {
+                    path: import_path.clone(), message: format!("{error:#}"),
+                })?
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                return Err(LoadError::PackageImport {
+                    path: import_path.clone(), message: "Package imports are not supported on this host".into(),
+                });
+            }
+        } else {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                crate::packages::resolve_relative(base_dir, &import_path).map_err(|error| LoadError::PackageImport {
+                    path: import_path.clone(), message: format!("{error:#}"),
+                })?
+            }
+            #[cfg(target_arch = "wasm32")]
+            { base_dir.join(&import_path) }
+        };
         let imported =
             load_rune_document_from_path_inner(&resolved, visiting, loaded, allow_tests)?;
-        doc.merge(imported);
+        merge_loaded(&mut doc, imported)?;
     }
 
     let current = parse_rune_with_source(&stripped_content, Some(source_name.to_string()))
@@ -212,8 +238,30 @@ fn load_rune_document_from_content_inner(
             path: source_name.to_string(),
             source,
         })?;
-    doc.merge(current);
+    merge_loaded(&mut doc, current)?;
     Ok(doc)
+}
+
+fn merge_loaded(doc: &mut RuneDocument, other: RuneDocument) -> Result<(), LoadError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    for section in &other.sections {
+        if let (Some(source), Some(existing)) = (
+            section.source_file.as_ref(),
+            doc.sections.iter().find(|existing| existing.path == section.path),
+        ) {
+            if let Some(first) = &existing.source_file {
+                let owner_a = crate::packages::package_owner(Path::new(first));
+                let owner_b = crate::packages::package_owner(Path::new(source));
+                if owner_a.is_some() && owner_b.is_some() && owner_a != owner_b {
+                    return Err(LoadError::PackageCollision {
+                        section: section.path.join("/"), first: first.clone(), second: source.clone(),
+                    });
+                }
+            }
+        }
+    }
+    doc.merge(other);
+    Ok(())
 }
 
 fn extract_imports(content: &str, source_name: &str) -> Result<(Vec<String>, String), LoadError> {

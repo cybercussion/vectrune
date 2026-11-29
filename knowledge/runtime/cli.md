@@ -14,6 +14,83 @@ Common entrypoints include:
 - `vectrune <script.rune> --merge-with <spec>`
 - `vectrune --ai <prompt>`
 
+## Git dependencies (experimental)
+
+The native CLI can install direct and transitive Git dependencies without running installation
+scripts or fetching packages during compilation. Git must be installed. For
+example (replace the URL and tag with an existing repository):
+
+```sh
+vectrune deps add https://github.com/example/rune-widgets.git --name widgets --tag v1.0.0
+vectrune deps install
+```
+
+`deps add` writes a version-1 `vectrune.toml`; a tag or full commit (`--rev`) is required.
+`deps install` creates `vectrune.lock` if absent, or installs the exact locked
+commits. `deps install --locked` requires an existing matching lockfile.
+After editing dependencies or deliberately moving a tag, run `vectrune deps
+update` to resolve **all** declared tags and revisions again. Commit the manifest and lockfile, not the
+`.vectrune/packages` cache. Cached files are checked against the lockfile's
+SHA-256 tree digest when imported; installation and compilation fail on
+integrity errors. Git sources support `https://`, `ssh://`, and `file://`;
+URLs must not contain passwords. Git credentials are supplied by the user's
+Git configuration, not the manifest. Git terminal prompts are disabled.
+Query strings and fragments are not accepted; `file://` is local only.
+
+Rune files can import a package with `import "pkg:widgets/widgets.rune"`.
+Package names do not namespace section names. Two different installed package
+instances defining the same section cause an error; local sections can still
+override package sections under the normal import merge rules. A package's
+`pkg:` imports use the aliases in its own manifest. Package-relative imports
+cannot escape the package. Graphs are limited to 32 levels and 256 package
+instances and cycles fail. Lockfile version 2 records each dependency path;
+version 1 direct-dependency locks continue to work and `deps update` upgrades
+them. There is no registry, version solver, executable plugin host, or `.vect`
+package import yet. The package importer runs on native hosts; WASM hosts do not resolve it.
+Installed Rune code should be trusted before running it: no sandbox is
+provided for application code.
+Formatting project files skips the installed package cache.
+Native REST and GraphQL servers support experimental supervised
+[`@BackgroundJob`](background-jobs.md) declarations with a restricted set of
+steps; they are not Kafka consumers.
+Packages may optionally include author, version, compatibility and export
+metadata in their `vectrune.toml`; inspect installed metadata with
+`vectrune deps info health` or a transitive path such as
+`vectrune deps info outer/inner`. Inspection checks cached integrity and the
+selected declaration chain, not signatures. Compatibility and exports are currently
+informational, not enforced. See the [package metadata guide](packages.md) for
+the format, validation rules, and authoring example.
+Optionally add `--signer FULL_PRIMARY_KEY_FINGERPRINT` to require an OpenPGP
+signature. The author key must already be independently verified and present
+in the local GnuPG keyring. Signed dependencies are fetched and reverified on
+every install, including cached installs; see the [signature guide](packages.md#optional-openpgp-signature-verification)
+for tag and commit rules, transitive trust limitations, and offline behavior.
+Use `vectrune deps install --locked --require-signed` or
+`vectrune deps update --require-signed` to require a signer and verify the
+signature for every dependency edge. The flag is per invocation and does not
+provide a consumer-approved transitive signer allowlist.
+For a consumer-controlled graph-wide allowlist, supply one or more
+`--trusted-signer FULL_PRIMARY_KEY_FINGERPRINT` flags to `deps install` or
+`deps update`. This also requires every edge to be signed. The flags apply
+only to that invocation and do not authorize native code.
+
+For a runnable local example on macOS or Linux:
+
+```sh
+demo="$(mktemp -d)"
+mkdir "$demo/library" "$demo/app"
+git -C "$demo/library" init -q
+printf '@Config/shared\nvalue = hello\n' > "$demo/library/shared.rune"
+git -C "$demo/library" add shared.rune
+git -C "$demo/library" -c user.name=Example -c user.email=example@example.invalid commit -qm initial
+git -C "$demo/library" tag v1
+cd "$demo/app"
+vectrune deps add "file://$demo/library" --name shared --tag v1
+vectrune deps install
+printf 'import "pkg:shared/shared.rune"\n@App\nname = Example\n' > app.rune
+vectrune app.rune -o json
+```
+
 Experimental persistent storage commands are `vectrune db` and `vectrune events`.
 They support direct files, named datasource configuration and remote standalone
 servers. See [Rune DB and Vect Event](storage.md) and

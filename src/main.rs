@@ -10,7 +10,12 @@ mod crud_web_fe;
 mod execution;
 mod lambda_main;
 mod memory;
+#[allow(dead_code)]
+mod native_artifact;
 mod object_syntax;
+mod packages;
+mod background_jobs;
+mod service_supervisor;
 mod storage;
 mod rune_ast;
 mod rune_parser;
@@ -46,6 +51,7 @@ async fn main() -> anyhow::Result<()> {
         .subcommands(cli::developer::commands())
         .subcommands(cli::storage::commands())
         .subcommand(cli::ascii::command())
+        .subcommand(cli::deps::command())
         .subcommand(cli::tvos::command())
         .arg(
             Arg::new("SCRIPT")
@@ -352,6 +358,10 @@ async fn main() -> anyhow::Result<()> {
         return cli::ascii::run(args);
     }
 
+    if let Some(("deps", args)) = matches.subcommand() {
+        return cli::deps::run(args);
+    }
+
     if let Some(("tvos", args)) = matches.subcommand() {
         set_log_level(LogLevel::Error, true);
         crate::util::set_log_stderr();
@@ -647,6 +657,14 @@ async fn main() -> anyhow::Result<()> {
         }
 
         let app_type = get_app_type(&doc);
+        if output_format.is_none()
+            && doc.sections.iter().any(|section| section.path.first().is_some_and(|p| p == "BackgroundJob"))
+        {
+            anyhow::ensure!(
+                app_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("REST") || kind.eq_ignore_ascii_case("GRAPHQL")),
+                "@BackgroundJob requires a REST or GraphQL app"
+            );
+        }
 
         anyhow::ensure!(
             !matches.get_flag("mute")
@@ -785,6 +803,29 @@ async fn main() -> anyhow::Result<()> {
 
             let schemas = std::sync::Arc::new(extract_schemas(&doc));
             let data_sources = std::sync::Arc::new(extract_data_sources(&doc));
+            let job_state = crate::core::AppState {
+                doc: std::sync::Arc::new(doc.clone()),
+                schemas: schemas.clone(),
+                data_sources: data_sources.clone(),
+                path: rune_dir.clone(),
+            };
+            let jobs = background_jobs::compile(&job_state)?;
+            if !jobs.is_empty() {
+                let host_address = format!("{}:{}", effective_host, effective_port);
+                let listener = TcpListener::bind(&host_address).await?;
+                let prepared = background_jobs::Prepared {
+                    label: script_paths[0].to_string(),
+                    listener,
+                    state: job_state,
+                    jobs,
+                };
+                if background_jobs::run(vec![prepared], watch_rx.as_ref()).await? {
+                    log(LogLevel::Info, "File change detected. Restarting server...");
+                    if let Some(rx) = &watch_rx { while rx.try_recv().is_ok() {} }
+                    continue;
+                }
+                break;
+            }
             if app_type.as_deref().is_some_and(|v| v.eq_ignore_ascii_case("rune-db") || v.eq_ignore_ascii_case("vect-event")) {
                 storage::server::validate(&crate::core::AppState { doc: std::sync::Arc::new(doc.clone()), schemas: schemas.clone(), data_sources: data_sources.clone(), path: rune_dir.clone() }, effective_host)?;
             }

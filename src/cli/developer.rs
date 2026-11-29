@@ -83,7 +83,7 @@ pub fn discover_files(path: &Path) -> Result<Vec<PathBuf>> {
                 || !entry.file_type().is_dir()
                 || !matches!(
                     entry.file_name().to_str(),
-                    Some("target" | "node_modules" | ".git" | ".venv" | "_site" | "dist" | "build")
+                    Some("target" | "node_modules" | ".git" | ".venv" | ".vectrune" | "_site" | "dist" | "build")
                 )
         })
     {
@@ -106,7 +106,8 @@ pub fn discover_files(path: &Path) -> Result<Vec<PathBuf>> {
 pub fn project_files(path: &Path) -> Result<Vec<PathBuf>> {
     let mut files = std::collections::BTreeSet::new();
     for entry in discover_files(path)? {
-        files.extend(crate::rune_parser::load_rune_test_source_paths(&entry)?);
+        files.extend(crate::rune_parser::load_rune_test_source_paths(&entry)?
+            .into_iter().filter(|path| !crate::packages::is_installed_source(path)));
     }
     Ok(files.into_iter().collect())
 }

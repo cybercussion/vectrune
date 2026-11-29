@@ -246,6 +246,13 @@ Current import behavior:
 - imported sections are merged first, then the current file is merged on top
 - later local key-value assignments override imported key-value assignments when section paths match
 
+The native loader also supports locked Git dependencies via
+`import "pkg:widgets/widgets.rune"`. Package names identify sources, not Rune
+section namespaces; distinct installed package instances defining the same
+section cause an error, while local overrides retain normal merge behavior. See
+[Git dependencies](../runtime/cli.md#git-dependencies-experimental)
+for setup and current limitations.
+
 Import declarations are handled by a pre-parse loading step. They are not normal runtime statements.
 
 Section key-value pairs may also use inline object literals, including empty objects.
@@ -330,6 +337,22 @@ A step may be:
 - a builtin call like `parse-json`
 - a response command like `respond 200 user`
 - a conditional block using `if ...`
+
+In native backend execution, a `func` invocation propagates builtin errors
+from its steps to its caller, stopping the surrounding `run:` block. For
+example, `func read_config load-rune missing.rune` followed by `read_config`
+fails the enclosing run if the file cannot be loaded. A function's explicit
+`respond` remains its result value rather than ending the caller's run; this
+is distinct from a builtin error. Do not treat HTTP-style responses as a
+general message acknowledgement or delivery guarantee.
+
+When a native arithmetic operand invokes a builtin, separate the arithmetic
+operator with whitespace: `next_id = books.max it.id + 1`. An error, explicit
+response, or non-numeric result from that operand stops the enclosing run
+rather than being ignored or invoking the command again as a fallback.
+Operators inside quoted arguments and unspaced path or URL components are not
+treated as separators for command operands. Numeric expressions still support
+operators without spaces.
 
 ## Context and path lookup
 

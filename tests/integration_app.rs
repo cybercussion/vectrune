@@ -53,6 +53,63 @@ run:
 }
 
 #[tokio::test]
+async fn native_function_failure_stops_rest_route() {
+    let app = build_router_from_str(
+        r#"@App
+type = REST
+@Route/GET /failure
+run:
+    func fail load-rune
+    fail
+    respond 200 "incorrect success"
+"#,
+    )
+    .await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/failure")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert_eq!(body.as_ref(), b"missing filename");
+}
+
+#[tokio::test]
+async fn builtin_failure_inside_arithmetic_stops_rest_route() {
+    let app = build_router_from_str(
+        r#"@App
+type = REST
+@Route/GET /failure
+run:
+    value = load-rune missing.rune + 1
+    respond 200 "incorrect success"
+"#,
+    )
+    .await;
+    let response = app
+        .oneshot(
+            Request::builder()
+                .uri("/failure")
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    assert!(String::from_utf8_lossy(&body).contains("load-rune error"));
+}
+
+#[tokio::test]
 async fn respond_interpolates_context_and_pretty_json() {
     let app = build_router_from_str(include_str!("../examples/beginner/app.rune")).await;
     let response = app.oneshot(Request::builder()

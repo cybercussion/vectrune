@@ -72,7 +72,11 @@ fn resolve_sources_attribute(value: &str) -> Result<String, ParseError> {
             .map_err(|error| ParseError(format!("Cannot read Rune source '{}': {}", path.display(), error)))?;
         // Keep source braces literal through any nested component interpolation.
         let code = code.replace('{', "\u{E000}").replace('}', "\u{E001}");
-        let name = path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/");
+        let name = match path.strip_prefix(root) {
+            Ok(relative) => relative.to_string_lossy().replace('\\', "/"),
+            Err(_) => crate::packages::source_display_path(path)
+                .unwrap_or_else(|| path.to_string_lossy().replace('\\', "/")),
+        };
         Ok(serde_json::json!({ "path": name, "code": code }))
     }).collect();
     Ok(serde_json::to_string(&files?).unwrap())

@@ -302,6 +302,14 @@ mod formatting_tests {
 }
 
 pub async fn build_rest_router(state: AppState) -> Router {
+    build_rest_router_inner(state, false).await.expect("unchecked REST router construction")
+}
+
+pub async fn build_rest_router_for_jobs(state: AppState) -> anyhow::Result<Router> {
+    build_rest_router_inner(state, true).await
+}
+
+async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow::Result<Router> {
     // Initialize Memory from @Memory sections
     crate::core::initialize_memory_from_doc(&state.doc, &state.path).await;
 
@@ -320,7 +328,17 @@ pub async fn build_rest_router(state: AppState) -> Router {
         .find(|s| s.path.first().map(|p| p.as_str()) == Some("App"))
     {
         if let Some(run_steps) = app_section.series.get("run") {
-            let _ = execute_steps(state.clone(), run_steps.clone(), None, None).await;
+            if check_startup {
+                let mut context = crate::builtins::Context::new();
+                match crate::core::execute_steps_outcome(state.clone(), run_steps, &mut context).await {
+                    crate::core::StepOutcome::Completed => {}
+                    crate::core::StepOutcome::Responded(code, _) if code < 400 => {}
+                    crate::core::StepOutcome::Responded(code, message) => anyhow::bail!("@App run failed with response {code}: {message}"),
+                    crate::core::StepOutcome::Failed(message) => anyhow::bail!("@App run failed: {message}"),
+                }
+            } else {
+                let _ = execute_steps(state.clone(), run_steps.clone(), None, None).await;
+            }
         }
         if let Some(Value::Bool(true)) = app_section.kv.get("swagger") {
             swagger_enabled = true;
@@ -555,7 +573,7 @@ pub async fn build_rest_router(state: AppState) -> Router {
     if !root_static && (not_found.enabled || not_found.custom.is_some() || not_found.config_error.is_some()) {
         router = router.fallback(move |request| not_found.clone().respond(request));
     }
-    add_token_endpoints(router, &auth_configs)
+    Ok(add_token_endpoints(router, &auth_configs))
 }
 
 fn create_handler(

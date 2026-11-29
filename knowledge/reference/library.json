@@ -59,6 +59,42 @@
   ],
   "entries": [
     {
+      "id": "background-job",
+      "category": "declarations",
+      "name": "@BackgroundJob",
+      "signature": "@BackgroundJob/name; mode = once | interval; interval_ms = N; on_failure = stop | continue; run:",
+      "summary": "Run a restricted supervised job alongside a native REST or GraphQL server.",
+      "runtime": "Experimental native REST and GraphQL CLI servers",
+      "sources": ["src/background_jobs.rs", "src/core/strict_steps.rs", "examples/api/background_jobs.rune", "tests/background_jobs.rs"],
+      "returns": "Once runs once; interval runs immediately and waits a fixed delay after each completion.",
+      "errors": "Invalid configuration or unsupported steps fail startup. Failure stops the service by default; continue reports the error and permanently stops that job.",
+      "example": "@BackgroundJob/heartbeat\nmode = interval\ninterval_ms = 5000\nrun:\n    log \"Heartbeat\"",
+      "parameters": [],
+      "aliases": [],
+      "notes": ["Quoted log, assigned and unassigned parse-json, assigned to-string and fetch-json with source paths, simple value/path assignments, and object/array assignments are supported. Each run has a fresh context seeded from @Values.", "No retry, rollback, persistence, Kafka support, or delivery guarantee. Watch restart runs once jobs again.", "Not available in Lambda, browser, or test-only router construction."],
+      "fields": [
+        {"name": "mode", "type": "once | interval", "default": "required", "description": "Explicit scheduling mode."},
+        {"name": "interval_ms", "type": "integer", "default": "required for interval", "description": "Delay from 1 to 86400000 ms after a completed run."},
+        {"name": "on_failure", "type": "stop | continue", "default": "stop", "description": "Stop the service or report the error and disable the failed job."}
+      ]
+    },
+    {
+      "id": "git-dependencies",
+      "category": "cli",
+      "name": "Git dependencies",
+      "signature": "vectrune deps add URL --name NAME (--tag TAG | --rev COMMIT) [--signer PRIMARY_FINGERPRINT] | install [--locked] [--require-signed] [--trusted-signer PRIMARY_FINGERPRINT]... | update [--require-signed] [--trusted-signer PRIMARY_FINGERPRINT]... | info NAME",
+      "summary": "Install and lock direct and transitive Git sources for native Rune package imports.",
+      "runtime": "Experimental native CLI; Git required, GnuPG required for signed dependencies",
+      "sources": ["src/packages/mod.rs", "src/packages/git.rs", "src/cli/deps.rs", "src/rune_parser.rs", "tests/dependencies.rs", "tests/signed_dependencies.rs"],
+      "returns": "Manifest, exact commit and SHA-256 lockfile, and a verified local source cache.",
+      "errors": "Reports invalid URLs, missing or stale locks, dependency cycles, package section collisions, integrity failures, and required signature verification failures.",
+      "example": "vectrune deps add https://github.com/example/rune-widgets.git --name widgets --tag v1.0.0\nvectrune deps install\n# Rune: import \"pkg:widgets/widgets.rune\"",
+      "parameters": [],
+      "aliases": [],
+      "notes": ["No package code runs during installation; imported Rune code is not sandboxed.", "Optional signer pins a trusted OpenPGP primary fingerprint; signed dependencies are fetched and verified on every install.", "--require-signed requires every edge to be signed; repeated --trusted-signer flags additionally restrict the whole graph to consumer-approved primary fingerprints. These policies apply only during that invocation and do not authorize native code.", "Optional package metadata is inspectable with deps info, including transitive paths; inspection does not reverify signatures. Compatibility and exports are informational.", "Package-local aliases select transitive dependencies; conflicting package sections fail.", "Package imports require a native loader; no plugin host yet."],
+      "fields": []
+    },
+    {
       "id": "pixel3d-tick-audio",
       "category": "games",
       "name": "Pixel-3D tick audio state",
@@ -468,7 +504,7 @@
         "src/builtins/builtin/parse_json.rs"
       ],
       "returns": "Writes parsed JSON to the assignment target, or body when unassigned, and ___last_exec_result___.",
-      "errors": "Malformed JSON raises a builtin error (HTTP 500 in a native REST request). A missing or non-string source leaves the context unchanged.",
+      "errors": "Malformed JSON raises a builtin error (HTTP 500 in a native REST request). A missing or non-string source leaves the context unchanged in legacy Rune execution, but fails a background job.",
       "example": "payload = parse-json body",
       "parameters": [
         {
@@ -584,7 +620,7 @@
         "runtime/rune-web/src/builtins/fetch.ts"
       ],
       "returns": "Writes the response (fetch: {status, body}; fetch-json: parsed JSON) to the assignment target and ___last_exec_result___.",
-      "errors": "GET only; http/https only; Default 10s timeout and 1 MiB cap, configurable per request. Native REST: 502 for upstream non-2xx/bad JSON/network errors, 504 on timeout, unless a catch handler is given. Rune-Web: failures call the catch action; browser CORS rules apply.",
+      "errors": "GET only; http/https only; Default 10s timeout and 1 MiB cap, configurable per request. Native REST: 502 for upstream non-2xx/bad JSON/network errors, 504 on timeout, unless a catch handler is given. Background jobs fail on errors and accept only assigned calls with dotted URL and optional options paths, without callbacks. Rune-Web: failures call the catch action; browser CORS rules apply.",
       "example": "weather = fetch-json weather_url",
       "parameters": [
         {
@@ -912,12 +948,13 @@
         "src/builtins/builtin/function.rs"
       ],
       "returns": "Stores steps under func:<name>. Invocations expose positional arguments as $1, $2, ... and copy non-positional context values back to the caller.",
-      "errors": "Missing function name is a builtin error.",
+      "errors": "Missing function name is a builtin error; directly surfaced builtin failures inside a function propagate to its caller, including failures from arithmetic command operands.",
       "example": "func greet log \"hello\"; respond 200 \"OK\"",
       "parameters": [],
       "aliases": [],
       "notes": [
-        "This native func facility differs from Rune-Web action declarations."
+        "This native func facility differs from Rune-Web action declarations.",
+        "An explicit response inside a function becomes its result value, not an outer HTTP response; builtin errors stop the caller."
       ],
       "fields": []
     },
@@ -948,7 +985,7 @@
         "src/builtins/builtin/coercion.rs"
       ],
       "returns": "Existing strings are preserved; other JSON values are serialized. No argument produces an empty string.",
-      "errors": "",
+      "errors": "In background jobs, exactly one existing dotted source path is required; a missing path fails the job.",
       "example": "text = to-string body",
       "parameters": [],
       "aliases": [],

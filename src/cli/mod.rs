@@ -2,6 +2,7 @@ pub mod logic_testing;
 pub mod ascii;
 mod ai;
 pub mod developer;
+pub mod deps;
 pub mod diagnostics;
 pub mod formatting;
 pub mod testing;

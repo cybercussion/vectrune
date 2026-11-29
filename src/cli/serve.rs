@@ -77,14 +77,32 @@ pub async fn run(
             if kind.eq_ignore_ascii_case("rune-db") || kind.eq_ignore_ascii_case("vect-event") {
                 crate::storage::server::validate(&state, &address_host)?;
             }
+            let jobs = crate::background_jobs::compile(&state)
+                .with_context(|| format!("invalid jobs in {}", path.display()))?;
+            prepared.push((path.clone(), address, state, jobs));
+        }
+        let mut bound = Vec::with_capacity(prepared.len());
+        for (path, address, state, jobs) in prepared {
             let listener = tokio::net::TcpListener::bind(&address)
                 .await
                 .with_context(|| format!("cannot bind {} at {address}", path.display()))?;
-            prepared.push((path.clone(), listener, state));
+            bound.push((path, listener, state, jobs));
+        }
+        let prepared = bound;
+        if prepared.iter().any(|(_, _, _, jobs)| !jobs.is_empty()) {
+            let group = prepared.into_iter().map(|(path, listener, state, jobs)| {
+                crate::background_jobs::Prepared { label: path.display().to_string(), listener, state, jobs }
+            }).collect();
+            if !crate::background_jobs::run(group, watcher.as_ref()).await? {
+                return Ok(());
+            }
+            log(LogLevel::Info, "File change detected. Restarting application group...");
+            if let Some(rx) = &watcher { while rx.try_recv().is_ok() {} }
+            continue;
         }
         let (shutdown, _) = tokio::sync::broadcast::channel::<()>(1);
         let mut servers = tokio::task::JoinSet::new();
-        for (path, listener, state) in prepared {
+        for (path, listener, state, _) in prepared {
             let router = apps::build_app_router(state).await;
             log(
                 LogLevel::Info,

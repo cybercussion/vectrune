@@ -652,19 +652,33 @@ impl Expr {
     }
 }
 
-pub fn evaluate(source: &str, resolve: &Resolver<'_>) -> Result<Value> {
-    fn normalize(value: Value) -> Value {
-        match value {
-            Value::Number(n) if n.is_i64() || n.is_u64() => Value::Number(n),
-            Value::Number(ref n) => numeric(n.as_f64().unwrap_or(f64::NAN)),
-            Value::Array(items) => Value::Array(items.into_iter().map(normalize).collect()),
-            Value::Object(items) => {
-                Value::Object(items.into_iter().map(|(k, v)| (k, normalize(v))).collect())
-            }
-            other => other,
-        }
+#[derive(Debug)]
+pub struct CompiledExpression(Expr);
+
+impl CompiledExpression {
+    pub fn compile(source: &str) -> Result<Self> {
+        parse(source).map(Self)
     }
-    Ok(normalize(parse(source)?.eval(resolve, &HashMap::new())?))
+
+    pub fn evaluate(&self, resolve: &Resolver<'_>) -> Result<Value> {
+        Ok(normalize(self.0.eval(resolve, &HashMap::new())?))
+    }
+}
+
+fn normalize(value: Value) -> Value {
+    match value {
+        Value::Number(n) if n.is_i64() || n.is_u64() => Value::Number(n),
+        Value::Number(ref n) => numeric(n.as_f64().unwrap_or(f64::NAN)),
+        Value::Array(items) => Value::Array(items.into_iter().map(normalize).collect()),
+        Value::Object(items) => {
+            Value::Object(items.into_iter().map(|(k, v)| (k, normalize(v))).collect())
+        }
+        other => other,
+    }
+}
+
+pub fn evaluate(source: &str, resolve: &Resolver<'_>) -> Result<Value> {
+    CompiledExpression::compile(source)?.evaluate(resolve)
 }
 
 /// Expand a matching-object target into concrete keys before mutably borrowing

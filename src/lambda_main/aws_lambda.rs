@@ -80,6 +80,9 @@ pub async fn cold_start(rune_path: &str) {
     use crate::core::{extract_schemas, extract_data_sources};
     use crate::rune_parser::load_rune_document_from_path;
     let doc_result = match load_rune_document_from_path(std::path::Path::new(rune_path)) {
+        Ok(doc) if doc.sections.iter().any(|section| {
+            section.path.first().is_some_and(|part| part == "BackgroundJob")
+        }) => Err("@BackgroundJob is not supported in Lambda".to_string()),
         Ok(doc) => Ok(Arc::new(doc)),
         Err(e) => Err(format!("Failed to load rune file: {}", e)),
     };

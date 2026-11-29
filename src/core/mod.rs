@@ -15,6 +15,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use crate::arithmetic::eval_arithmetic;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub mod strict_steps;
+
 #[derive(Clone)]
 pub struct AppState {
     pub doc: Arc<RuneDocument>,
@@ -345,12 +348,57 @@ pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&serde_json::Value>)
     false
 }
 
-#[async_recursion]
+/// A step sequence's explicit control flow before HTTP response conversion.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StepOutcome {
+    Completed,
+    Responded(u16, String),
+    Failed(String),
+}
+
+impl StepOutcome {
+    fn into_response(self) -> Option<(u16, String)> {
+        match self {
+            Self::Completed => None,
+            Self::Responded(code, message) => Some((code, message)),
+            Self::Failed(message) => Some((500, message)),
+        }
+    }
+}
+
+/// Executes steps without treating the final value as an HTTP response.
+///
+/// This is an experimental control-flow primitive, not a reliable background
+/// job or message acknowledgement contract: some existing builtins and
+/// expression helpers still conceal errors. See `execute_steps_inner` for the
+/// existing HTTP-oriented behavior.
+pub async fn execute_steps_outcome(
+    state: AppState,
+    steps: &[Value],
+    ctx: &mut Context,
+) -> StepOutcome {
+    execute_steps_outcome_inner(state, steps, ctx)
+        .await
+        .unwrap_or(StepOutcome::Completed)
+}
+
 pub async fn execute_steps_inner(
     state: AppState,
     steps: &[Value],
     ctx: &mut Context,
 ) -> Option<(u16, String)> {
+    match execute_steps_outcome(state, steps, ctx).await {
+        StepOutcome::Completed => resolve_last_response(steps, ctx),
+        outcome => outcome.into_response(),
+    }
+}
+
+#[async_recursion]
+async fn execute_steps_outcome_inner(
+    state: AppState,
+    steps: &[Value],
+    ctx: &mut Context,
+) -> Option<StepOutcome> {
     seed_values(&state.doc, ctx);
     for step in steps {
         match step {
@@ -393,7 +441,7 @@ pub async fn execute_steps_inner(
         }
     }
 
-    resolve_last_response(steps, ctx)
+    None
 }
 
 pub fn mutate_path(
@@ -494,6 +542,24 @@ fn is_purely_arithmetic_expression(expr: &str) -> bool {
             .all(|c| c.is_ascii_digit() || c == '.' || c.is_whitespace() || "+-*/()".contains(c))
 }
 
+fn pure_arithmetic_value(expr: &str) -> Option<serde_json::Value> {
+    let result = eval_arithmetic(expr).ok()?;
+    Some(if can_cast_to_i64(result) {
+        serde_json::Value::from(result as i64)
+    } else {
+        serde_json::Value::from(result)
+    })
+}
+
+fn resolve_simple_assignment(ctx: &Context, source: &str) -> Option<serde_json::Value> {
+    if is_purely_arithmetic_expression(source) {
+        if let Some(value) = pure_arithmetic_value(source) {
+            return Some(value);
+        }
+    }
+    resolve_path(ctx, source, None)
+}
+
 fn json_value_as_f64(value: &serde_json::Value) -> Option<f64> {
     match value {
         serde_json::Value::Number(n) => n.as_f64(),
@@ -514,8 +580,24 @@ fn is_bare_identifier_operand(operand: &str) -> bool {
 fn find_top_level_arithmetic_operator(expr: &str) -> Option<(usize, char)> {
     let mut depth = 0usize;
     let mut prev_non_ws: Option<char> = None;
+    let mut quoted = false;
+    let mut escaped = false;
 
     for (idx, ch) in expr.char_indices() {
+        if quoted {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                quoted = false;
+            }
+            continue;
+        }
+        if ch == '"' {
+            quoted = true;
+            continue;
+        }
         match ch {
             '(' => depth += 1,
             ')' => depth = depth.saturating_sub(1),
@@ -552,46 +634,62 @@ async fn resolve_numeric_operand(
     ctx: &mut Context,
     operand: &str,
     temp_label: &str,
-) -> Option<f64> {
+) -> Result<Option<f64>, StepOutcome> {
     let operand = operand.trim();
     if operand.is_empty() {
-        return None;
+        return Ok(None);
     }
 
     if let Ok(n) = operand.parse::<f64>() {
-        return Some(n);
+        return Ok(Some(n));
     }
 
     if let Some(value) = resolve_path(ctx, operand, None) {
         if let Some(n) = json_value_as_f64(&value) {
-            return Some(n);
+            return Ok(Some(n));
         }
     }
 
     if is_purely_arithmetic_expression(operand) {
-        return eval_arithmetic(operand).ok();
+        return Ok(eval_arithmetic(operand).ok());
     }
 
     if is_bare_identifier_operand(operand) {
-        return None;
+        return Ok(None);
     }
 
     let parts: Vec<String> = operand.split_whitespace().map(|s| s.to_string()).collect();
     if parts.is_empty() {
-        return None;
+        return Ok(None);
     }
 
-    let temp_var = format!("___arith_operand_{}_{}___", temp_label, ctx.len());
+    if !is_known_command_name(ctx, &parts[0]) {
+        return Ok(None);
+    }
+    let mut index = ctx.len();
+    let temp_var = loop {
+        let candidate = format!("___arith_operand_{}_{}___", temp_label, index);
+        if !ctx.contains_key(&candidate) {
+            break candidate;
+        }
+        index += 1;
+    };
     let res = call_builtin(&parts[0], &parts[1..], ctx, state, Some(temp_var.as_str())).await;
     match res {
         BuiltinResult::Ok => {
             let numeric = ctx.get(&temp_var).and_then(json_value_as_f64);
             ctx.remove(&temp_var);
-            numeric
+            match numeric {
+                Some(value) => Ok(Some(value)),
+                None => Err(StepOutcome::Failed(format!(
+                    "Arithmetic operand `{}` did not produce a number",
+                    parts[0]
+                ))),
+            }
         }
-        BuiltinResult::Respond(_, _) | BuiltinResult::Error(_) => {
+        outcome => {
             ctx.remove(&temp_var);
-            None
+            Err(handle_builtin_result(outcome).expect("non-success builtin result"))
         }
     }
 }
@@ -602,15 +700,14 @@ async fn handle_assignment(
     ctx: &mut Context,
     var: &str,
     cmd: &str,
-) -> Option<(u16, String)> {
+) -> Option<StepOutcome> {
     let var = var.strip_prefix("local ").or_else(|| var.strip_prefix("let ")).unwrap_or(var).trim();
     let compound = var.chars().last().filter(|c| "+-*/".contains(*c));
     let var = if compound.is_some() { var[..var.len() - 1].trim_end() } else { var };
     if is_value_name(&state.doc, var) {
-        return Some((
-            500,
-            format!("cannot assign to '{}': names declared in @Values are read-only", var),
-        ));
+        return Some(StepOutcome::Failed(format!(
+            "cannot assign to '{}': names declared in @Values are read-only", var
+        )));
     }
 
     if let Some(op) = compound {
@@ -619,7 +716,7 @@ async fn handle_assignment(
         }
         return match crate::object_syntax::evaluate(&format!("({var}) {op} ({cmd})"), &|name| resolve_path(ctx, name, None)) {
             Ok(value) => { mutate_path(ctx, var, value); None }
-            Err(error) => Some((500, format!("Invalid assignment expression: {error}"))),
+            Err(error) => Some(StepOutcome::Failed(format!("Invalid assignment expression: {error}"))),
         };
     }
 
@@ -627,14 +724,18 @@ async fn handle_assignment(
     if crate::object_syntax::is_structured(cmd) {
         return match crate::object_syntax::evaluate(cmd, &|name| resolve_path(ctx, name, None)) {
             Ok(value) => { mutate_path(ctx, var, value); None }
-            Err(error) => Some((500, format!("Invalid object expression: {error}"))),
+            Err(error) => Some(StepOutcome::Failed(format!("Invalid object expression: {error}"))),
         };
     }
 
     // 2. Arithmetic: var = x + y
-    if let Some(result) = try_execute_arithmetic(state, ctx, var, cmd).await {
-        mutate_path(ctx, var, result);
-        return None;
+    match try_execute_arithmetic(state, ctx, var, cmd).await {
+        Ok(Some(result)) => {
+            mutate_path(ctx, var, result);
+            return None;
+        }
+        Err(outcome) => return Some(outcome),
+        Ok(None) => {}
     }
 
     if let Some(value) = resolve_path(ctx, cmd, None) {
@@ -657,15 +758,17 @@ async fn handle_plain_command(
     state: &AppState,
     ctx: &mut Context,
     step: &str,
-) -> Option<(u16, String)> {
+) -> Option<StepOutcome> {
     let parts: Vec<String> = step.split_whitespace().map(|s| s.to_string()).collect();
     if parts.is_empty() {
         return None;
     }
 
     if !is_known_command_name(ctx, &parts[0]) {
-        if let Some(_) = try_execute_arithmetic(state, ctx, LAST_EXEC_RESULT, step).await {
-            return None;
+        match try_execute_arithmetic(state, ctx, LAST_EXEC_RESULT, step).await {
+            Ok(Some(_)) => return None,
+            Err(outcome) => return Some(outcome),
+            Ok(None) => {}
         }
     }
 
@@ -675,41 +778,14 @@ async fn handle_plain_command(
 
 /// Like execute_steps_inner but does NOT call resolve_last_response at the end.
 /// Used for conditional blocks so the outer loop continues after the if-body.
-#[async_recursion]
 pub(crate) async fn execute_steps_inner_no_fallthrough(
     state: AppState,
     steps: &[Value],
     ctx: &mut Context,
 ) -> Option<(u16, String)> {
-    seed_values(&state.doc, ctx);
-    for step in steps {
-        match step {
-            Value::String(s) => {
-                let step_str = s.trim();
-                #[cfg(not(target_arch = "wasm32"))]
-                crate::cli::testing::trace_step(step_str);
-                if let Some(eq_pos) = find_assignment_equals(step_str) {
-                    let (var, cmd) = step_str.split_at(eq_pos);
-                    let var = var.trim();
-                    let cmd = cmd[1..].trim();
-                    if let Some(resp) = handle_assignment(&state, ctx, var, cmd).await {
-                        return Some(resp);
-                    }
-                } else {
-                    if let Some(resp) = handle_plain_command(&state, ctx, step_str).await {
-                        return Some(resp);
-                    }
-                }
-            }
-            Value::Map(m) => {
-                if let Some(resp) = handle_conditional_block(&state, m, ctx).await {
-                    return Some(resp);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
+    execute_steps_outcome_inner(state, steps, ctx)
+        .await
+        .and_then(StepOutcome::into_response)
 }
 
 /// Handles the logic for "if" blocks in the steps
@@ -717,7 +793,7 @@ async fn handle_conditional_block(
     state: &AppState,
     map: &HashMap<String, Value>,
     ctx: &mut Context,
-) -> Option<(u16, String)> {
+) -> Option<StepOutcome> {
     if map.len() == 1 {
         let (k, v) = map.iter().next()?;
         let trimmed_k = k.trim();
@@ -726,7 +802,7 @@ async fn handle_conditional_block(
                 if eval_condition(ctx, cond, None) {
                     // Execute nested steps; only propagate if it was an explicit respond/error,
                     // not the implicit end-of-block fallthrough from resolve_last_response.
-                    if let Some(resp) = execute_steps_inner_no_fallthrough(state.clone(), nested, ctx).await {
+                    if let Some(resp) = execute_steps_outcome_inner(state.clone(), nested, ctx).await {
                         return Some(resp);
                     }
                 }
@@ -783,7 +859,7 @@ async fn handle_conditional_block(
                 };
 
                 if matched {
-                    if let Some(resp) = execute_steps_inner_no_fallthrough(state.clone(), steps, ctx).await {
+                    if let Some(resp) = execute_steps_outcome_inner(state.clone(), steps, ctx).await {
                         return Some(resp);
                     }
                     break;
@@ -795,18 +871,18 @@ async fn handle_conditional_block(
 }
 
 /// Helper to convert BuiltinResult to the standard return tuple
-fn handle_builtin_result(res: BuiltinResult) -> Option<(u16, String)> {
+fn handle_builtin_result(res: BuiltinResult) -> Option<StepOutcome> {
     match res {
         BuiltinResult::Ok => None,
         BuiltinResult::Respond(code, msg) => {
             #[cfg(not(target_arch = "wasm32"))]
             if code >= 400 { crate::cli::testing::record_error(&msg); }
-            Some((code, msg))
+            Some(StepOutcome::Responded(code, msg))
         },
         BuiltinResult::Error(err) => {
             #[cfg(not(target_arch = "wasm32"))]
             crate::cli::testing::record_error(&err);
-            Some((500, err))
+            Some(StepOutcome::Failed(err))
         },
     }
 }
@@ -842,7 +918,7 @@ async fn try_execute_arithmetic(
     ctx: &mut Context,
     var: &str,
     cmd: &str,
-) -> Option<serde_json::Value> {
+) -> Result<Option<serde_json::Value>, StepOutcome> {
     let mut resolved_cmd = String::new();
     for token in cmd.split_whitespace() {
         // If the token is a math operator or a literal number, keep it
@@ -872,50 +948,56 @@ async fn try_execute_arithmetic(
 
     if is_purely_arithmetic_expression(resolved_cmd) {
         log(LogLevel::Debug, "try_execute_arithmetic: evaluating purely arithmetic expression via eval_arithmetic");
-        return if let Ok(result) = eval_arithmetic(resolved_cmd) {
-            let val = if can_cast_to_i64(result) {
-                serde_json::Value::from(result as i64)
-            } else {
-                serde_json::Value::from(result)
-            };
+        return if let Some(val) = pure_arithmetic_value(resolved_cmd) {
             ctx.insert(var.to_string(), val.clone());
-            Some(val)
+            Ok(Some(val))
         } else {
             log(LogLevel::Debug, "try_execute_arithmetic: eval_arithmetic failed");
-            None
+            Ok(None)
         };
     }
 
-    let (op_pos, op) = find_top_level_arithmetic_operator(resolved_cmd)?;
+    let Some((op_pos, op)) = find_top_level_arithmetic_operator(resolved_cmd) else {
+        return Ok(None);
+    };
     let (left_str, right_str) = resolved_cmd.split_at(op_pos);
+    // Whitespace-delimited operators distinguish command operands from paths,
+    // URLs, and hyphenated arguments. Numeric-only expressions use the parser
+    // above and retain their existing whitespace-free syntax.
+    if (left_str.trim().contains(char::is_whitespace)
+        || right_str[op.len_utf8()..].trim().contains(char::is_whitespace))
+        && !(left_str.chars().last().is_some_and(char::is_whitespace)
+            && right_str[op.len_utf8()..].chars().next().is_some_and(char::is_whitespace))
+    {
+        return Ok(None);
+    }
     let left_str = left_str.trim();
     let right_str = right_str[op.len_utf8()..].trim();
 
-    let left_val = resolve_numeric_operand(state, ctx, left_str, "left").await;
-    let right_val = resolve_numeric_operand(state, ctx, right_str, "right").await;
+    let Some(left_val) = resolve_numeric_operand(state, ctx, left_str, "left").await? else {
+        return Ok(None);
+    };
+    let Some(right_val) = resolve_numeric_operand(state, ctx, right_str, "right").await? else {
+        return Ok(None);
+    };
 
     log(LogLevel::Debug, &format!("try_execute_arithmetic: left_val={:?}, right_val={:?}", left_val, right_val));
 
-    // Perform Math
-    if let (Some(l_f), Some(r_f)) = (left_val, right_val) {
-        let result = match op {
-            '+' => l_f + r_f,
-            '-' => l_f - r_f,
-            '*' => l_f * r_f,
-            '/' => l_f / r_f,
-            _ => 0.0,
-        };
+    let result = match op {
+        '+' => left_val + right_val,
+        '-' => left_val - right_val,
+        '*' => left_val * right_val,
+        '/' => left_val / right_val,
+        _ => unreachable!("operator scanner only returns arithmetic operators"),
+    };
 
-        let val = if can_cast_to_i64(result) {
-            serde_json::Value::from(result as i64)
-        } else {
-            serde_json::Value::from(result)
-        };
-        ctx.insert(var.to_string(), val.clone());
-        return Some(val);
-    }
-
-    None
+    let val = if can_cast_to_i64(result) {
+        serde_json::Value::from(result as i64)
+    } else {
+        serde_json::Value::from(result)
+    };
+    ctx.insert(var.to_string(), val.clone());
+    Ok(Some(val))
 }
 
 fn can_cast_to_i64(n: f64) -> bool {

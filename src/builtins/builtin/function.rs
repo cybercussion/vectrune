@@ -2,7 +2,7 @@ use serde_json::Value;
 use crate::core::AppState;
 use crate::builtins::{Context, LAST_EXEC_RESULT};
 use crate::builtins::BuiltinResult;
-use crate::core::execute_steps_inner;
+use crate::core::{execute_steps_outcome, resolve_last_response, StepOutcome};
 use crate::util::{log, LogLevel};
 
 pub async fn builtin_func(args: &[String], ctx: &mut Context) -> BuiltinResult {
@@ -47,13 +47,18 @@ pub async fn invoke_func(appstate: &AppState, name: &str, ctx: &mut Context, arg
                 None
             }
         }).collect();
-        let result = execute_steps_inner(appstate.clone(), &steps, &mut local_ctx).await;
+        let result = execute_steps_outcome(appstate.clone(), &steps, &mut local_ctx).await;
         for (k, v) in local_ctx.iter() {
             if !k.starts_with('$') {
                 ctx.insert(k.clone(), v.clone());
             }
         }
-        if let Some((_, resp)) = result {
+        let response = match result {
+            StepOutcome::Failed(error) => return BuiltinResult::Error(error),
+            StepOutcome::Responded(code, response) => Some((code, response)),
+            StepOutcome::Completed => resolve_last_response(&steps, &mut local_ctx),
+        };
+        if let Some((_, resp)) = response {
             ctx.insert(LAST_EXEC_RESULT.to_string(), Value::String(resp.clone()));
             if let Some(target) = assign_to {
                 ctx.insert(target.to_string(), Value::String(resp));

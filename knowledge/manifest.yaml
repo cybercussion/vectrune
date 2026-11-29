@@ -4,6 +4,65 @@ purpose:
   - shared knowledge source for AI and docs
   - stable reference layer between runtime behavior and rendered docs
 pages:
+  - id: runtime.dependency-kafka-roadmap
+    path: runtime/dependency-kafka-roadmap.md
+    kind: page
+    title: Dependency Extension and Kafka Roadmap
+    audience: [ai, human]
+    sources:
+      - src/packages/
+      - src/native_extensions.rs
+      - src/native_extension_worker.rs
+      - src/native_actions.rs
+      - src/native_artifact.rs
+      - tests/native_artifact.rs
+      - src/background_jobs.rs
+      - src/core/strict_steps.rs
+      - native/extensions/v1.h
+      - tests/native_extensions.rs
+  - id: runtime.background-jobs
+    path: runtime/background-jobs.md
+    kind: page
+    title: Background Jobs
+    audience: [ai, human]
+    sources:
+      - src/background_jobs.rs
+      - src/service_supervisor.rs
+      - src/core/strict_steps.rs
+      - src/main.rs
+      - src/cli/serve.rs
+      - examples/api/background_jobs.rune
+      - tests/background_jobs.rs
+  - id: runtime.native-extensions
+    path: runtime/native-extensions.md
+    kind: page
+    title: Native Extension Prototype
+    audience: [ai, human]
+    sources:
+      - src/native_extensions.rs
+      - src/native_extension_worker.rs
+      - src/native_actions.rs
+      - src/native_artifact.rs
+      - tests/native_artifact.rs
+      - src/service_supervisor.rs
+      - src/core/mod.rs
+      - src/core/strict_steps.rs
+      - native/extensions/v1.h
+      - tests/native_extensions.rs
+      - tests/service_supervisor.rs
+      - tests/step_outcomes.rs
+      - tests/strict_steps.rs
+  - id: runtime.packages
+    path: runtime/packages.md
+    kind: page
+    title: Git Package Metadata
+    audience: [ai, human]
+    sources:
+      - src/packages/
+      - src/cli/deps.rs
+      - examples/packages/health/
+      - tests/dependencies.rs
+      - tests/signed_dependencies.rs
   - id: runtime.mobile-web
     path: runtime/mobile-web.md
     kind: page

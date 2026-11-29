@@ -17,6 +17,7 @@ pub fn start_file_watcher(script_paths: Vec<&str>) -> anyhow::Result<mpsc::Recei
                             .and_then(|ext| ext.to_str())
                             .map(|ext| ext == "rune" || ext == "json" || ext == "yaml" || ext == "vect" || ext == "vectrune")
                             .unwrap_or(false)
+                            || p.file_name().is_some_and(|name| name == "vectrune.toml" || name == "vectrune.lock")
                     }) {
                         // Debounce a bit
                         let _ = tx.send(());
@@ -31,7 +32,9 @@ pub fn start_file_watcher(script_paths: Vec<&str>) -> anyhow::Result<mpsc::Recei
     for path_str in &script_paths {
         if *path_str != "-" {
             let path = PathBuf::from(path_str);
-            let watch_path = if path.is_dir() {
+            let watch_path = if let Some(root) = crate::packages::project_root(&path) {
+                root
+            } else if path.is_dir() {
                 path
             } else {
                 path.parent()
@@ -56,7 +59,6 @@ pub fn start_file_watcher(script_paths: Vec<&str>) -> anyhow::Result<mpsc::Recei
 
     Ok(rx)
 }
-
 
 
 
