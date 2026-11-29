@@ -130,6 +130,79 @@ async fn rejected_worker_remains_available_for_explicit_cleanup() {
 }
 
 #[tokio::test(flavor = "current_thread")]
+async fn action_registry_allows_concurrent_owners_but_serializes_each_worker() {
+    let first = tempfile::tempdir().unwrap();
+    let second = tempfile::tempdir().unwrap();
+    let first_path = library(&first, None);
+    let second_path = library(&second, None);
+    unsafe {
+        let observer = libloading::Library::new(&first_path).unwrap();
+        let started: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_started\0").unwrap();
+        let release: libloading::Symbol<unsafe extern "C" fn()> =
+            observer.get(b"fixture_release\0").unwrap();
+        let plan = ActionPlan::compile(
+            &[
+                declaration("first", &["sample.gated", "sample.fast"]),
+                declaration("second", &["other.work"]),
+            ],
+            &[],
+        )
+        .unwrap();
+        let mut registry = plan.into_registry();
+        for (owner, path) in [("first", first_path), ("second", second_path)] {
+            let (worker, _) = NativeExtensionWorker::start(path, json!({})).await.unwrap();
+            if let Err((error, mut worker)) = registry.attach(owner, worker) {
+                worker.shutdown().await.unwrap();
+                panic!("attach failed: {error}");
+            }
+        }
+
+        {
+            let gated = registry.invoke("sample.gated", json!(null));
+            tokio::pin!(gated);
+            let began = tokio::time::timeout(Duration::from_secs(3), async {
+                loop {
+                    if started() == 1 {
+                        break;
+                    }
+                    tokio::select! {
+                        result = &mut gated => panic!("gated call finished early: {result:?}"),
+                        _ = tokio::time::sleep(Duration::from_millis(5)) => {}
+                    }
+                }
+            })
+            .await;
+            if began.is_err() {
+                release();
+                panic!("gated call did not start");
+            }
+            let (same_owner, other_owner) = tokio::join!(
+                tokio::time::timeout(
+                    Duration::from_millis(100),
+                    registry.invoke("sample.fast", json!(null))
+                ),
+                tokio::time::timeout(
+                    Duration::from_secs(3),
+                    registry.invoke("other.work", json!(null))
+                ),
+            );
+            release();
+            let gated_result = tokio::time::timeout(Duration::from_secs(3), &mut gated).await;
+            assert!(same_owner.is_err(), "same worker ran calls concurrently");
+            assert_eq!(other_owner.unwrap().unwrap(), json!({"ok": true}));
+            assert_eq!(gated_result.unwrap().unwrap(), json!(null));
+            assert_eq!(started(), 1, "cancelled queued call should not run");
+        }
+        assert_eq!(
+            registry.invoke("sample.fast", json!(null)).await.unwrap(),
+            json!({"ok": true})
+        );
+        registry.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn action_shutdown_closes_all_workers_and_can_be_retried() {
     let first = tempfile::tempdir().unwrap();
     let second = tempfile::tempdir().unwrap();
@@ -233,6 +306,114 @@ fn calls_are_stateful_and_failures_are_explicit() {
         extension.invoke(&json!("increment")).unwrap().body,
         json!(3)
     );
+}
+
+#[test]
+fn serialized_input_limits_apply_before_loading_or_invoking() {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(&dir, None);
+    unsafe {
+        let observer = libloading::Library::new(&path).unwrap();
+        let created: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_created\0").unwrap();
+        let started: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_started\0").unwrap();
+        let exact = json!("x".repeat(LIMIT - 2));
+        let too_large = json!("x".repeat(LIMIT - 1));
+        let (mut extension, _) = NativeExtension::load(&path, &exact).unwrap();
+        assert_eq!(created(), 1);
+        let error = match NativeExtension::load(&path, &too_large) {
+            Ok(_) => panic!("oversized configuration accepted"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("configuration exceeds"));
+        assert_eq!(created(), 1);
+        let missing = dir.path().join("nonexistent-library");
+        let error = match NativeExtension::load(&missing, &too_large) {
+            Ok(_) => panic!("oversized configuration accepted"),
+            Err(error) => error,
+        };
+        assert!(error.to_string().contains("configuration exceeds"));
+
+        let error = extension.invoke(&exact).unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<InvocationError>().unwrap().0.status,
+            17
+        );
+        assert_eq!(started(), 1);
+        let error = extension.invoke(&too_large).unwrap_err();
+        assert!(error.to_string().contains("request exceeds"));
+        assert_eq!(started(), 1);
+        let escaped = json!("\n".repeat(LIMIT / 2));
+        assert!(extension
+            .invoke(&escaped)
+            .unwrap_err()
+            .to_string()
+            .contains("request exceeds"));
+        let multibyte = json!("é".repeat(LIMIT / 2));
+        assert!(extension
+            .invoke(&multibyte)
+            .unwrap_err()
+            .to_string()
+            .contains("request exceeds"));
+        assert_eq!(started(), 1);
+        assert_eq!(
+            extension.invoke(&json!("increment")).unwrap().body,
+            json!(1)
+        );
+    }
+}
+
+#[tokio::test]
+async fn worker_and_registry_report_oversized_input_without_stopping_worker() {
+    const LIMIT: usize = 8 * 1024 * 1024;
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(&dir, None);
+    let oversized = json!("secret".repeat(LIMIT / 6 + 1));
+    let error = match unsafe { NativeExtensionWorker::start(path.clone(), oversized.clone()).await }
+    {
+        Ok(_) => panic!("oversized configuration accepted"),
+        Err(error) => error,
+    };
+    assert!(error.to_string().contains("configuration exceeds"));
+    assert!(!format!("{error:?}").contains("secret"));
+    let observer = unsafe { libloading::Library::new(&path).unwrap() };
+    let started: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+        unsafe { observer.get(b"fixture_started\0").unwrap() };
+    let (worker, _) = unsafe { NativeExtensionWorker::start(path, json!({})).await.unwrap() };
+    let mut registry = ActionPlan::compile(&[declaration("sample", &["sample.publish"])], &[])
+        .unwrap()
+        .into_registry();
+    if let Err((error, mut worker)) = registry.attach("sample", worker) {
+        worker.shutdown().await.unwrap();
+        panic!("attach failed: {error}");
+    }
+    let error = registry
+        .invoke("sample.publish", oversized)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("request exceeds"));
+    assert!(!format!("{error:?}").contains("secret"));
+    assert_eq!(unsafe { started() }, 0);
+    let envelope = json!({"version": 1, "action": "sample.publish", "input": ""});
+    let overhead = serde_json::to_vec(&envelope).unwrap().len();
+    let exact = json!("x".repeat(LIMIT - overhead));
+    let error = registry.invoke("sample.publish", exact).await.unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<InvocationError>().unwrap().0.status,
+        17
+    );
+    assert_eq!(unsafe { started() }, 1);
+    assert_eq!(
+        registry
+            .invoke("sample.publish", json!({"message":"hello"}))
+            .await
+            .unwrap(),
+        json!({"accepted":true})
+    );
+    assert_eq!(unsafe { started() }, 2);
+    registry.shutdown().await.unwrap();
 }
 
 #[tokio::test]

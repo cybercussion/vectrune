@@ -7,10 +7,52 @@
 use anyhow::{bail, Context, Result};
 use libloading::Library;
 use serde_json::Value;
-use std::{ffi::c_void, path::Path, ptr};
+use std::{
+    ffi::c_void,
+    io::{self, Write},
+    path::Path,
+    ptr,
+};
 
 const ABI_VERSION: u32 = 1;
+const MAX_INPUT_BYTES: usize = 8 * 1024 * 1024;
 const MAX_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+
+struct BoundedInput {
+    bytes: Vec<u8>,
+    exceeded: bool,
+}
+
+impl Write for BoundedInput {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        if data.len() > MAX_INPUT_BYTES - self.bytes.len() {
+            self.exceeded = true;
+            return Err(io::Error::other(
+                "native extension input size limit exceeded",
+            ));
+        }
+        self.bytes.extend_from_slice(data);
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn serialize_input(value: &Value, kind: &str) -> Result<Vec<u8>> {
+    let mut output = BoundedInput {
+        bytes: Vec::new(),
+        exceeded: false,
+    };
+    if let Err(error) = serde_json::to_writer(&mut output, value) {
+        if output.exceeded {
+            bail!("Native extension {kind} exceeds {MAX_INPUT_BYTES} serialized bytes");
+        }
+        return Err(error).with_context(|| format!("Cannot serialize native extension {kind}"));
+    }
+    Ok(output.bytes)
+}
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -98,6 +140,7 @@ impl NativeExtension {
     /// ABI in `native/extensions/v1.h`. Native code can corrupt memory, execute
     /// arbitrary code, or terminate the process, including during loading.
     pub unsafe fn load(path: &Path, config: &Value) -> Result<(Self, ExtensionResponse)> {
+        let config = serialize_input(config, "configuration")?;
         let library = Library::new(path)
             .with_context(|| format!("Cannot load native extension {}", path.display()))?;
         let version: Version = *library
@@ -119,7 +162,6 @@ impl NativeExtension {
         let destroy: Destroy = *library
             .get(b"vectrune_extension_destroy\0")
             .context("Native extension is missing destroy symbol")?;
-        let config = serde_json::to_vec(config)?;
         let mut instance = ptr::null_mut();
         let mut buffer = Buffer {
             data: ptr::null_mut(),
@@ -153,7 +195,7 @@ impl NativeExtension {
     /// Calls may block; async callers must arrange appropriate blocking-thread
     /// execution and shutdown coordination.
     pub fn invoke(&mut self, request: &Value) -> Result<ExtensionResponse> {
-        let request = serde_json::to_vec(request)?;
+        let request = serialize_input(request, "request")?;
         let mut buffer = Buffer {
             data: ptr::null_mut(),
             len: 0,

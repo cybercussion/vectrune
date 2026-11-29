@@ -22,6 +22,7 @@ extern "C" {
  *
  * Input buffers are borrowed for the duration of a call. On successful create,
  * the extension writes a non-null instance; on failure it must write NULL.
+ * The experimental host limits each serialized input and response to 8 MiB.
  * Calls on one instance are serialized by the host. Destroy must stop and join
  * any extension-owned threads before returning. No exception or panic may
  * cross this boundary.

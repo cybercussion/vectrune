@@ -71,7 +71,7 @@ impl NativeExtensionWorker {
     /// An admitted call may continue after its future is cancelled; cancellation
     /// does not undo external effects. Calls already cancelled when dequeued are
     /// skipped, but cancellation can race with the start of a call.
-    pub async fn invoke(&mut self, value: Value) -> Result<ExtensionResponse> {
+    pub async fn invoke(&self, value: Value) -> Result<ExtensionResponse> {
         let requests = self
             .requests
             .as_ref()

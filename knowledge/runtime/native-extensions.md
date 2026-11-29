@@ -11,8 +11,13 @@ The prototype uses the C-compatible declarations in
 version and required symbols, then creates a library-owned instance. Calls
 accept and return UTF-8 JSON with an explicit status. The extension owns
 response buffers and frees them; the host retains the library until the
-instance is destroyed. An individual instance is called serially. Responses
-larger than 8 MiB, null buffers and invalid JSON are rejected. Initialization
+instance is destroyed. An individual instance is called serially. Serialized
+configuration and request JSON are each limited to 8 MiB, including JSON
+escaping and the action envelope. Oversized configuration is rejected before
+loading the library; oversized requests are rejected before invoking the
+extension. The original JSON value is already in memory and this limit is not
+a total process-memory bound. Responses larger than 8 MiB, null buffers and
+invalid JSON are rejected. Initialization
 and invocation failures return errors for nonzero statuses. Their responses
 are available to callers through typed errors but are omitted from formatted
 errors to reduce accidental secret disclosure.
@@ -20,6 +25,8 @@ Calls through the low-level host are synchronous and may block. The
 experimental Rust-only `NativeExtensionWorker` adapter loads, invokes, and
 destroys one instance on a dedicated OS thread, serializes calls, and uses a
 single-slot queue so a blocking call does not block Tokio worker threads.
+Concurrent callers can wait to enter that queue; their pending requests are
+not globally bounded by the queue size. Callers must bound their own concurrency.
 Explicit shutdown closes admission and waits for instance destruction; a
 blocking call or destructor can delay it indefinitely. Cancelling a call does
 not stop a native operation already started or roll back its effects. A
@@ -38,10 +45,15 @@ refuses calls until all owners are attached. A call sends the worker a JSON
 envelope `{"version":1,"action":"sample.publish","input":{...}}` and returns
 the successful JSON response body; nonzero status remains an error. This
 envelope is an experimental host convention, not a stable package protocol.
-Explicit registry shutdown closes all attached workers concurrently and waits
-for their destruction; cancelling shutdown requires retrying it. Calls
-through one registry are serialized. Failed attachment returns the worker to
-the caller for cleanup.
+Calls routed to different owners can proceed concurrently; calls on the same
+owner's worker are serialized. A slow call therefore still blocks every other
+action on that owner, which matters if a future connector shares one worker
+between polling and publishing. Explicit registry shutdown closes all attached
+workers concurrently and waits for their destruction; cancelling shutdown
+requires retrying it. Rust's exclusive borrow for shutdown means active call
+futures must finish or be dropped before shutdown can begin; dropping a call
+does not stop a native operation already started. Failed attachment returns
+the worker to the caller for cleanup.
 
 These registrations are not authentication or authorization: callers must
 independently authorize the exact library and its dependencies before loading.
@@ -74,7 +86,12 @@ boundary and must join its own threads before instance destruction.
 
 The test fixtures in `tests/fixtures/native_extension.rs` and
 `tests/fixtures/native_extension.c` exercise the current host boundary; they
-are not package-authoring examples or a Kafka connector.
+are not package-authoring examples or a Kafka connector. The separate
+[vectrune-kafka prototype](https://github.com/davethomas11/vectrune-kafka)
+can exercise the Rust ABI host but does not connect to a broker: publish and
+poll return errors, and the dependency is not usable from Rune. Its separate
+Rust-only plaintext producer has mock-cluster and single-node Apache Kafka
+4.0.1 plaintext send/readback coverage, and is not connected to this ABI.
 Future work must define explicit activation, package-to-binary integrity,
 platform distribution, lifecycle supervision, and a Rune-facing contract
 before native extensions are usable. Kafka delivery, offsets, transactions,

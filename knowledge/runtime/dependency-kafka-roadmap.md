@@ -26,7 +26,19 @@ final. See [Git package metadata](packages.md),
   in-flight native calls.
 - An experimental Rust-only action registry validates explicit names and
   dispatches JSON requests to attached workers. It is not package
-  authorization, Rune integration, or a stable connector protocol.
+  authorization, Rune integration, or a stable connector protocol. Its host
+  limits serialized native configuration, request envelopes, and responses
+  to 8 MiB each; a Kafka connector will still need its own broker- and
+  configuration-specific message limits. Different owners can run concurrently,
+  but one owner's calls remain serialized; a blocking consumer call could delay
+  publishing on the same worker.
+- The separate public [vectrune-kafka prototype](https://github.com/davethomas11/vectrune-kafka)
+  exists. Its initial ABI handshake can be exercised by the Rust host, but it
+  has a separate Rust-only plaintext producer tested with a librdkafka mock
+  cluster and a local single-node Apache Kafka 4.0.1 broker (acknowledged
+  send/readback and unavailable bootstrap). The native ABI has no broker connection:
+  `kafka.publish` and `kafka.poll` return explicit errors. It is not an
+  operational Vectrune connector; TLS/SASL and consumers remain future work.
 - A Rust-only verifier can snapshot artifact bytes against a caller-provided
   SHA-256 pin and OS/architecture, with a size bound. A Rust-only package
   inspector can select that snapshot from a locked dependency after checking
@@ -63,8 +75,8 @@ final. See [Git package metadata](packages.md),
    partial effects are reported, and which commands are safe for message
    handling. Do not equate the current restricted job executor or generic
    `StepOutcome` with a complete acknowledgement guarantee.
-4. **Separate Kafka dependency.** Create a public, user-authored Kafka
-   repository once its package and host contract can be exercised. Implement
+4. **Separate Kafka dependency.** Extend the public Kafka prototype once its
+   package and host contract can be exercised as a dependency. Implement
    configurable producers and consumers for REST, GraphQL, and other supported
    native services, including plaintext and TLS/SASL configuration. Expose
    extension-provided Rune integration; exact syntax is still to be designed.

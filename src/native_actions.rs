@@ -103,8 +103,9 @@ impl ActionRegistry {
         Ok(())
     }
 
+    /// Calls to different owners can run concurrently; one owner remains serialized.
     /// Returns only successful response bodies. Extension errors propagate.
-    pub async fn invoke(&mut self, name: &str, input: Value) -> Result<Value> {
+    pub async fn invoke(&self, name: &str, input: Value) -> Result<Value> {
         ensure!(
             !self.shutting_down,
             "native action registry is shutting down"
@@ -120,7 +121,7 @@ impl ActionRegistry {
         );
         let worker = self
             .workers
-            .get_mut(owner)
+            .get(owner)
             .ok_or_else(|| anyhow!("native action `{name}` has no attached worker"))?;
         let response = worker
             .invoke(json!({"version": 1, "action": name, "input": input}))

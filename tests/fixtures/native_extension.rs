@@ -1,11 +1,13 @@
 use std::ffi::c_void;
 use std::ptr;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 static FREED: AtomicUsize = AtomicUsize::new(0);
 static DESTROYED: AtomicUsize = AtomicUsize::new(0);
 static STARTED: AtomicUsize = AtomicUsize::new(0);
+static CREATED: AtomicUsize = AtomicUsize::new(0);
 static WRONG_THREAD: AtomicUsize = AtomicUsize::new(0);
+static RELEASED: AtomicBool = AtomicBool::new(false);
 
 struct Instance {
     count: u32,
@@ -43,6 +45,7 @@ pub unsafe extern "C" fn vectrune_extension_create(
     instance: *mut *mut c_void,
     response: *mut Buffer,
 ) -> i32 {
+    CREATED.fetch_add(1, Ordering::SeqCst);
     let config = std::slice::from_raw_parts(config, len);
     if config == br#""fail""# {
         *instance = ptr::null_mut();
@@ -99,6 +102,19 @@ pub unsafe extern "C" fn vectrune_extension_invoke(
         br#"{"action":"sample.slow","input":null,"version":1}"# => {
             std::thread::sleep(std::time::Duration::from_millis(500));
             reply(response, b"null".to_vec());
+            0
+        }
+        br#"{"action":"sample.gated","input":null,"version":1}"# => {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while !RELEASED.load(Ordering::SeqCst) && std::time::Instant::now() < deadline {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            reply(response, b"null".to_vec());
+            0
+        }
+        br#"{"action":"sample.fast","input":null,"version":1}"#
+        | br#"{"action":"other.work","input":null,"version":1}"# => {
+            reply(response, br#"{"ok":true}"#.to_vec());
             0
         }
         br#""increment""# => {
@@ -180,6 +196,16 @@ pub extern "C" fn fixture_destroyed() -> usize {
 #[no_mangle]
 pub extern "C" fn fixture_started() -> usize {
     STARTED.load(Ordering::SeqCst)
+}
+
+#[no_mangle]
+pub extern "C" fn fixture_created() -> usize {
+    CREATED.load(Ordering::SeqCst)
+}
+
+#[no_mangle]
+pub extern "C" fn fixture_release() {
+    RELEASED.store(true, Ordering::SeqCst);
 }
 
 #[no_mangle]
