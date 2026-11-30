@@ -52,7 +52,8 @@ manifest and lockfile and ignore the cache. `deps` uses the nearest parent
 manifest by default, or the current directory for a new project. `--project`
 selects a directory explicitly. Cached files are checked against the lockfile's
 SHA-256 tree digest when imported; installation and compilation fail on
-integrity errors. Git sources support `https://`, `ssh://`, and `file://`;
+integrity errors. Package archives use LF by default across hosts and respect
+line endings explicitly set by package attributes. Git sources support `https://`, `ssh://`, and `file://`;
 URLs must not contain passwords. Git credentials are supplied by the user's
 Git configuration, not the manifest. Git terminal prompts are disabled.
 Query strings and fragments are not accepted; `file://` is local only.

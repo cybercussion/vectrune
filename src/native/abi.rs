@@ -12,6 +12,7 @@ use std::{
     io::{self, Write},
     path::Path,
     ptr,
+    sync::Arc,
 };
 
 const ABI_VERSION: u32 = 1;
@@ -128,7 +129,7 @@ pub struct NativeExtension {
     invoke: Invoke,
     free: Free,
     destroy: Destroy,
-    _library: Library,
+    _library: Arc<Library>,
 }
 
 impl NativeExtension {
@@ -140,9 +141,20 @@ impl NativeExtension {
     /// ABI in `native/extensions/v1.h`. Native code can corrupt memory, execute
     /// arbitrary code, or terminate the process, including during loading.
     pub unsafe fn load(path: &Path, config: &Value) -> Result<(Self, ExtensionResponse)> {
+        Self::load_with_library_guard(path, config, |_| {})
+    }
+
+    pub(crate) unsafe fn load_with_library_guard(
+        path: &Path,
+        config: &Value,
+        keep_loaded: impl FnOnce(Arc<Library>),
+    ) -> Result<(Self, ExtensionResponse)> {
         let config = serialize_input(config, "configuration")?;
-        let library = Library::new(path)
-            .with_context(|| format!("Cannot load native extension {}", path.display()))?;
+        let library = Arc::new(
+            Library::new(path)
+                .with_context(|| format!("Cannot load native extension {}", path.display()))?,
+        );
+        keep_loaded(Arc::clone(&library));
         let version: Version = *library
             .get(b"vectrune_extension_abi_version\0")
             .context("Native extension is missing ABI version symbol")?;

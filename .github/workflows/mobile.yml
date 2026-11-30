@@ -29,13 +29,13 @@ jobs:
   bundle:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: |
             runtime/rune-web/package-lock.json
@@ -45,12 +45,12 @@ jobs:
       - run: cargo test --test mobile_web_cli --test html_output_cli
       - run: npm ci && npm test && npm run build && npx cap sync
         working-directory: runtime/rune-mobile-web
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: python -m pip install playwright && python -m playwright install --with-deps chromium webkit
       - run: python tests/browser/rune_mobile_web.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: rune-mobile-web-bundle
           path: runtime/rune-mobile-web/www/
@@ -59,25 +59,25 @@ jobs:
     needs: bundle
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
         with:
           packages: platform-tools
       - run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
       - run: npm ci && npm run build
         working-directory: runtime/rune-web
       - run: cargo run -- examples/rune-mobile-web --build android --build-dir "${{ runner.temp }}/rune-mobile-web-android"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: rune-mobile-web-android-debug
           path: ${{ runner.temp }}/rune-mobile-web-android/android/app/build/outputs/apk/debug/app-debug.apk
@@ -86,17 +86,17 @@ jobs:
     needs: bundle
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 22
+          node-version: 24
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: npm ci && npm run build
         working-directory: runtime/rune-web
       - run: cargo run -- examples/rune-mobile-web --build ios --build-dir "${{ runner.temp }}/rune-mobile-web-ios"
       - run: ditto -c -k --sequesterRsrc --keepParent "${{ runner.temp }}/rune-mobile-web-ios/build/ios/Build/Products/Debug-iphonesimulator/App.app" "${{ runner.temp }}/rune-mobile-web-ios-simulator.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: rune-mobile-web-ios-simulator
           path: ${{ runner.temp }}/rune-mobile-web-ios-simulator.zip

@@ -96,6 +96,8 @@ Native library loading and its dynamic dependencies have the application's
 privileges. Digest checking and path-based loading are separate operations,
 so the check does not prevent concurrent path replacement. Revocation applies
 to future starts and reloads.
+Vectrune waits for the extension's worker thread to exit before unloading
+the library so native thread-local destructors can finish safely.
 
 ## Implement the ABI
 
