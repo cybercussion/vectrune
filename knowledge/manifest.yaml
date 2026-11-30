@@ -11,12 +11,12 @@ pages:
     audience: [ai, human]
     sources:
       - src/packages/
-      - src/native_extensions.rs
-      - src/native_extension_worker.rs
-      - src/native_actions.rs
-      - src/native_artifact.rs
+      - src/native/abi.rs
+      - src/native/worker.rs
+      - src/native/actions.rs
+      - src/native/artifact.rs
       - tests/native_artifact.rs
-      - src/background_jobs.rs
+      - src/background_jobs/mod.rs
       - src/core/strict_steps.rs
       - native/extensions/v1.h
       - tests/native_extensions.rs
@@ -26,7 +26,7 @@ pages:
     title: Background Jobs
     audience: [ai, human]
     sources:
-      - src/background_jobs.rs
+      - src/background_jobs/mod.rs
       - src/service_supervisor.rs
       - src/core/strict_steps.rs
       - src/main.rs
@@ -36,13 +36,22 @@ pages:
   - id: runtime.native-extensions
     path: runtime/native-extensions.md
     kind: page
-    title: Native Extension Prototype
+    title: Native Packages
     audience: [ai, human]
     sources:
-      - src/native_extensions.rs
-      - src/native_extension_worker.rs
-      - src/native_actions.rs
-      - src/native_artifact.rs
+      - src/native/runtime.rs
+      - src/native/source.rs
+      - src/native/dispatch.rs
+      - src/native/approval.rs
+      - src/packages/manifest.rs
+      - src/background_jobs/receivers.rs
+      - examples/api/kafka_orders.rune
+      - examples/api/kafka_consumer.rune
+      - tests/kafka_cli_activation.rs
+      - src/native/abi.rs
+      - src/native/worker.rs
+      - src/native/actions.rs
+      - src/native/artifact.rs
       - tests/native_artifact.rs
       - src/service_supervisor.rs
       - src/core/mod.rs

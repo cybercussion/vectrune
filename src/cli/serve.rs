@@ -6,7 +6,7 @@ use crate::{
     util::{log, LogLevel},
 };
 use anyhow::{ensure, Context, Result};
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, sync::Arc};
 
 pub async fn run(
     paths: &[PathBuf],
@@ -71,81 +71,34 @@ pub async fn run(
                 path: if path.is_dir() {
                     path.clone()
                 } else {
-                    path.parent().unwrap_or(std::path::Path::new(".")).into()
+                    path.parent()
+                        .filter(|directory| !directory.as_os_str().is_empty())
+                        .unwrap_or(std::path::Path::new("."))
+                        .into()
                 },
             };
             if kind.eq_ignore_ascii_case("rune-db") || kind.eq_ignore_ascii_case("vect-event") {
                 crate::storage::server::validate(&state, &address_host)?;
             }
-            let jobs = crate::background_jobs::compile(&state)
-                .with_context(|| format!("invalid jobs in {}", path.display()))?;
-            prepared.push((path.clone(), address, state, jobs));
+            let (runtime, jobs) = crate::background_jobs::runtime::Runtime::compile(&state)
+                .with_context(|| format!("invalid runtime configuration in {}", path.display()))?;
+            prepared.push((path.clone(), address, state, jobs, runtime));
         }
+
         let mut bound = Vec::with_capacity(prepared.len());
-        for (path, address, state, jobs) in prepared {
+        for (path, address, state, jobs, runtime) in prepared {
             let listener = tokio::net::TcpListener::bind(&address)
                 .await
                 .with_context(|| format!("cannot bind {} at {address}", path.display()))?;
-            bound.push((path, listener, state, jobs));
-        }
-        let prepared = bound;
-        if prepared.iter().any(|(_, _, _, jobs)| !jobs.is_empty()) {
-            let group = prepared.into_iter().map(|(path, listener, state, jobs)| {
-                crate::background_jobs::Prepared { label: path.display().to_string(), listener, state, jobs }
-            }).collect();
-            if !crate::background_jobs::run(group, watcher.as_ref()).await? {
-                return Ok(());
-            }
-            log(LogLevel::Info, "File change detected. Restarting application group...");
-            if let Some(rx) = &watcher { while rx.try_recv().is_ok() {} }
-            continue;
-        }
-        let (shutdown, _) = tokio::sync::broadcast::channel::<()>(1);
-        let mut servers = tokio::task::JoinSet::new();
-        for (path, listener, state, _) in prepared {
-            let router = apps::build_app_router(state).await;
-            log(
-                LogLevel::Info,
-                &format!(
-                    "{} listening on http://{}",
-                    path.display(),
-                    listener.local_addr()?
-                ),
-            );
-            let mut stop = shutdown.subscribe();
-            servers.spawn(async move {
-                axum::serve(listener, router)
-                    .with_graceful_shutdown(async move {
-                        let _ = stop.recv().await;
-                    })
-                    .await
+            bound.push(crate::background_jobs::Prepared {
+                label: path.display().to_string(),
+                listener,
+                state,
+                jobs,
+                runtime,
             });
         }
-        let (restart, result) = tokio::select! {
-            result = servers.join_next() => (false, match result {
-                Some(Err(error)) => Err(error.into()),
-                Some(Ok(Err(error))) => Err(error.into()),
-                _ => Err(anyhow::anyhow!("an application server stopped unexpectedly")),
-            }),
-            result = tokio::signal::ctrl_c() => (false, result.context("cannot listen for Ctrl-C")),
-            _ = async {
-                let rx = watcher.as_ref().unwrap();
-                loop {
-                    if rx.try_recv().is_ok() { break; }
-                    tokio::time::sleep(Duration::from_millis(200)).await;
-                }
-            }, if watcher.is_some() => (true, Ok(())),
-        };
-        let _ = shutdown.send(());
-        // Bound shutdown even if a client leaves a request open.
-        let _ = tokio::time::timeout(Duration::from_secs(2), async {
-            while servers.join_next().await.is_some() {}
-        })
-        .await;
-        servers.abort_all();
-        while servers.join_next().await.is_some() {}
-        result?;
-        if !restart {
+        if !crate::background_jobs::run(bound, watcher.as_ref()).await? {
             return Ok(());
         }
         log(

@@ -8,9 +8,12 @@ use crate::rune_parser::parse_rune;
 use quick_xml::events::Event;
 use quick_xml::Reader;
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RuneDocument {
     pub sections: Vec<Section>,
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub native_imports: Vec<crate::packages::NativeImport>,
 }
 
 pub fn json_to_ast_value(v: &serde_json::Value) -> Value {
@@ -33,6 +36,23 @@ pub fn json_to_ast_value(v: &serde_json::Value) -> Value {
 }
 
 impl RuneDocument {
+    pub fn new(sections: Vec<Section>) -> Self {
+        Self { sections, ..Self::default() }
+    }
+
+    pub fn declares_package_command(&self, name: &str) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.native_imports.iter().any(|import| import.syntax.actions.iter().any(|action| action == name))
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = name;
+            false
+        }
+    }
+
+
     /// Corrected from_json to handle the nested path structure created by to_json
     pub fn from_json(p0: &serde_json::Value) -> RuneDocument {
         let mut sections = Vec::new();
@@ -95,7 +115,7 @@ impl RuneDocument {
         }
 
         walk_json(p0, Vec::new(), &mut sections);
-        RuneDocument { sections }
+        RuneDocument::new(sections)
     }
 
     pub fn from_xml(s: &str) -> Result<RuneDocument, String> {
@@ -292,10 +312,17 @@ fn append_xml_element(
 
 impl RuneDocument {
     pub fn update_from(&mut self, p0: &RuneDocument) {
-        self.sections = p0.sections.clone();
+        self.clone_from(p0);
     }
 
     pub fn merge(&mut self, other: RuneDocument) {
+        #[cfg(not(target_arch = "wasm32"))]
+        for import in other.native_imports {
+            if !self.native_imports.contains(&import) {
+                self.native_imports.push(import);
+            }
+        }
+
         for other_section in other.sections {
             if let Some(existing_section) = self
                 .sections

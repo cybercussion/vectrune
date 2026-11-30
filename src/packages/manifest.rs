@@ -13,8 +13,46 @@ pub struct Manifest {
     pub compatibility: Option<Compatibility>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub exports: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native: Option<NativePackage>,
     #[serde(default)]
     pub dependencies: BTreeMap<String, Dependency>,
+}
+
+/// Inert syntax advertised by a native package. The approved library must
+/// report the same sections and actions before any instances are initialized.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativePackage {
+    pub owner: String,
+    pub actions: Vec<String>,
+    /// Maps each section kind to the ABI configuration field for its settings.
+    pub sections: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sources: Vec<String>,
+}
+
+impl NativePackage {
+    fn validate(&self) -> Result<()> {
+        anyhow::ensure!(!self.sections.is_empty(), "Native package needs at least one section");
+        crate::native::contributions::Contributions::parse(
+            serde_json::json!({
+                "version": 1,
+                "owner": self.owner,
+                "sections": self.sections.keys().collect::<Vec<_>>(),
+                "actions": self.actions,
+                "sources": self.sources,
+                "execution": 1,
+            }),
+            crate::native::contributions::reserved_sections(),
+            &[],
+        )?;
+        anyhow::ensure!(!self.actions.is_empty() || !self.sources.is_empty(), "Native package needs an action or a source");
+        for key in self.sections.values() {
+            anyhow::ensure!(crate::native::actions::component(key), "Invalid native configuration key `{key}`");
+        }
+        Ok(())
+    }
 }
 
 fn manifest_version() -> u32 {
@@ -28,6 +66,7 @@ impl Default for Manifest {
             package: None,
             compatibility: None,
             exports: BTreeMap::new(),
+            native: None,
             dependencies: BTreeMap::new(),
         }
     }
@@ -221,6 +260,9 @@ impl Manifest {
             {
                 bail!("Compatibility hosts and app_types must not contain empty values");
             }
+        }
+        if let Some(native) = &self.native {
+            native.validate()?;
         }
         for name in self.exports.keys() {
             validate_name(name)?;

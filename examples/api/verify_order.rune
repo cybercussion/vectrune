@@ -1,0 +1,23 @@
+@App
+name = Verify Order
+type = REST
+host = 127.0.0.1
+port = 3000
+swagger = true
+
+@Schema/Order
+id = number
+name = string
+email = string
+skus = [Sku]
+
+@Schema/Sku
+id = number
+price = number
+amount = number
+
+@Route/POST /orders
+expect = Order
+run:
+    verify body as Order into order
+    respond 200 order

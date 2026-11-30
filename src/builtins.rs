@@ -23,6 +23,7 @@ pub mod builtin {
     pub mod postgres;
     pub mod respond;
     pub mod validate;
+    pub mod verify;
     pub mod function;
     #[cfg(not(target_arch = "wasm32"))]
     pub mod ws;
@@ -68,7 +69,7 @@ pub fn is_builtin(name: &str) -> bool {
     let db_builtins: [&str; 0] = [];
 
     let core_builtins = [
-        "func", "log", "respond", "parse-json", "validate", "csv.read", "csv.write",
+        "func", "log", "respond", "parse-json", "validate", "verify", "csv.read", "csv.write",
         "csv.append", "json.read", "load-rune", "set-memory",
         "memory.set", "get-memory", "memory.get", "clear-memory", "memory.clear",
         "del-memory", "memory.del", "append", "memory.append", "delete", "is-set",
@@ -152,6 +153,11 @@ pub async fn call_builtin(
     if matches!(name, "assert" | "test-request") {
         return crate::cli::testing::call(name, args, ctx, assign_to).await;
     }
+    if name == "respond" {
+        if let Some(response) = builtin::respond::structured_response(args, ctx) {
+            return response;
+        }
+    }
     // Preprocess args: combine quoted strings and remove surrounding quotes
     let mut processed_args = Vec::new();
     let mut in_quotes = false;
@@ -193,6 +199,11 @@ pub async fn call_builtin(
         processed_args.push(current);
     }
     let args = &processed_args;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(result) = crate::native::dispatch::dispatch(name, args, ctx, app_state, assign_to).await {
+        return result;
+    }
 
     // Handle method-style calls like "users.find", "users.find-index", "users.remove"
     if let Some(dot_pos) = name.find('.') {
@@ -472,6 +483,13 @@ pub async fn call_builtin(
         "respond" => builtin_respond(args, ctx),
         "parse-json" => builtin_parse_json(args, ctx, assign_to),
         "validate" => builtin_validate(args, ctx, &app_state.schemas),
+        "verify" => {
+            if assign_to.is_some() {
+                BuiltinResult::Error("verify: use `verify source as Schema into target`".into())
+            } else {
+                builtin::verify::builtin_verify(args, ctx, app_state)
+            }
+        },
         "csv.read" => builtin_csv_read(args, ctx, assign_to, app_state),
         "csv.write" => builtin_csv_write(args, ctx, app_state),
         "csv.append" => builtin_csv_append(args, ctx, app_state),
@@ -550,7 +568,10 @@ pub async fn call_builtin(
             if ctx.get(name).is_none() {
                 log(LogLevel::Error, &format!("unknown builtin: {}", name));
                 #[cfg(not(target_arch = "wasm32"))]
-                if crate::cli::testing::strict_commands() {
+                if crate::cli::testing::strict_commands()
+                    || crate::native::dispatch::strict_commands()
+                    || (name.contains('.') && !args.is_empty())
+                {
                     return BuiltinResult::Error(format!("Unknown builtin: {name}"));
                 }
             }

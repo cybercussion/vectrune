@@ -83,6 +83,8 @@ pub async fn cold_start(rune_path: &str) {
         Ok(doc) if doc.sections.iter().any(|section| {
             section.path.first().is_some_and(|part| part == "BackgroundJob")
         }) => Err("@BackgroundJob is not supported in Lambda".to_string()),
+        Ok(doc) if crate::native::runtime::reject_unavailable(&doc).is_err() =>
+            Err("Native packages are not supported in Lambda".to_string()),
         Ok(doc) => Ok(Arc::new(doc)),
         Err(e) => Err(format!("Failed to load rune file: {}", e)),
     };

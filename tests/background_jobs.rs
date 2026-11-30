@@ -299,7 +299,8 @@ async fn background_fetch_example_is_executable() {
     let port = port();
     let source = fs::read_to_string("examples/api/background_fetch.rune")
         .unwrap()
-        .replace("3000", &port.to_string());
+        .replace("port = 3000", &format!("port = {port}"))
+        .replace("127.0.0.1:3000/status", &format!("127.0.0.1:{port}/status"));
     fs::write(&file, source).unwrap();
     let mut child = spawn(&file, &log, &["--log-level", "info"]);
     wait_for_log(&mut child, &log, "Status: ready", 1).await;
@@ -642,4 +643,42 @@ fn example_parses_and_compiles() {
             .len(),
         2
     );
+}
+
+#[test]
+fn verify_schema_is_preflighted_in_background_jobs() {
+    let source = "@App\ntype = REST\n@Schema/Order\nitems = [Missing]\n@BackgroundJob/check\nmode = once\nrun:\n    verify raw as Order into order\n";
+    let doc = rune_runtime::rune_parser::parse_rune(source).unwrap();
+    let state = rune_runtime::core::AppState {
+        schemas: std::sync::Arc::new(rune_runtime::core::extract_schemas(&doc)),
+        data_sources: std::sync::Arc::new(rune_runtime::core::extract_data_sources(&doc)),
+        doc: std::sync::Arc::new(doc),
+        path: PathBuf::new(),
+    };
+    let error = match rune_runtime::background_jobs::compile(&state) {
+        Ok(_) => panic!("missing schema must fail job compilation"),
+        Err(error) => error,
+    };
+    assert!(format!("{error:#}").contains("unknown schema `Missing`"));
+}
+
+#[tokio::test]
+async fn background_job_can_verify_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("app.rune");
+    let log = dir.path().join("server.log");
+    let job = r#"@Schema/Order
+id = number
+@Values
+raw = "{\"id\":42}"
+@BackgroundJob/check
+mode = once
+run:
+    verify raw as Order into order
+    log "verified order {order.id}""#;
+    fs::write(&file, app("REST", port(), job)).unwrap();
+    let mut child = spawn(&file, &log, &["--log-level", "info"]);
+    wait_for_log(&mut child, &log, "verified order 42", 1).await;
+    #[cfg(unix)]
+    stop(&mut child).await;
 }

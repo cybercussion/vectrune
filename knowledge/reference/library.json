@@ -65,17 +65,71 @@
       "signature": "@BackgroundJob/name; mode = once | interval; interval_ms = N; on_failure = stop | continue; run:",
       "summary": "Run a restricted supervised job alongside a native REST or GraphQL server.",
       "runtime": "Experimental native REST and GraphQL CLI servers",
-      "sources": ["src/background_jobs.rs", "src/core/strict_steps.rs", "examples/api/background_jobs.rune", "tests/background_jobs.rs"],
+      "sources": ["src/background_jobs/mod.rs", "src/core/strict_steps.rs", "examples/api/background_jobs.rune", "tests/background_jobs.rs"],
       "returns": "Once runs once; interval runs immediately and waits a fixed delay after each completion.",
       "errors": "Invalid configuration or unsupported steps fail startup. Failure stops the service by default; continue reports the error and permanently stops that job.",
       "example": "@BackgroundJob/heartbeat\nmode = interval\ninterval_ms = 5000\nrun:\n    log \"Heartbeat\"",
       "parameters": [],
       "aliases": [],
-      "notes": ["Quoted log, assigned and unassigned parse-json, assigned to-string and fetch-json with source paths, simple value/path assignments, and object/array assignments are supported. Each run has a fresh context seeded from @Values.", "No retry, rollback, persistence, Kafka support, or delivery guarantee. Watch restart runs once jobs again.", "Not available in Lambda, browser, or test-only router construction."],
+      "notes": ["Quoted log, assigned and unassigned parse-json, assigned to-string and fetch-json with source paths, simple value/path assignments, and object/array assignments are supported. Each run has a fresh context seeded from @Values.", "Scheduled jobs do not retry or roll back effects. Watch restart runs once jobs again. REST also supports the receiver mode documented separately.", "Not available in Lambda, browser, or test-only router construction."],
       "fields": [
         {"name": "mode", "type": "once | interval", "default": "required", "description": "Explicit scheduling mode."},
         {"name": "interval_ms", "type": "integer", "default": "required for interval", "description": "Delay from 1 to 86400000 ms after a completed run."},
         {"name": "on_failure", "type": "stop | continue", "default": "stop", "description": "Stop the service or report the error and disable the failed job."}
+      ]
+    },
+    {
+      "id": "background-job-receiver",
+      "category": "declarations",
+      "name": "@BackgroundJob receiver",
+      "signature": "@BackgroundJob/name; mode = receiver; onreceive(event):",
+      "summary": "Process queued events with ordinary Rune steps in a native REST app.",
+      "runtime": "Experimental native REST CLI",
+      "sources": ["src/background_jobs/receivers.rs", "src/background_jobs/queue.rs", "examples/api/kafka_orders.rune", "tests/kafka_receivers.rs"],
+      "returns": "background.name queue event returns a UUID. background.name status id returns the current status and any retained receipt.",
+      "errors": "Unknown commands and surfaced handler errors fail work. Queue operations return 503 for full or closed queues, 413 for oversized input, 400 for invalid IDs, and 404 for unknown or evicted IDs.",
+      "example": "@BackgroundJob/audit\nmode = receiver\nonreceive(event):\n    log \"Received {event.id}\"",
+      "parameters": [],
+      "aliases": [],
+      "notes": ["Each job has a fresh context containing the receiver parameter and @Values. Imported native package commands can run in the handler.", "The queue is in memory, runs one job at a time per receiver, and drains on normal shutdown. The host does not retry unknown deliveries."],
+      "fields": [
+        {"name": "capacity", "type": "integer", "default": "1000", "description": "Waiting events, from 1 to 10000."},
+        {"name": "completed_retention", "type": "integer", "default": "1000", "description": "Completed statuses retained, from 1 to 10000."},
+        {"name": "max_input_bytes", "type": "integer", "default": "1048576", "description": "Serialized JSON input limit from 1 to 8388608 bytes."}
+      ]
+    },
+    {
+      "id": "native-package-import",
+      "category": "declarations",
+      "name": "Native package import",
+      "signature": "import \"pkg:alias\"",
+      "summary": "Enable section and command declarations from an installed native dependency.",
+      "runtime": "Experimental native REST CLI. Native approval on macOS and Linux.",
+      "sources": ["src/packages/manifest.rs", "src/rune_parser.rs", "src/native/runtime.rs", "src/cli/native.rs", "examples/api/kafka_orders.rune"],
+      "returns": "Section instances and namespaced commands supplied by the approved native library.",
+      "errors": "Missing installed dependencies, conflicting contributions, missing approvals, and incompatible library descriptors fail loading or startup.",
+      "example": "import \"pkg:kafka\"",
+      "parameters": [],
+      "aliases": [],
+      "notes": ["The consuming app imports by dependency alias. Approval is scoped to the project directory and the manifest's native owner.", "A native command takes a section instance name and an input value path. The package validates settings and names its own actions."],
+      "fields": []
+    },
+    {
+      "id": "native-package-source",
+      "category": "declarations",
+      "name": "Native package event source",
+      "signature": "@ContributedSection/instance; receiver = jobName",
+      "summary": "Bind an imported native package source to a core receiver job.",
+      "runtime": "Experimental native REST CLI with an approved source package.",
+      "sources": ["src/native/source.rs", "src/background_jobs/runtime.rs", "examples/api/kafka_consumer.rune"],
+      "returns": "Runs the named onreceive block for one event at a time and acknowledges successful processing to the source.",
+      "errors": "Missing or shared receiver bindings fail startup. Poll, handler, timeout and acknowledgement failures stop the service.",
+      "example": "@KafkaConsumer/orders\nsecurity = plaintext\nbootstrap_servers = \"127.0.0.1:9092\"\ntopic = \"orders\"\ngroup_id = \"orders-api\"\noffset_reset = earliest\nreceiver = handleOrder",
+      "parameters": [],
+      "aliases": [],
+      "notes": ["The section kind and settings are supplied by the imported package. A native source receiver runs without the HTTP queue and status history.", "The source owns checkpointing. Kafka commits after successful processing and can redeliver an event after an interrupted or failed handler."],
+      "fields": [
+        {"name": "receiver", "type": "identifier", "default": "required", "description": "Name of the exclusive @BackgroundJob receiver."}
       ]
     },
     {
@@ -91,7 +145,7 @@
       "example": "vectrune deps add https://github.com/example/rune-widgets.git --name widgets --tag v1.0.0\nvectrune deps install\n# Rune: import \"pkg:widgets/widgets.rune\"",
       "parameters": [],
       "aliases": [],
-      "notes": ["No package code runs during installation; imported Rune code is not sandboxed.", "Optional signer pins a trusted OpenPGP primary fingerprint; signed dependencies are fetched and verified on every install.", "--require-signed requires every edge to be signed; repeated --trusted-signer flags additionally restrict the whole graph to consumer-approved primary fingerprints. These policies apply only during that invocation and do not authorize native code.", "Optional package metadata is inspectable with deps info, including transitive paths; inspection does not reverify signatures. Compatibility and exports are informational.", "Package-local aliases select transitive dependencies; conflicting package sections fail.", "Package imports require a native loader; no plugin host yet."],
+      "notes": ["No package code runs during installation; imported Rune code is not sandboxed.", "Optional signer pins a trusted OpenPGP primary fingerprint; signed dependencies are fetched and verified on every install.", "--require-signed requires every edge to be signed; repeated --trusted-signer flags additionally restrict the whole graph to consumer-approved primary fingerprints. These policies apply only during that invocation and do not authorize native code.", "Optional package metadata is inspectable with deps info, including transitive paths; inspection does not reverify signatures. Compatibility and exports are informational.", "Package-local aliases select transitive dependencies; conflicting package sections fail.", "A bare pkg:alias import selects the dependency's native manifest. The CLI checks a separate project and owner approval before loading the library."],
       "fields": []
     },
     {
@@ -473,7 +527,7 @@
       "sources": [
         "src/builtins/builtin/respond.rs"
       ],
-      "returns": "HTTP response. Context objects are serialized as JSON text. The native REST handler uses a text/plain response body; generated OpenAPI documents detected status codes with a string response schema.",
+      "returns": "HTTP response. Context objects and unquoted object expressions are serialized as JSON text. The native REST handler uses a text/plain response body; generated OpenAPI documents detected status codes with a string response schema.",
       "errors": "",
       "example": "respond 200 \"Echoed: {pretty data}\"",
       "parameters": [
@@ -483,7 +537,7 @@
         },
         {
           "name": "value",
-          "description": "A context variable name or literal text; defaults to OK."
+          "description": "A context variable name, an unquoted object expression after an explicit status, or literal text. Defaults to OK."
         }
       ],
       "aliases": [],
@@ -666,6 +720,28 @@
       ],
       "aliases": [],
       "notes": [],
+      "fields": []
+    },
+    {
+      "id": "verify",
+      "category": "native",
+      "name": "verify",
+      "signature": "verify <source> as <Schema> into <target>",
+      "summary": "Parse JSON and validate required fields against a named schema.",
+      "sources": [
+        "src/builtins/builtin/verify.rs",
+        "tests/verify_builtin.rs"
+      ],
+      "returns": "Writes the parsed object to the target on success; preserves the source and ___last_exec_result___ unless either is the target.",
+      "errors": "Invalid JSON or data responds 400. Invalid command or schema, missing or non-string source, and read-only targets fail execution. No target is written on failure.",
+      "example": "verify body as Order into order",
+      "parameters": [
+        {"name": "source", "description": "Dotted context path containing a JSON string."},
+        {"name": "Schema", "description": "Named @Schema with scalar, nested schema or array fields."},
+        {"name": "target", "description": "Writable simple identifier."}
+      ],
+      "aliases": [],
+      "notes": ["All fields are required; additional properties are accepted. Nested validation is limited to 64 levels. Background jobs preflight schemas and fail on invalid data."],
       "fields": []
     },
     {

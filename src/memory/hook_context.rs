@@ -110,9 +110,7 @@ mod tests {
             source_file: None,
         };
 
-        RuneDocument {
-            sections: vec![section],
-        }
+        RuneDocument::new(vec![section])
     }
 
     #[tokio::test]
@@ -128,7 +126,7 @@ mod tests {
     #[tokio::test]
     async fn context_manager_handles_no_hooks() {
         let mut manager = HookContextManager::new();
-        let doc = RuneDocument { sections: Vec::new() };
+        let doc = RuneDocument::new(Vec::new());
 
         let result = manager.initialize_from_document(&doc).await;
         assert!(result.is_ok());

@@ -9,48 +9,20 @@ final. See [Git package metadata](packages.md),
 
 ## Current foundation
 
-- Experimental Git dependencies support pinned commits, a lockfile, transitive
-  dependencies, integrity checks, and optional consumer-selected OpenPGP
-  signatures. Installation does not run package scripts. `deps info` can inspect
-  transitive alias paths after validating their cached parent chain; it does
-  not reverify signatures or grant activation authority. Optional
-  `--require-signed` rejects unsigned edges during an installation or update;
-  repeated `--trusted-signer` flags additionally restrict all edges to a
-  consumer-provided set. Neither policy is persisted or authorizes binaries.
-- An experimental native-library ABI and host exist only as Rust primitives.
-  No dependency can currently load a library or contribute a Rune builtin,
-  app type, CLI command, or `@Kafka`.
-- A Rust-only dedicated-thread adapter keeps native instance creation, calls,
-  and destruction thread-affine without blocking Tokio workers. It is not yet
-  connected to application lifecycle, package activation, or cancellation of
-  in-flight native calls.
-- An experimental Rust-only action registry validates explicit names and
-  dispatches JSON requests to attached workers. It is not package
-  authorization, Rune integration, or a stable connector protocol. Its host
-  limits serialized native configuration, request envelopes, and responses
-  to 8 MiB each; a Kafka connector will still need its own broker- and
-  configuration-specific message limits. Different owners can run concurrently,
-  but one owner's calls remain serialized; a blocking consumer call could delay
-  publishing on the same worker.
-- The separate public [vectrune-kafka prototype](https://github.com/davethomas11/vectrune-kafka)
-  exists. Its initial ABI handshake can be exercised by the Rust host, but it
-  has a separate Rust-only plaintext producer tested with a librdkafka mock
-  cluster and a local single-node Apache Kafka 4.0.1 broker (acknowledged
-  send/readback and unavailable bootstrap). The native ABI has no broker connection:
-  `kafka.publish` and `kafka.poll` return explicit errors. It is not an
-  operational Vectrune connector; TLS/SASL and consumers remain future work.
-- A Rust-only verifier can snapshot artifact bytes against a caller-provided
-  SHA-256 pin and OS/architecture, with a size bound. A Rust-only package
-  inspector can select that snapshot from a locked dependency after checking
-  its parent chain, without rechecking signatures. These path-based checks
-  are not atomic against concurrent filesystem mutation. It does not load or
-  authorize code, establish package provenance, protect a later path-based
-  load, or verify dependent libraries.
-- REST and GraphQL have experimental supervised background jobs. Their
-  fail-closed execution subset is not a general handler or acknowledgement
-  contract. Jobs can perform bounded JSON GET requests, but cannot yet send
-  message bodies with outbound HTTP requests. Failure defaults to stopping the
-  service.
+- The Git dependency manager installs and verifies locked source without
+  running native code. Bare `pkg:` imports read the package's native manifest.
+- The console approves an operator-reviewed library for a project and owner.
+  REST startup verifies its digest and compares the library's description
+  with the manifest before starting instances. The Kafka repository owns
+  `@Kafka`, `kafka.publish`, producer configuration, and delivery classification.
+- The Orders API example supports direct publishing and in-memory receiver
+  queues. Core `verify` validates order bodies, including nested arrays.
+  Receiver handlers use the Rune evaluator and can call any imported package
+  command with an active instance. A plaintext `@KafkaConsumer` can bind a
+  receiver to consume one record at a time and commit after successful handling.
+- The shared-library loader serializes each instance's calls on a dedicated
+  thread. The host supervises worker shutdown and conservatively distinguishes
+  acknowledged, failed, and uncertain execution outcomes.
 
 ## Milestones
 
@@ -76,10 +48,8 @@ final. See [Git package metadata](packages.md),
    handling. Do not equate the current restricted job executor or generic
    `StepOutcome` with a complete acknowledgement guarantee.
 4. **Separate Kafka dependency.** Extend the public Kafka prototype once its
-   package and host contract can be exercised as a dependency. Implement
-   configurable producers and consumers for REST, GraphQL, and other supported
-   native services, including plaintext and TLS/SASL configuration. Expose
-   extension-provided Rune integration; exact syntax is still to be designed.
+   package and host contract can be exercised as a dependency. Extend plaintext producers and consumers with TLS/SASL. Validate
+   consumer group behavior with multiple members and plan support for other native services.
    Do not publish a nonfunctional package as an operational connector.
 5. **Broker-backed verification and guidance.** Exercise real broker
    connectivity, TLS/SASL where configured, failures, rebalance, shutdown,
@@ -94,7 +64,8 @@ final. See [Git package metadata](packages.md),
 The intended workflows include HTTP request → Kafka producer → topic, and
 topic → consumer → outbound HTTP request or database write. A route may publish
 directly and await a producer outcome, or hand work to a background worker via
-a queue. Neither route-to-queue handoff nor the queue itself exists yet.
+a queue. The experimental REST CLI supports direct publishing and route-to-queue handoff
+through the native package contract.
 Queue durability, capacity and backpressure, shutdown and cancellation,
 failure reporting, and the HTTP response point must be explicit. An in-memory
 queue can lose accepted work on crash and must not be presented as durable; a

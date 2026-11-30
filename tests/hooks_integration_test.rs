@@ -38,7 +38,7 @@ mod memory_hooks_integration_tests {
     }
 
     fn create_document_with_hooks(hooks: Vec<Section>) -> RuneDocument {
-        RuneDocument { sections: hooks }
+        RuneDocument::new(hooks)
     }
 
     // ==================== Hook Registry Tests ====================
@@ -197,7 +197,7 @@ mod memory_hooks_integration_tests {
             source_file: None,
         });
 
-        let doc = RuneDocument { sections };
+        let doc = RuneDocument::new(sections);
         let hooks = parse_hooks_from_document(&doc);
 
         // Should only find the hook, not the App section
@@ -223,7 +223,7 @@ mod memory_hooks_integration_tests {
     #[tokio::test]
     async fn test_context_manager_handles_empty_document() {
         let mut manager = HookContextManager::new();
-        let doc = RuneDocument { sections: Vec::new() };
+        let doc = RuneDocument::new(Vec::new());
 
         let result = manager.initialize_from_document(&doc).await;
         assert!(result.is_ok());

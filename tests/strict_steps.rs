@@ -39,6 +39,67 @@ fn compiles_complete_sequence_and_executes_with_checked_input() {
 }
 
 #[test]
+fn verify_checks_schema_and_writes_only_after_success() {
+    let app = state("@Schema/Order\nid = number\nitems = [Item]\n@Schema/Item\nname = string\n");
+    let plan = StrictSteps::compile(&sequence(
+        "    earlier = 1\n    verify body as Order into order\n    later = 2",
+    ))
+    .unwrap();
+    let mut ctx = Context::new();
+    ctx.insert("body".into(), json!(r#"{"id":1,"items":[{"name":"x"}]}"#));
+    ctx.insert("order".into(), json!("old"));
+    ctx.insert("___last_exec_result___".into(), json!("last"));
+    plan.execute(&app, &mut ctx).unwrap();
+    assert_eq!(ctx["order"], json!({"id":1,"items":[{"name":"x"}]}));
+    assert_eq!(ctx["___last_exec_result___"], "last");
+    assert_eq!(ctx["later"], 2);
+
+    for raw in ["bad", r#"{"id":1,"items":[{"name":1}]}"#] {
+        let mut ctx = Context::new();
+        ctx.insert("body".into(), json!(raw));
+        ctx.insert("order".into(), json!("old"));
+        let error = plan.execute(&app, &mut ctx).unwrap_err();
+        assert_eq!(error.step, 2);
+        assert!(error.message.starts_with("verify:"));
+        assert_eq!(ctx["order"], "old");
+        assert_eq!(ctx["earlier"], 1);
+        assert!(!ctx.contains_key("later"));
+    }
+
+    let mut ctx = Context::new();
+    let unknown = state("@Schema/Order\nid = number\nitems = [Missing]\n");
+    assert_eq!(plan.execute(&unknown, &mut ctx).unwrap_err().step, 2);
+    assert!(
+        ctx.is_empty(),
+        "invalid schemas must fail before earlier steps"
+    );
+    let readonly = state("@Values\norder = fixed\n@Schema/Order\nid = number\nitems = [Item]\n@Schema/Item\nname = string\n");
+    assert_eq!(plan.execute(&readonly, &mut ctx).unwrap_err().step, 2);
+    assert!(ctx.is_empty());
+}
+
+#[test]
+fn malformed_verify_commands_are_rejected() {
+    for statement in [
+        "verify body as Order",
+        "verify body as Order into target extra",
+        "verify null as Order into target",
+        "verify body as Order into bad.target",
+        "result = verify body as Order into target",
+    ] {
+        assert!(
+            StrictSteps::compile(&sequence(&format!("    {statement}"))).is_err(),
+            "{statement}"
+        );
+    }
+    let plan = StrictSteps::compile(&sequence("    verify = 1")).unwrap();
+    let mut ctx = Context::new();
+    plan.execute(&state("@App\ntype = REST\n"), &mut ctx)
+        .unwrap();
+    assert_eq!(ctx["verify"], 1);
+}
+
+#[test]
 fn structured_assignments_share_portable_expression_semantics() {
     let plan = StrictSteps::compile(&sequence(
         "    payload = { name: config.name, values: [1, config.count + 1] }\n    items = [payload.name, payload.values]",

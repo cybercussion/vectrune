@@ -2,11 +2,9 @@
 
 Source builds can run `@BackgroundJob/name` alongside native REST and GraphQL
 servers. Try `vectrune examples/api/background_jobs.rune`, then visit
-`http://127.0.0.1:3000/health`. Jobs are not Kafka consumers and are not
-available in Lambda, browser, test-only router construction, or other app
-types. Lambda rejects a document containing `@BackgroundJob` and returns a
-startup error in its handler response. Installing a dependency does not enable
-new job commands.
+`http://127.0.0.1:3000/health`. Scheduled jobs run in native HTTP apps. Lambda, browser, and test-only
+routers lack background-job execution. Lambda rejects a document containing `@BackgroundJob` and returns a
+startup error in its handler response. REST also supports [receiver jobs](#receiver-jobs).
 
 ```rune
 @BackgroundJob/heartbeat
@@ -17,7 +15,7 @@ run:
     log "Background heartbeat"
 ```
 
-`mode` is required: `once` runs one time; `interval` runs immediately and
+For scheduled jobs, `mode = once` runs one time. `mode = interval` runs immediately and
 then waits `interval_ms` after each completed run. `interval_ms` is required
 for interval mode, forbidden for once, and must be an integer from 1 to
 86,400,000 milliseconds. Runs of the same job do not overlap.
@@ -27,8 +25,9 @@ failure, stops the application or multi-app group, and exits nonzero.
 `continue` reports the failure and **stops that job permanently**, leaving the
 server and other jobs running. Neither policy retries a failed job.
 
-The current fail-closed `run:` subset accepts JSON-quoted `log`,
-assigned or unassigned `parse-json`, assigned `to-string` with one dotted
+The scheduled job `run:` subset accepts JSON-quoted `log`,
+assigned or unassigned `parse-json`, `verify source as Schema into target`,
+assigned `to-string` with one dotted
 source path, assigned `fetch-json`, and assignments whose expressions start
 with an object `{` or array `[`. Assignments also accept finite numbers,
 double-quoted strings, `true`, `false`, `null`, and dotted value paths. Object
@@ -64,6 +63,14 @@ Unlike legacy Rune execution, a missing source fails the job rather than
 turning the path into a literal string. It does not update
 `___last_exec_result___`. For JSON string encoding specifically, note that
 `to-string` leaves strings unquoted.
+
+`verify` parses a JSON string and validates the specified schema, including
+nested schemas and arrays, before writing the target. Missing or invalid
+schema definitions and read-only targets fail job validation before jobs start;
+invalid JSON, invalid data, or a missing/non-string source fail the job at
+runtime. Unlike a REST route, a job failure is not an HTTP response. The
+source and `___last_exec_result___` are unchanged unless explicitly targeted.
+See [Verify JSON against a schema](../language/core-language.md#verify-json-against-a-schema).
 
 Jobs can perform a bounded HTTP GET and parse a successful JSON response:
 
@@ -105,7 +112,7 @@ failing inside object/array expressions. By contrast, a missing simple value
 path fails the job. These expressions are not a validation or message acknowledgement
 contract. Do not put secrets or sensitive payloads in logs.
 
-Job configuration is validated before listeners and router initialization in
+Scheduled job configuration is validated before listeners and router initialization in
 single- and multi-app mode. All listeners must bind and routers must initialize
 before jobs start. A surfaced REST `@App run` failure or response with status
 400 or above prevents jobs in that app from starting; the existing `@App run`
@@ -118,5 +125,57 @@ run again. A process crash can interrupt a job at any time.
 
 No side effects are rolled back when a later step fails. This is not a
 transaction, durable scheduler, queue, retry system, or delivery guarantee.
-Avoid depending on exact execution timing. See `src/background_jobs.rs`,
+Avoid depending on exact execution timing. See `src/background_jobs/mod.rs`,
 `src/core/strict_steps.rs` and `tests/background_jobs.rs`.
+
+## Receiver jobs
+
+A native REST app can expose an in-memory queue using `mode = receiver`.
+`onreceive(event):` runs once for each accepted event in a fresh Rune context
+with `event` and the app's `@Values`. The handler uses ordinary Rune steps,
+including assignments, conditionals, core builtins, and imported package
+commands. Unknown commands and surfaced errors fail the job.
+
+```rune
+@BackgroundJob/audit
+mode = receiver
+onreceive(event):
+    log "Received {event.id}"
+```
+
+From a REST route, use `id = background.audit queue event` to enqueue a
+context value and `status = background.audit status id` to retrieve its
+status. The queue command returns a UUID string. A route can return acceptance
+with `respond 202 { queued: true, queueId: id }`. Full or closed queues
+return 503, oversized inputs return 413, malformed UUIDs return 400, and
+unknown or evicted UUIDs return 404.
+
+Status is `queued`, `running`, `acknowledged`, `failed`, or
+`delivery_unknown`. Normal completion or a successful explicit response
+acknowledges the job. The status retains the most recent acknowledged native
+command's receipt, if any. An oversized receipt is omitted. A native command
+with an unknown outcome leaves the job in `delivery_unknown` even if a
+catch function runs. A later failure after an acknowledged native call also
+reports `delivery_unknown` for the overall job because earlier effects can persist.
+
+| Setting | Default | Range |
+| --- | --- | --- |
+| `capacity` | 1,000 | 1–10,000 waiting events, plus one running event |
+| `completed_retention` | 1,000 | 1–10,000 completed statuses retained |
+| `max_input_bytes` | 1 MiB | 1 byte–8 MiB of serialized JSON |
+
+Each receiver runs events serially. Admission and status live in memory.
+Completed status records are evicted oldest-first. Normal shutdown closes
+admission and drains accepted work, including work waiting on a native call.
+Process crashes can lose work and status. The runtime does not automatically
+retry or roll back side effects.
+
+See the [Orders API example](../../examples/api/kafka_orders.rune) for a
+receiver that calls an imported native package.
+
+A native package source can also bind a receiver directly. Vectrune runs one
+event at a time and acknowledges it to the source after successful handler
+completion. The package owns offsets or other checkpoints. A source-bound job
+operates without queue IDs, queue capacity, or status retention. See
+[package event sources](native-extensions.md#package-event-sources) and
+[the Kafka consumer example](../../examples/api/kafka_consumer.rune).

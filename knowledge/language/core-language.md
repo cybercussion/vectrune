@@ -23,6 +23,44 @@ Within sections, common constructs are:
 - series blocks like `run:` with indented steps
 - records introduced with `+` in data-oriented sections
 
+## Verify JSON against a schema
+
+Native Rune execution supports `verify source as Schema into target`. It parses
+a JSON string from a dotted context path and validates the resulting object
+before assigning it to a simple target. For example:
+
+```rune
+@Schema/Order
+id = number
+skus = [Sku]
+
+@Schema/Sku
+id = number
+price = number
+
+@Route/POST /orders
+expect = Order
+run:
+    verify body as Order into order
+    respond 200 order
+```
+
+Run `vectrune examples/api/verify_order.rune` for the full example. All
+declared fields are required; additional fields are allowed. Types are
+`string`, `number`, `bool`, another named schema, or an array of one of
+those types, such as `[Sku]` or `[string]`. Nested validation is limited to
+64 levels. Invalid JSON or a value that does not match produces HTTP 400;
+an unknown/invalid schema, malformed command, missing or non-string source,
+or read-only target is an execution error (HTTP 500 in REST). The target and
+`___last_exec_result___` are unchanged on failure; on success only the target
+is written, including if the target is `___last_exec_result___`. The raw body
+is preserved unless it is explicitly the target.
+OpenAPI describes array fields and includes the possible 400 response.
+This command is distinct from legacy `validate`, which only checks scalar
+fields. Experimental background jobs also support this form; schema definitions
+and targets are preflighted before the job starts, while invalid data fails the
+job at runtime rather than producing an HTTP response.
+
 Frontend-oriented documents may also use `@Page`, `@Component`, `@Style`, and `@Logic` sections when `@Frontend type = rune-web` is configured. This is currently treated as a frontend mode layered onto app routing, not as a separate `@App type`.
 
 ## REST not-found responses
@@ -372,6 +410,10 @@ Before parsing, `body` may be a raw string.
 After `parse-json`, `body` can become a structured JSON object.
 
 ## Placeholder expansion in strings
+
+An unquoted Rune object expression after an explicit status becomes JSON
+text. For example, `respond 202 { queued: true, queueId: id }` looks up `id`
+in the current context and returns the resulting object.
 
 Native `log` and `respond` expand `{path}` placeholders in message text using
 the current execution context. For `respond`, `{pretty path}` inserts an

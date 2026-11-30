@@ -87,6 +87,56 @@ pub unsafe extern "C" fn vectrune_extension_invoke(
     }
     STARTED.fetch_add(1, Ordering::SeqCst);
     match std::slice::from_raw_parts(request, len) {
+        br#"{"action":"extension.execute","input":{"action":"sample.publish","input":{"message":"hello"}},"version":1}"# => {
+            reply(response, br#"{"outcome":"acknowledged","result":{"accepted":true}}"#.to_vec());
+            0
+        }
+        br#"{"action":"extension.execute","input":{"action":"kafka.publish","input":{"payload":"hello","topic":"events"}},"version":1}"#
+        | br#"{"action":"extension.execute","input":{"action":"kafka.publish","input":{"key":"42","payload":"{\"email\":\"test@example.invalid\",\"id\":42,\"name\":\"Test order\",\"skus\":[{\"amount\":3,\"id\":1,\"price\":2}]}","topic":"events"}},"version":1}"# => {
+            reply(response, br#"{"outcome":"acknowledged","result":{"partition":0,"offset":42}}"#.to_vec());
+            0
+        }
+        br#"{"action":"extension.execute","input":{"action":"kafka.publish","input":{"payload":"unknown","topic":"events"}},"version":1}"# => {
+            reply(response, br#"{"outcome":"unknown"}"#.to_vec());
+            0
+        }
+        br#"{"action":"extension.poll","input":null,"version":1}"# if cfg!(source_package) => {
+            let body = match instance.count {
+                0 => br#"{"event":{"payload":"first"}}"#.as_slice(),
+                1 => br#"{"event":{"payload":"second"}}"#.as_slice(),
+                _ => b"null",
+            };
+            reply(response, body.to_vec());
+            0
+        }
+        br#"{"action":"extension.ack","input":null,"version":1}"# if cfg!(source_package) => {
+            instance.count += 1;
+            reply(response, b"null".to_vec());
+            0
+        }
+        br#"{"action":"extension.describe","input":null,"version":1}"# => {
+            let body = if cfg!(no_execution_protocol) {
+                br#"{"version":1,"owner":"kafka","sections":["Kafka"],"actions":["kafka.publish"]}"#.as_slice()
+            } else if cfg!(source_package) {
+                br#"{"version":1,"owner":"sample","sections":["SampleStream"],"actions":[],"sources":["SampleStream"],"execution":1}"#.as_slice()
+            } else if cfg!(sample_package) {
+                br#"{"version":1,"owner":"sample","sections":["Sender"],"actions":["sample.publish"],"execution":1}"#.as_slice()
+            } else if cfg!(kafka_package) {
+                br#"{"version":1,"owner":"kafka","sections":["Kafka"],"actions":["kafka.publish"],"execution":1}"#.as_slice()
+            } else {
+                br#"{"version":1,"owner":"kafka","sections":["Kafka"],"actions":["kafka.publish","sample.publish"],"execution":1}"#.as_slice()
+            };
+            reply(response, body.to_vec());
+            0
+        }
+        br#"{"action":"kafka.publish","input":{"payload":"hello","topic":"events"},"version":1}"# => {
+            reply(response, br#"{"partition":0,"offset":42}"#.to_vec());
+            0
+        }
+        br#"{"action":"kafka.publish","input":{"payload":"unknown","topic":"events"},"version":1}"# => {
+            reply(response, br#"{"error":"private detail"}"#.to_vec());
+            5
+        }
         br#"{"action":"sample.publish","input":{"message":"hello"},"version":1}"# => {
             instance.count += 1;
             reply(response, br#"{"accepted":true}"#.to_vec());
