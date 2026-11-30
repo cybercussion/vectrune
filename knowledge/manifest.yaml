@@ -69,6 +69,7 @@ pages:
     sources:
       - src/packages/
       - src/cli/deps.rs
+      - teaching_website/artifacts/protocol.md
       - examples/packages/health/
       - tests/dependencies.rs
       - tests/signed_dependencies.rs

@@ -4,6 +4,9 @@ Thanks for your interest in contributing to Vectrune.
 
 Vectrune welcomes contributions from both humans and AI systems.
 
+To publish a Rune library or native connector in the official artifact
+catalog, follow the [add-on authoring guide](https://vectrune.com/artifacts/authoring/).
+
 ## AI-authored contributions
 
 AI-assisted and AI-authored contributions are welcome.

@@ -68,17 +68,22 @@ supply their own authorized workers through
 
 ## Approve a native library
 
-On macOS and Linux, inspect the shared library, verify its digest
-independently, then approve it for the application project and manifest owner.
-Use the directory containing the consuming `vectrune.toml` for `--project`.
+On macOS and Linux, approve a trusted shared library by the installed
+dependency alias. The CLI displays the library path, project, native owner,
+and SHA-256 for confirmation. Run from the project, use `--project DIR` to
+select another project, or use `--global` for a globally installed dependency.
 
 ```sh
-vectrune native inspect /path/to/library
-vectrune native approve /path/to/library --sha256 REVIEWED_SHA256 --package sender --project .
-vectrune native status --package sender --project .
+vectrune native approve messages /path/to/library
+vectrune native status messages
 vectrune app.rune
-vectrune native revoke --package sender --project .
+vectrune native revoke messages
 ```
+
+Scripts and CI must supply `--sha256 REVIEWED_SHA256` from a trusted source.
+`vectrune native inspect LIBRARY` prints a digest without loading the library.
+The explicit-owner form `vectrune native approve LIBRARY --package OWNER`
+also works for local development before dependency installation.
 
 Startup verifies the library digest, project, owner, and platform against the
 operator's local record. It loads the approved library using `{}` for

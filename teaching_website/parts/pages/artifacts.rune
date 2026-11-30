@@ -1,0 +1,54 @@
+@Component/ArtifactsPage
+view:
+    div .page .artifacts-page:
+        section .card .artifact-intro:
+            h1 "%i18n.Artifacts.title%"
+            p .lead "%i18n.Artifacts.description%"
+            div .artifact-links:
+                a .secondary-cta href="{i18n.Common.base_path}artifacts/authoring/" "%i18n.Artifacts.authoring%"
+                a .content-link href=/artifacts/index.json "%i18n.Artifacts.json%"
+        div .artifact-grid:
+            article .card .artifact-card id="{package.id}" <- package in artifact_packages:
+                p .artifact-kind "{package.kind == 'native' ? i18n.Artifacts.native_kind : i18n.Artifacts.rune_kind}"
+                h2 "{package.name}"
+                p "{i18n.Common.locale == 'es' ? package.summary.es : i18n.Common.locale == 'fr' ? package.summary.fr : package.summary.en}"
+                div .artifact-install:
+                    pre:
+                        code "{package.install}"
+                if package.kind == "native":
+                    p .artifact-note "%i18n.Artifacts.native_note%"
+                div .artifact-links:
+                    a .content-link href="{package.homepage}" "%i18n.Artifacts.source%"
+                    a .content-link href="{package.release.url}" "{i18n.Artifacts.version} {package.release.version}"
+
+@Component/ArtifactAuthoringPage
+view:
+    div .page .artifact-authoring-page:
+        section .card .artifact-intro:
+            a .content-link href="{i18n.Common.base_path}artifacts/" data-route-link=true click="navigate('artifacts')" "%i18n.Artifacts.title%"
+            h1 "%i18n.Artifacts.authoring%"
+            p .lead "%i18n.Artifacts.authoring_intro%"
+        section .card .artifact-authoring-section:
+            h2 "%i18n.Artifacts.scaffold_title%"
+            p "%i18n.Artifacts.scaffold_body%"
+            pre .artifact-install:
+                code "vectrune deps init my-addon"
+        section .card .artifact-authoring-section:
+            h2 "%i18n.Artifacts.publish_title%"
+            p "%i18n.Artifacts.publish_body%"
+            p "%i18n.Artifacts.native_authoring%"
+        section .card .artifact-authoring-section:
+            h2 "%i18n.Artifacts.submit_title%"
+            p "%i18n.Artifacts.submit_body%"
+            p "%i18n.Artifacts.submit_details%"
+            pre .artifact-install:
+                code "python3 teaching_website/artifacts_metadata.py --write"
+            div .artifact-links:
+                a .secondary-cta href=https://github.com/davethomas11/vectrune/blob/main/teaching_website/artifacts/index.json "%i18n.Artifacts.catalog_source%"
+                a .content-link href=https://github.com/davethomas11/vectrune/pulls "%i18n.Artifacts.pull_requests%"
+        section .card .artifact-authoring-section:
+            h2 "%i18n.Artifacts.protocol_title%"
+            p "%i18n.Artifacts.protocol_body%"
+            div .artifact-links:
+                a .content-link href=/artifacts/protocol.md "%i18n.Artifacts.protocol_link%"
+                a .content-link href=/artifacts/index-v1.schema.json "%i18n.Artifacts.schema%"

@@ -1,20 +1,23 @@
-use crate::native::approval;
-use anyhow::{Context, Result};
+use super::deps::{global_arg, project, project_arg};
+use crate::{native::approval, packages};
+use anyhow::{ensure, Context, Result};
 use clap::{Arg, ArgMatches, Command};
-use std::path::{Path, PathBuf};
+use std::io::{self, IsTerminal, Write};
+use std::path::Path;
 
 pub fn command() -> Command {
-    let project = || {
-        Arg::new("project")
-            .long("project")
-            .default_value(".")
-            .help("Project directory")
-    };
     let owner = || {
         Arg::new("package")
             .long("package")
-            .required(true)
-            .help("Native owner declared in the package manifest")
+            .value_name("OWNER")
+            .help("Specify the native owner directly instead of a dependency alias")
+    };
+    let dependency = || {
+        Arg::new("dependency")
+            .value_name("DEPENDENCY")
+            .required_unless_present("package")
+            .conflicts_with("package")
+            .help("Installed dependency alias")
     };
     Command::new("native")
         .about("Inspect and approve experimental native libraries")
@@ -27,26 +30,38 @@ pub fn command() -> Command {
         .subcommand(
             Command::new("approve")
                 .about("Approve a package library for one project without loading it")
-                .arg(Arg::new("library").required(true))
                 .arg(
-                    Arg::new("sha256")
-                        .long("sha256")
-                        .required(true)
-                        .help("Independently reviewed SHA-256"),
+                    Arg::new("alias-or-library")
+                        .value_name("DEPENDENCY_OR_LIBRARY")
+                        .required(true),
                 )
-                .arg(project())
+                .arg(
+                    Arg::new("library")
+                        .value_name("LIBRARY")
+                        .required_unless_present("package")
+                        .conflicts_with("package"),
+                )
+                .arg(Arg::new("sha256").long("sha256").help(
+                    "Match this SHA-256 without prompting (required for non-interactive use)",
+                ))
+                .arg(project_arg())
+                .arg(global_arg())
                 .arg(owner()),
         )
         .subcommand(
             Command::new("status")
                 .about("Check a package approval and current library digest")
-                .arg(project())
+                .arg(dependency())
+                .arg(project_arg())
+                .arg(global_arg())
                 .arg(owner()),
         )
         .subcommand(
             Command::new("revoke")
                 .about("Revoke a package approval")
-                .arg(project())
+                .arg(dependency())
+                .arg(project_arg())
+                .arg(global_arg())
                 .arg(owner()),
         )
 }
@@ -60,18 +75,59 @@ pub fn run(args: &ArgMatches) -> Result<()> {
         return Ok(());
     }
     let home =
-        PathBuf::from(std::env::var_os("HOME").context("HOME is required for native approvals")?);
-    let project = Path::new(args.get_one::<String>("project").unwrap());
-    let owner = args.get_one::<String>("package").unwrap();
+        packages::user_home().context("A home directory is required for native approvals")?;
+    let project = project(args, false)?
+        .canonicalize()
+        .context("cannot resolve project directory")?;
+    let owner = match args.get_one::<String>("package") {
+        Some(owner) => owner.clone(),
+        None => {
+            let id = if name == "approve" {
+                "alias-or-library"
+            } else {
+                "dependency"
+            };
+            let alias = args.get_one::<String>(id).unwrap();
+            let import = packages::resolve_native_import(&project, alias)?;
+            ensure!(
+                import.project == project,
+                "The selected project does not declare dependency `{alias}`"
+            );
+            import.syntax.owner
+        }
+    };
+    let project = project.as_path();
     match name {
         "approve" => {
-            let approval = approval::approve(
-                &home,
-                project,
-                owner,
-                Path::new(args.get_one::<String>("library").unwrap()),
-                args.get_one::<String>("sha256").unwrap(),
-            )?;
+            let library = Path::new(
+                args.get_one::<String>("library")
+                    .or_else(|| args.get_one::<String>("alias-or-library"))
+                    .unwrap(),
+            );
+            let (library, expected) = match args.get_one::<String>("sha256") {
+                Some(digest) => (library.to_path_buf(), digest.clone()),
+                None => {
+                    let input = io::stdin();
+                    let mut output = io::stderr();
+                    ensure!(
+                        input.is_terminal() && output.is_terminal(),
+                        "Pass --sha256 to approve a library non-interactively"
+                    );
+                    let (path, digest) = approval::inspect(library)?;
+                    writeln!(output, "Native package: {owner}\nProject: {project:?}\nLibrary: {path:?}\nSHA-256: {digest}")?;
+                    writeln!(output, "This library will run with your permissions.")?;
+                    write!(output, "Approve this library? [y/N] ")?;
+                    output.flush()?;
+                    let mut answer = String::new();
+                    input.read_line(&mut answer)?;
+                    if !matches!(answer.trim().to_ascii_lowercase().as_str(), "y" | "yes") {
+                        println!("Approval declined.");
+                        return Ok(());
+                    }
+                    (path, digest)
+                }
+            };
+            let approval = approval::approve(&home, project, &owner, &library, &expected)?;
             println!(
                 "Approved {} ({}) for package {owner} in this project.",
                 approval.library.display(),
@@ -80,7 +136,7 @@ pub fn run(args: &ArgMatches) -> Result<()> {
             eprintln!("Native code and its dynamic dependencies are unsandboxed; path changes after verification are not prevented.");
         }
         "status" => {
-            let approval = approval::resolve(&home, project, owner)?;
+            let approval = approval::resolve(&home, project, &owner)?;
             println!(
                 "Approved {} ({})",
                 approval.library.display(),
@@ -88,7 +144,7 @@ pub fn run(args: &ArgMatches) -> Result<()> {
             );
         }
         "revoke" => {
-            approval::revoke(&home, project, owner)?;
+            approval::revoke(&home, project, &owner)?;
             println!("Approval for {owner} revoked.");
         }
         _ => unreachable!(),

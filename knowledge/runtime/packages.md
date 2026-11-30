@@ -4,7 +4,28 @@ This describes the experimental native Git dependency manager implemented in
 `src/packages/` and `src/cli/deps.rs`; see `tests/dependencies.rs` for executable
 examples. Packages can also advertise [native syntax contributions](native-extensions.md).
 
+## The artifact catalog
+
+`vectrune deps add health` and `vectrune deps add kafka` install from the
+[official Vectrune catalog](https://vectrune.com/artifacts/). Use
+`--version VERSION` for an exact catalog version, or
+`--repository INDEX_URL` to select an independent catalog. Each catalog entry
+pins a Git commit. The resulting manifest and lockfile restore directly from
+Git. Native packages still require the corresponding shared library and local
+approval.
+
+Independent catalogs can serve the same
+[v1 JSON format](https://vectrune.com/artifacts/protocol.md) over HTTPS.
+Package IDs are scoped to the selected index URL. They become local import
+aliases unless overridden with `--name`.
+
 ## Authoring a package
+
+Run `vectrune deps init my-addon` for a new directory with a starter manifest,
+example route, README, and ignore file. Publish a reviewed revision in a Git
+repository and open a pull request against the Vectrune repository to add it
+to the official index. The [authoring page](https://vectrune.com/artifacts/authoring/)
+lists the information to include.
 
 Put `vectrune.toml` at the Git repository root. Metadata is optional: packages
 without a manifest, and existing dependency-only manifests, continue to work.
@@ -55,7 +76,8 @@ file. Paths must stay inside the package and may not include `.` or `..`
 components or backslashes. Export metadata is **informational**: it does not
 restrict imports or create aliases. To import the example file, a consumer
 still writes `import "pkg:health/health.rune"`, not `pkg:health/health`.
-Package names in metadata do not namespace Rune sections.
+Metadata can supply the default dependency alias. Rune section names remain
+shared across imports.
 
 A `[native]` declaration lists a native owner and action names, while
 `[native.sections]` maps each contributed section to its ABI configuration
@@ -70,8 +92,7 @@ them to core receiver jobs.
 With an experimental source build and Git installed:
 
 ```sh
-vectrune deps add https://github.com/davethomas11/vectrune-health.git --name health --tag v0.1.0
-vectrune deps install
+vectrune deps add health
 vectrune deps info health
 ```
 
@@ -86,12 +107,16 @@ manifest. This is inspection, not authorization or signature verification:
 the displayed signer is a declaration and may have been chosen by the parent
 package. Inspecting the cached tree does not reverify signatures.
 The published health package tag shown above predates package metadata, so its
-`manifest` is `null`. The alias is chosen by the consumer and need not equal
-the declared package name.
+`manifest` is `null`. The catalog selects `health` as the alias. For direct
+Git sources, `deps add` uses `[native].owner` when declared, then
+`[package].name`, then the repository basename. Pass `--name` to choose an
+alias explicitly.
 
 `deps add` preserves supported metadata values when adding a dependency, but
 rewrites TOML and does not preserve comments or layout. Commit both
-`vectrune.toml` and `vectrune.lock`; do not commit `.vectrune/packages/`.
+`vectrune.toml` and `vectrune.lock` and ignore `.vectrune/packages/`. Use
+`--global` to manage a separate user-wide dependency project. Application
+imports resolve through the local project and its lockfile.
 Use `vectrune deps install --locked` in CI. See
 [Git dependencies](cli.md#git-dependencies-experimental) for
 installation, updates, integrity checks, and supported Git URLs.
@@ -223,11 +248,9 @@ successful verification is persisted as an activation grant. Pass the flags
 again on future installs or updates; imports and `deps info` do not enforce it.
 Native binaries, their dynamic dependencies, and code safety are not covered.
 
-The metadata format does not yet support plugin contributions, version
-solving, registry identity, namespaced sections, or export aliases.
-There is an experimental native-library ABI prototype in the Rust library, but packages
-cannot declare, activate, build, or load native extensions through the CLI or
-Rune runtime yet. See [Native extension prototype](native-extensions.md).
+The metadata format supports native section, action, and source declarations. The [native package guide](native-extensions.md) describes
+activation and ABI requirements. Version solving, registry identity,
+namespaced sections, and export aliases remain future work.
 The planned extension and Kafka milestones are tracked in the
 [dependency and Kafka roadmap](dependency-kafka-roadmap.md).
 

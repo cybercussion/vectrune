@@ -61,7 +61,7 @@ pub fn inspect(library: &Path) -> Result<(PathBuf, String)> {
 }
 
 #[cfg(unix)]
-fn private_dir(path: &Path, create: bool) -> Result<()> {
+pub(crate) fn private_dir(path: &Path, create: bool) -> Result<()> {
     use std::os::unix::fs::{DirBuilderExt, MetadataExt};
     unsafe extern "C" {
         fn geteuid() -> u32;

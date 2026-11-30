@@ -360,7 +360,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     if let Some(("deps", args)) = matches.subcommand() {
-        return cli::deps::run(args);
+        return cli::deps::run(args).await;
     }
 
     if let Some(("native", args)) = matches.subcommand() {
