@@ -14,7 +14,14 @@ fn marble_campaign_completes_with_input_only_in_quickjs() {
         "sphere"
     );
     let runtime = rquickjs::Runtime::new().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(240);
+    // The input-only driver already caps the ticks per course. Intel macOS
+    // runners need more wall-clock headroom to finish the same assertions.
+    let timeout = if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        Duration::from_secs(480)
+    } else {
+        Duration::from_secs(240)
+    };
+    let deadline = Instant::now() + timeout;
     runtime.set_interrupt_handler(Some(Box::new(move || Instant::now() >= deadline)));
     let context = rquickjs::Context::full(&runtime).unwrap();
     context.with(|ctx| {
