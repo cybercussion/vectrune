@@ -114,12 +114,13 @@ class TeachingBuildTests(unittest.TestCase):
             'version': '1.0.0',
             'releases': [{
                 'tag': 'v1.0.0', 'tagged_on': None, 'github_tag': False,
-                'published_on': None, 'summary': 'Current',
+                'published_on': None, 'summary': 'Current', 'catalog_links': True,
                 'highlights': [{'title': 'Packages', 'items': ['Install Health.']}],
             }],
         }
         entry = metadata['releases'][0]
         self.assertEqual(release_archive(metadata)[0]['highlights'], entry['highlights'])
+        self.assertTrue(release_archive(metadata)[0]['catalog_links'])
         entry['highlights'][0]['items'] = []
         with self.assertRaisesRegex(ValueError, 'need at least one text item'):
             release_archive(metadata)

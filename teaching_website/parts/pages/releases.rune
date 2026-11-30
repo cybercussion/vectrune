@@ -28,6 +28,9 @@ view:
                             p "{release.summary}"
                             ReleaseHighlights groups="{release.highlights}"
                     div .release-links:
+                        if release.catalog_links:
+                            a .content-link href="{i18n.Common.base_path}artifacts/" data-route-link=true click="navigate('artifacts')" "%i18n.Artifacts.browse%"
+                            a .content-link href="{i18n.Common.base_path}artifacts/authoring/" "%i18n.Artifacts.authoring%"
                         if release.notes_url:
                             a .content-link href="{release.notes_url}" aria-label="{i18n.Releases.notes} {release.tag}" "%i18n.Releases.notes%"
                         if release.status == "published":

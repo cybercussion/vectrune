@@ -86,6 +86,7 @@
   "releases": [
     {
       "tag": "v0.3.14",
+      "catalog_links": true,
       "tagged_on": null,
       "github_tag": false,
       "published_on": null,
