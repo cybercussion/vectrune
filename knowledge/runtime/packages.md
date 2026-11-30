@@ -27,6 +27,12 @@ repository and open a pull request against the Vectrune repository to add it
 to the official index. The [authoring page](https://vectrune.com/artifacts/authoring/)
 lists the information to include.
 
+Keep a Rune-Web usage guide such as `docs/usage.rune` in the package
+repository. List the package commands, added sections and builtins, and
+reusable Rune imports. Render the guide with
+`vectrune docs/usage.rune -o html` and host the HTML. Official listings
+include both URLs in their `documentation` entry.
+
 Put `vectrune.toml` at the Git repository root. Metadata is optional: packages
 without a manifest, and existing dependency-only manifests, continue to work.
 See [`examples/packages/health/`](../../examples/packages/health/) for a

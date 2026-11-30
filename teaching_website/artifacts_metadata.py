@@ -42,6 +42,11 @@ def sync_catalog(write=False):
         require(package["kind"] in ("rune", "native"), f"Invalid package kind: {name}")
         check_https(package["git"])
         check_https(package["homepage"])
+        documentation = package["documentation"]
+        check_https(documentation["url"])
+        check_https(documentation["source"])
+        require(urlsplit(documentation["source"]).path.endswith(".rune"),
+                f"Usage guide source must be a .rune file for {name}")
         versions = {}
         for release in package["releases"]:
             version = release["version"]
@@ -58,6 +63,7 @@ def sync_catalog(write=False):
         cards.append({
             "id": name, "name": package["name"], "kind": package["kind"],
             "release": versions[default], "homepage": package["homepage"],
+            "documentation": documentation,
             "summary": {locale: translations.get(locale, package["summary"]) for locale in ("en", "es", "fr")},
             "install": f"vectrune deps add {name}",
         })

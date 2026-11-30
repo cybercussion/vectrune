@@ -21,6 +21,9 @@ class TeachingBuildTests(unittest.TestCase):
         self.assertTrue({'health', 'kafka'} <= packages.keys())
         self.assertEqual(packages['health']['kind'], 'rune')
         self.assertEqual(packages['kafka']['kind'], 'native')
+        for package in packages.values():
+            self.assertTrue(package['documentation']['url'].startswith('https://'))
+            self.assertTrue(package['documentation']['source'].endswith('.rune'))
         self.assertTrue(CATALOG.with_name('index-v1.schema.json').is_file())
         with tempfile.TemporaryDirectory() as folder:
             generated = Path(folder) / 'artifacts.generated.rune'

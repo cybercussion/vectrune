@@ -12,6 +12,14 @@ Set `schema_version` to 1 and give the catalog a display `name`. Each entry in
 documentation. Optional `translations` map locale strings to translated
 summaries. Local fixtures may use local Git URLs.
 
+A package can provide a `documentation` object with an HTTPS `url` for its
+rendered HTML usage guide and an HTTPS `source` link to the `.rune` file
+in its Git repository. The official catalog requires both. Keep the guide in
+the package repository and publish the rendered page from there. Document the
+supported CLI commands, added sections and builtins, and Rune files users
+can import. Label preview or version-specific functionality. Catalog clients
+may link to this page without fetching it during dependency installation.
+
 Each package has a `releases` array with unique SemVer `version` values, and
 a `default_version` equal to one listed version. A release records the full
 lowercase Git `commit` SHA and a public HTTPS `url` for the release or revision.

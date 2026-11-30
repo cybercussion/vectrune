@@ -14,6 +14,10 @@
       "kind": "rune",
       "git": "https://github.com/davethomas11/vectrune-health.git",
       "homepage": "https://github.com/davethomas11/vectrune-health",
+      "documentation": {
+        "url": "https://davethomas11.github.io/vectrune-health/",
+        "source": "https://github.com/davethomas11/vectrune-health/blob/main/docs/usage.rune"
+      },
       "default_version": "0.1.0",
       "releases": [
         {
@@ -35,6 +39,10 @@
       "kind": "native",
       "git": "https://github.com/davethomas11/vectrune-kafka.git",
       "homepage": "https://github.com/davethomas11/vectrune-kafka",
+      "documentation": {
+        "url": "https://davethomas11.github.io/vectrune-kafka/",
+        "source": "https://github.com/davethomas11/vectrune-kafka/blob/main/docs/usage.rune"
+      },
       "default_version": "0.1.0",
       "releases": [
         {

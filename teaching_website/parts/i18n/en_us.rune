@@ -763,6 +763,11 @@ VectBreach {
 }
 
 Artifacts {
+    usage = "How to use"
+    usage_source = "Guide source"
+    usage_title = "Write a usage guide"
+    usage_body = "Keep a Rune-Web page such as docs/usage.rune in your package repository. Show the install commands, added sections, commands or builtins, and reusable Rune files. Mark preview features and identify the version they require."
+    usage_listing = "Host the rendered HTML from your repository. Add its public URL and a link to the Rune source under documentation in the catalog entry."
     title = "Add-ons"
     description = "Browse the official Vectrune catalog for reusable Rune libraries and native connectors."
     authoring = "Publish an add-on"

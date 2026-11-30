@@ -763,6 +763,11 @@ VectBreach {
 }
 
 Artifacts {
+    usage = "Cómo usarlo"
+    usage_source = "Código de la guía"
+    usage_title = "Escribir una guía de uso"
+    usage_body = "Guarda una página Rune-Web como docs/usage.rune en tu repositorio. Incluye los comandos de instalación, las secciones y comandos añadidos, las funciones integradas y los archivos Rune reutilizables. Indica qué funciones son preliminares y qué versión requieren."
+    usage_listing = "Publica el HTML generado desde tu repositorio. Añade su URL pública y un enlace al código Rune en documentation, en la entrada del catálogo."
     title = "Complementos"
     description = "Explora el catálogo oficial de Vectrune para encontrar bibliotecas Rune reutilizables y conectores nativos."
     authoring = "Publicar un complemento"

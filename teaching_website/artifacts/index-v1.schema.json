@@ -30,6 +30,14 @@
         "kind": { "enum": ["rune", "native"] },
         "git": { "$ref": "#/$defs/https" },
         "homepage": { "$ref": "#/$defs/https" },
+        "documentation": {
+          "type": "object",
+          "required": ["url", "source"],
+          "properties": {
+            "url": { "$ref": "#/$defs/https" },
+            "source": { "$ref": "#/$defs/https", "pattern": "[.]rune$" }
+          }
+        },
         "default_version": { "$ref": "#/$defs/version" },
         "releases": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/release" } }
       }
