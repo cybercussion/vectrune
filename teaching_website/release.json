@@ -1,33 +1,166 @@
 {
-  "version": "0.3.13",
+  "version": "0.3.14",
   "locales": {
     "en_us": {
-      "intro": "Explore Glowtide Aquarium and The Thirteenth Bell, build reusable game logic, and try experimental mobile and Apple TV tooling.",
-      "summary": "Glowtide Aquarium showcases Pixel 3D care and lighting; The Thirteenth Bell brings GIF sprites and music to ASCII Animator. Logic modules, multiline formatting, configurable REST 404 pages, pretty-printed JSON responses, and experimental mobile WebView and Apple TV workflows expand the toolkit."
+      "intro": "Install add-ons from the official catalog, build native extensions, and see what changed in the release archive.",
+      "summary": "Vectrune adds a package catalog, native extension support, and new ways to run background work.",
+      "highlights": [
+        {
+          "title": "Package catalog",
+          "items": [
+            "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
+            "Create a Rune library with deps init and browse each add-on’s usage guide."
+          ]
+        },
+        {
+          "title": "Native extensions",
+          "items": [
+            "Add native sections, commands, event sources, and Rune-Web tools with project-scoped approvals.",
+            "Use receiver jobs for queued work or Kafka events. The live observer is available from a matching connector development revision."
+          ]
+        },
+        {
+          "title": "Runtime and games",
+          "items": [
+            "Validate request bodies with verify and preserve Rune-Web input drafts during live updates.",
+            "Try the Yule Log idler and updated mobile fullscreen and Apple TV support."
+          ]
+        }
+      ]
     },
     "es": {
-      "intro": "Explora Glowtide Aquarium y The Thirteenth Bell, crea lógica de juego reutilizable y prueba herramientas experimentales para móviles y Apple TV.",
-      "summary": "Glowtide Aquarium muestra cuidados e iluminación en Pixel 3D; The Thirteenth Bell incorpora sprites GIF y música a ASCII Animator. Los módulos de lógica, el formato multilínea, las páginas REST 404 configurables, las respuestas JSON formateadas y los flujos experimentales de WebView móvil y Apple TV amplían las herramientas."
+      "intro": "Instala complementos del catálogo oficial, crea extensiones nativas y consulta el historial de versiones.",
+      "summary": "Vectrune incorpora un catálogo de paquetes, extensiones nativas y nuevas formas de ejecutar tareas en segundo plano.",
+      "highlights": [
+        {
+          "title": "Catálogo de paquetes",
+          "items": [
+            "Instala Health o Kafka por nombre y restaura revisiones exactas con el archivo de bloqueo del proyecto.",
+            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento."
+          ]
+        },
+        {
+          "title": "Extensiones nativas",
+          "items": [
+            "Añade secciones, comandos, fuentes de eventos y herramientas Rune-Web nativas con aprobaciones por proyecto.",
+            "Usa tareas receptoras para colas o eventos de Kafka. El observador en directo requiere una revisión compatible del conector en desarrollo."
+          ]
+        },
+        {
+          "title": "Entorno de ejecución y juegos",
+          "items": [
+            "Valida los cuerpos de las solicitudes con verify y conserva los datos de los formularios Rune-Web durante las actualizaciones.",
+            "Prueba Yule Log y las mejoras de pantalla completa en móviles y de compatibilidad con Apple TV."
+          ]
+        }
+      ]
     },
     "fr": {
-      "intro": "Explorez Glowtide Aquarium et The Thirteenth Bell, créez une logique de jeu réutilisable et essayez les outils expérimentaux pour mobile et Apple TV.",
-      "summary": "Glowtide Aquarium illustre les soins et l'éclairage Pixel 3D ; The Thirteenth Bell apporte des sprites GIF et de la musique à ASCII Animator. Les modules de logique, le formatage multiligne, les pages REST 404 configurables, les réponses JSON formatées et les outils expérimentaux WebView mobile et Apple TV enrichissent la boîte à outils."
+      "intro": "Installez des extensions depuis le catalogue officiel, créez des extensions natives et consultez l’historique des versions.",
+      "summary": "Vectrune ajoute un catalogue de paquets, la prise en charge des extensions natives et de nouvelles tâches en arrière-plan.",
+      "highlights": [
+        {
+          "title": "Catalogue de paquets",
+          "items": [
+            "Installez Health ou Kafka par leur nom et restaurez les révisions exactes depuis le fichier de verrouillage.",
+            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension."
+          ]
+        },
+        {
+          "title": "Extensions natives",
+          "items": [
+            "Ajoutez des sections, des commandes, des sources d’événements et des outils Rune-Web natifs avec une approbation par projet.",
+            "Utilisez des tâches réceptrices pour les files d’attente ou les événements Kafka. L’observateur en direct nécessite une révision compatible du connecteur en développement."
+          ]
+        },
+        {
+          "title": "Exécution et jeux",
+          "items": [
+            "Validez les corps des requêtes avec verify et conservez la saisie Rune-Web pendant les mises à jour.",
+            "Découvrez Yule Log et les améliorations du mode plein écran mobile et de la prise en charge d’Apple TV."
+          ]
+        }
+      ]
     }
   },
   "releases": [
+    {
+      "tag": "v0.3.14",
+      "tagged_on": null,
+      "github_tag": false,
+      "published_on": null,
+      "summary": "Vectrune adds a package catalog, native extension support, and new ways to run background work.",
+      "highlights": [
+        {
+          "title": "Package catalog",
+          "items": [
+            "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
+            "Create a Rune library with deps init and browse each add-on’s usage guide."
+          ]
+        },
+        {
+          "title": "Native extensions",
+          "items": [
+            "Add native sections, commands, event sources, and Rune-Web tools with project-scoped approvals.",
+            "Use receiver jobs for queued work or Kafka events. The live observer is available from a matching connector development revision."
+          ]
+        },
+        {
+          "title": "Runtime and games",
+          "items": [
+            "Validate request bodies with verify and preserve Rune-Web input drafts during live updates.",
+            "Try the Yule Log idler and updated mobile fullscreen and Apple TV support."
+          ]
+        }
+      ]
+    },
     {
       "tag": "v0.3.13",
       "tagged_on": "2026-11-27",
       "github_tag": true,
       "published_on": "2026-11-27",
-      "summary": "Adds Glowtide Aquarium, The Thirteenth Bell, reusable logic modules and entities, Pixel 3D lighting improvements, multiline logic formatting, configurable REST 404 pages and pretty-printed JSON responses, and experimental mobile WebView and Apple TV tooling."
+      "summary": "Games, reusable logic, and experimental deployment workflows.",
+      "highlights": [
+        {
+          "title": "Games",
+          "items": [
+            "Glowtide Aquarium showcases Pixel 3D care and lighting. The Thirteenth Bell brings GIF sprites and music to ASCII Animator."
+          ]
+        },
+        {
+          "title": "Runtime",
+          "items": [
+            "Adds reusable logic modules and entities, multiline formatting, configurable REST 404 pages, and pretty-printed JSON responses."
+          ]
+        },
+        {
+          "title": "Platforms",
+          "items": [
+            "Introduces experimental mobile WebView and Apple TV workflows."
+          ]
+        }
+      ]
     },
     {
       "tag": "v0.3.12",
       "tagged_on": "2026-11-26",
       "github_tag": true,
       "published_on": "2026-11-26",
-      "summary": "Introduces ASCII Animator, Ascii3D, CLI art generators, terminal GIF playback, self-contained GIF-to-Rune animation export and the Borrowed Mornings text adventure. Adds Neon Circuit to the website with enhanced Pixel 3D lighting, perspective-changing returns and a finale. Improves Rune Studio editing, navigation fragments and audio effects."
+      "summary": "Terminal art and animation tools, plus new games and editing improvements.",
+      "highlights": [
+        {
+          "title": "Terminal tools",
+          "items": [
+            "Introduces ASCII Animator, Ascii3D, CLI art generators, GIF playback, and self-contained GIF-to-Rune animation export."
+          ]
+        },
+        {
+          "title": "Games and editing",
+          "items": [
+            "Adds the Borrowed Mornings text adventure and Neon Circuit showcase. Improves Rune Studio, navigation fragments, lighting, and audio effects."
+          ]
+        }
+      ]
     },
     {
       "tag": "v0.3.11",
@@ -41,7 +174,21 @@
       "tagged_on": "2026-11-19",
       "github_tag": true,
       "published_on": "2026-11-19",
-      "summary": "Marble Run showcases Pixel 3D spheres, cylinders, and ramps, with selectable resolutions, palettes, frame rates, and experimental WebGL rendering. Dog Walker introduces a breakable leash powered by 3D tethers. The teaching site adds expandable navigation and a release history."
+      "summary": "New Pixel 3D examples, navigation, and release history.",
+      "highlights": [
+        {
+          "title": "Games",
+          "items": [
+            "Marble Run demonstrates spheres, cylinders, ramps, selectable performance settings, and experimental WebGL. Dog Walker adds a breakable 3D tether."
+          ]
+        },
+        {
+          "title": "Teaching site",
+          "items": [
+            "Adds expandable navigation and a release history."
+          ]
+        }
+      ]
     },
     {
       "tag": "v0.3.9",

@@ -16,10 +16,30 @@ view:
                         span "%i18n.Releases.unpublished%"
                 div .release-entry-body:
                     if release.current:
-                        p "{i18n.Common.locale == 'es' ? release_info.locales.es.summary : i18n.Common.locale == 'fr' ? release_info.locales.fr.summary : release.summary}"
+                        p "{i18n.Common.locale == 'es' ? release_info.locales.es.summary : i18n.Common.locale == 'fr' ? release_info.locales.fr.summary : release_info.locales.en_us.summary}"
+                        if i18n.Common.locale == "en_us":
+                            ReleaseHighlights groups="{release_info.locales.en_us.highlights}"
+                        if i18n.Common.locale == "es":
+                            ReleaseHighlights groups="{release_info.locales.es.highlights}"
+                        if i18n.Common.locale == "fr":
+                            ReleaseHighlights groups="{release_info.locales.fr.highlights}"
                     if release.current == false:
-                        p lang=en "{release.summary}"
-                    if release.status == "published":
-                        a .content-link href="{release.url}" aria-label="{i18n.Releases.github_release} {release.tag}" "%i18n.Releases.github_release%"
-                    if release.status == "tag":
-                        a .content-link href="{release.url}" aria-label="{i18n.Releases.github_tag} {release.tag}" "%i18n.Releases.github_tag%"
+                        div lang=en:
+                            p "{release.summary}"
+                            ReleaseHighlights groups="{release.highlights}"
+                    div .release-links:
+                        if release.notes_url:
+                            a .content-link href="{release.notes_url}" aria-label="{i18n.Releases.notes} {release.tag}" "%i18n.Releases.notes%"
+                        if release.status == "published":
+                            a .content-link href="{release.url}" aria-label="{i18n.Releases.github_release} {release.tag}" "%i18n.Releases.github_release%"
+                        if release.status == "tag":
+                            a .content-link href="{release.url}" aria-label="{i18n.Releases.github_tag} {release.tag}" "%i18n.Releases.github_tag%"
+
+@Component/ReleaseHighlights
+props: [groups]
+view:
+    div .release-highlights:
+        section <- group in groups:
+            h3 "{group.title}"
+            ul:
+                li "{item}" <- item in group.items

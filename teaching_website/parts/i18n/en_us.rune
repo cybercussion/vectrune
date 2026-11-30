@@ -101,6 +101,7 @@ Common {
     localization_guide = "Localization guide"
 }
 Releases {
+    notes = "Full release notes"
     title = "Release history"
     description = "See what changed in each version of Vectrune, from the first CLI releases to the latest games and developer tools."
     github_all = "All releases on GitHub"
@@ -338,6 +339,11 @@ Sandbox {
     reset_ready = "Example reset. Apply code to prepare it again."
 }
 Footer {
+    project = "Project"
+    repository = "GitHub repository"
+    tags = "Git tags"
+    releases = "GitHub releases"
+    contact = "Contact author"
     copyright = "© 2026 Vectrune Project"
     translations = "Translations"
 }

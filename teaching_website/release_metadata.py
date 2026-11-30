@@ -15,6 +15,19 @@ LOCALES = ("en_us", "es", "fr")
 GITHUB = "https://github.com/davethomas11/vectrune"
 
 
+def highlights(entry, label):
+    groups = entry.get("highlights", [])
+    if not isinstance(groups, list):
+        raise ValueError(f"{label} highlights must be a list")
+    for group in groups:
+        if not isinstance(group, dict) or not isinstance(group.get("title"), str) or not group["title"].strip():
+            raise ValueError(f"{label} highlights need a title")
+        items = group.get("items")
+        if not isinstance(items, list) or not items or any(not isinstance(item, str) or not item.strip() for item in items):
+            raise ValueError(f"{label} highlights need at least one text item")
+    return groups
+
+
 def release_archive(data):
     """Validate the checked-in history and derive its public destinations."""
     releases = data.get("releases")
@@ -58,6 +71,8 @@ def release_archive(data):
             "status": status,
             "url": url,
             "summary": summary,
+            "highlights": highlights(entry, tag),
+            "notes_url": f"{GITHUB}/blob/main/docs/releases/{tag}.md" if (ROOT / "docs/releases" / f"{tag}.md").is_file() else None,
             "current": tag == current_tag,
         })
     if archive[0]["tag"] != current_tag:
@@ -78,6 +93,7 @@ def sync_release(*, write=False, expected_version=None, tag=None):
         raise ValueError(f"Release tag {tag} does not match {SOURCE.name} (v{version})")
     locales = data["locales"]
     for locale in LOCALES:
+        highlights(locales.get(locale, {}), locale)
         for field in ("intro", "summary"):
             value = locales.get(locale, {}).get(field)
             if not isinstance(value, str) or not value.strip():

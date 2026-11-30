@@ -477,17 +477,17 @@ rules:
         min-width = 0
         max-width = 100%
 
-    .language-help:
+    .footer-links:
         display = grid
         gap = 0.4rem
         font-size = 0.85rem
         line-height = 1.5
 
-    .language-help a:
+    .footer-links a:
         color = {brand}
         text-underline-offset = 3px
 
-    .language-help strong:
+    .footer-links strong:
         color = {brand-dark}
 
     .application-guide li:
@@ -1843,6 +1843,26 @@ rules:
 
     .release-entry-body p:
         margin = 0
+
+    .release-highlights section:
+        margin-top = 0.95rem
+
+    .release-highlights h3:
+        font-size = 0.95rem
+        margin = 0 0 0.2rem
+        color = {brand-dark}
+
+    .release-highlights ul:
+        margin = 0
+        padding-inline-start = 1.25rem
+
+    .release-highlights li + li:
+        margin-top = 0.25rem
+
+    .release-links:
+        display = flex
+        flex-wrap = wrap
+        column-gap = 1.2rem
 
     .release-entry-body a:
         display = inline-flex
