@@ -154,6 +154,9 @@ fn init_creates_an_importable_rune_library_without_overwriting_files() {
     assert_eq!(fs::read(library.join("status.rune")).unwrap(), source);
     assert!(library.join("README.md").is_file());
     assert!(library.join(".gitignore").is_file());
+    let workflow = fs::read_to_string(library.join(".github/workflows/catalog-release.yml")).unwrap();
+    assert!(workflow.contains("vars.VECTRUNE_CATALOG_PACKAGE_ID || 'status'"));
+    assert!(workflow.contains("secrets.VECTRUNE_CATALOG_TOKEN"));
     for file in ["vectrune.toml", "README.md", "status.rune"] {
         fs::copy(library.join(file), repo.path().join(file)).unwrap();
     }

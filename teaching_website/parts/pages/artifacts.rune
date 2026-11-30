@@ -49,6 +49,7 @@ view:
             h2 "%i18n.Artifacts.submit_title%"
             p "%i18n.Artifacts.submit_body%"
             p "%i18n.Artifacts.submit_details%"
+            p "%i18n.Artifacts.automate_versions%"
             pre .artifact-install:
                 code "python3 teaching_website/artifacts_metadata.py --write"
             div .artifact-links:

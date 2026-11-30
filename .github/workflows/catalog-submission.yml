@@ -1,0 +1,47 @@
+name: Submit published package to the catalog
+on:
+  workflow_call:
+    inputs:
+      package:
+        required: true
+        type: string
+      tag:
+        required: true
+        type: string
+      fork:
+        type: string
+      promote:
+        type: boolean
+        default: false
+    secrets:
+      catalog_token:
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          repository: davethomas11/vectrune
+          ref: main
+          persist-credentials: false
+      - name: Open catalog pull request
+        env:
+          GH_TOKEN: ${{ secrets.catalog_token }}
+          PACKAGE_ID: ${{ inputs.package }}
+          PACKAGE_TAG: ${{ inputs.tag }}
+          CATALOG_FORK: ${{ inputs.fork }}
+          PROMOTE: ${{ inputs.promote }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "Catalog submission is disabled. Set the VECTRUNE_CATALOG_TOKEN repository secret."
+            exit 0
+          fi
+          args=(--package "$PACKAGE_ID" --repository "$GITHUB_REPOSITORY" --tag "$PACKAGE_TAG")
+          if [ -n "$CATALOG_FORK" ]; then args+=(--fork "$CATALOG_FORK"); fi
+          if [ "$PROMOTE" = true ]; then args+=(--promote); fi
+          python3 teaching_website/submit_catalog_release.py "${args[@]}"

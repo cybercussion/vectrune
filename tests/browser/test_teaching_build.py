@@ -11,10 +11,29 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'teaching_website'))
 from build_site import build_site, starfall_web_app
 from artifacts_metadata import CATALOG, sync_catalog
+from submit_catalog_release import propose, version_from_tag
 from release_metadata import GITHUB, release_archive, sync_release
 
 
 class TeachingBuildTests(unittest.TestCase):
+    def test_catalog_submission_appends_without_replacing_a_pin(self):
+        previous = {'version': '0.1.0', 'tag': 'v0.1.0', 'commit': '1' * 40, 'url': 'https://example.org/v0.1.0'}
+        release = {'version': '0.2.0', 'tag': 'v0.2.0', 'commit': '2' * 40, 'url': 'https://example.org/v0.2.0'}
+        package = {'default_version': '0.1.0', 'releases': [previous]}
+        self.assertEqual(version_from_tag('v0.2.0'), '0.2.0')
+        self.assertTrue(propose(package, release))
+        self.assertEqual(package['default_version'], '0.1.0')
+        self.assertFalse(propose(package, release))
+        self.assertTrue(propose(package, release, promote=True))
+        self.assertEqual(package['default_version'], '0.2.0')
+        with self.assertRaisesRegex(ValueError, 'already points'):
+            propose(package, {**release, 'commit': '3' * 40})
+        with self.assertRaisesRegex(ValueError, 'prerelease'):
+            propose(package, {**release, 'version': '0.3.0-beta.1'}, promote=True)
+        with self.assertRaisesRegex(ValueError, 'older'):
+            propose(package, previous, promote=True)
+        self.assertEqual(package['releases'], [previous, release])
+
     def test_artifact_catalog_keeps_its_view_and_release_pins_in_sync(self):
         catalog = sync_catalog()
         packages = {package['id']: package for package in catalog['packages']}
