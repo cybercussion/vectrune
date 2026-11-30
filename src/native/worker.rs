@@ -3,13 +3,52 @@
 use crate::native::abi::{ExtensionResponse, NativeExtension};
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    panic::{catch_unwind, AssertUnwindSafe},
+    path::PathBuf,
+    sync::{mpsc as std_mpsc, Arc, LazyLock},
+    thread::{self, JoinHandle},
+};
 use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 
 struct Request {
     value: Value,
     result: oneshot::Sender<Result<ExtensionResponse>>,
     permit: Option<OwnedSemaphorePermit>,
+}
+
+struct WorkerExit {
+    thread: JoinHandle<()>,
+    library: Option<Arc<libloading::Library>>,
+    done: Option<oneshot::Sender<()>>,
+}
+
+fn worker_reaper() -> Result<&'static std_mpsc::Sender<WorkerExit>> {
+    static REAPER: LazyLock<std::io::Result<std_mpsc::Sender<WorkerExit>>> = LazyLock::new(|| {
+        let (sender, exiting) = std_mpsc::channel::<WorkerExit>();
+        thread::Builder::new()
+            .name("vectrune-extension-reaper".into())
+            .spawn(move || {
+                for WorkerExit {
+                    thread,
+                    library,
+                    done,
+                } in exiting
+                {
+                    // Native thread-local destructors may call library code
+                    // after the instance is destroyed. Join before unloading.
+                    let joined = thread.join().is_ok();
+                    drop(library);
+                    if let Some(done) = done.filter(|_| joined) {
+                        let _ = done.send(());
+                    }
+                }
+            })?;
+        Ok(sender)
+    });
+    REAPER
+        .as_ref()
+        .map_err(|error| anyhow!("cannot start native extension reaper: {error}"))
 }
 
 /// A bounded worker has no admission slots available; the call was not started.
@@ -74,36 +113,58 @@ impl NativeExtensionWorker {
         let (requests, mut receiver) = mpsc::channel::<Request>(1);
         let (ready, initialized) = oneshot::channel();
         let (done, finished) = oneshot::channel();
-        std::thread::Builder::new()
+        let reaper = worker_reaper()?;
+        let (handoff, worker_handle) = std_mpsc::sync_channel(1);
+        let thread = thread::Builder::new()
             .name("vectrune-extension".into())
             .spawn(move || {
-                let loaded = unsafe { NativeExtension::load(&path, &config) };
-                let (mut extension, response) = match loaded {
-                    Ok(value) => value,
-                    Err(error) => {
-                        let _ = ready.send(Err(error));
+                let Ok(thread) = worker_handle.recv() else {
+                    return;
+                };
+                let mut library = None;
+                let result = catch_unwind(AssertUnwindSafe(|| {
+                    let loaded = unsafe {
+                        NativeExtension::load_with_library_guard(&path, &config, |handle| {
+                            library = Some(handle);
+                        })
+                    };
+                    let (mut extension, response) = match loaded {
+                        Ok(value) => value,
+                        Err(error) => {
+                            let _ = ready.send(Err(error));
+                            return;
+                        }
+                    };
+                    if ready.send(Ok(response)).is_err() {
                         return;
                     }
-                };
-                if ready.send(Ok(response)).is_err() {
-                    return;
-                }
-                while let Some(request) = receiver.blocking_recv() {
-                    let Request {
-                        value,
-                        result,
-                        permit,
-                    } = request;
-                    if !result.is_closed() {
-                        let response = extension.invoke(&value);
-                        drop(permit);
-                        let _ = result.send(response);
+                    while let Some(request) = receiver.blocking_recv() {
+                        let Request {
+                            value,
+                            result,
+                            permit,
+                        } = request;
+                        if !result.is_closed() {
+                            let response = extension.invoke(&value);
+                            drop(permit);
+                            let _ = result.send(response);
+                        }
                     }
+                }));
+                let exit = WorkerExit {
+                    thread,
+                    library,
+                    done: result.is_ok().then_some(done),
+                };
+                if let Err(error) = reaper.send(exit) {
+                    // An unavailable reaper cannot guarantee unloading is safe.
+                    std::mem::forget(error.0.library);
                 }
-                drop(extension);
-                let _ = done.send(());
             })
             .context("cannot start native extension worker thread")?;
+        handoff
+            .send(thread)
+            .map_err(|_| anyhow!("native extension worker stopped before loading"))?;
         let response = initialized
             .await
             .context("native extension worker stopped during initialization")??;

@@ -700,6 +700,9 @@ fn formatting_does_not_modify_installed_package_sources() {
         .assert()
         .success();
     cli(project.path())
+        .env("GIT_CONFIG_COUNT", "1")
+        .env("GIT_CONFIG_KEY_0", "core.autocrlf")
+        .env("GIT_CONFIG_VALUE_0", "true")
         .args(["deps", "install"])
         .assert()
         .success();

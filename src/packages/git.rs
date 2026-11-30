@@ -6,7 +6,17 @@ use std::process::{Command, Stdio};
 
 fn git() -> Command {
     let mut command = Command::new("git");
-    command.args(["-c", "protocol.ext.allow=never", "-c", "core.hooksPath="]);
+    command.args([
+        "-c",
+        "protocol.ext.allow=never",
+        "-c",
+        "core.hooksPath=",
+        // Archive bytes and their lockfile digest must agree across hosts.
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "core.eol=lf",
+    ]);
     command.env("GIT_TERMINAL_PROMPT", "0");
     command
 }
