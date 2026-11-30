@@ -1,6 +1,8 @@
 //! Git dependencies. Package installation never executes package code.
 mod git;
 mod manifest;
+pub(crate) mod registry;
+pub(crate) mod scaffold;
 
 use anyhow::{bail, Context, Result};
 pub use manifest::{Dependency, NativePackage};
@@ -8,11 +10,41 @@ use manifest::{Lock, LockedPackage, Manifest};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 
 const MANIFEST: &str = "vectrune.toml";
 const LOCKFILE: &str = "vectrune.lock";
+
+pub(crate) fn user_home() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let key = "USERPROFILE";
+    #[cfg(not(windows))]
+    let key = "HOME";
+    std::env::var_os(key)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+pub(crate) fn global_project(home: &Path, create: bool) -> Result<PathBuf> {
+    let base = home.canonicalize()?.join(".vectrune");
+    let root = base.join("global");
+    for directory in [&base, &root] {
+        #[cfg(unix)]
+        crate::native::approval::private_dir(directory, create)
+            .with_context(|| format!("Cannot use global package directory {}", directory.display()))?;
+        #[cfg(not(unix))]
+        {
+            if create {
+                fs::create_dir_all(directory)?;
+            }
+            if !fs::symlink_metadata(directory)?.is_dir() {
+                bail!("Global package path is not a directory: {}", directory.display());
+            }
+        }
+    }
+    Ok(root)
+}
 
 pub fn project_root(start: &Path) -> Option<PathBuf> {
     let start = start.canonicalize().ok()?;
@@ -41,6 +73,9 @@ fn read_manifest(root: &Path) -> Result<Manifest> {
     }
     for path in manifest.exports.values() {
         validate_metadata_file(root, path, true)?;
+    }
+    if let Some(tool) = manifest.native.as_ref().and_then(|native| native.tool.as_ref()) {
+        validate_metadata_file(root, &tool.entrypoint, true)?;
     }
     Ok(manifest)
 }
@@ -234,6 +269,35 @@ pub fn resolve_native_import(base: &Path, name: &str) -> Result<NativeImport> {
         .native
         .with_context(|| format!("Package `{name}` does not declare native syntax; use `pkg:{name}/path.rune` for Rune sources"))?;
     Ok(NativeImport { project, package, syntax })
+}
+
+/// Discover a tool locally, then in the user's global package project.
+pub(crate) fn find_tool(base: &Path, alias: &str) -> Result<Option<NativeImport>> {
+    if manifest::validate_name(alias).is_err() || base.join(alias).exists() {
+        return Ok(None);
+    }
+    if let Some(project) = project_root(base) {
+        if read_manifest(&project)?.dependencies.contains_key(alias) {
+            return find_project_tool(&project, alias);
+        }
+    }
+    if let Some(home) = user_home() {
+        if home.join(".vectrune/global").join(MANIFEST).is_file() {
+            let project = global_project(&home, false)?;
+            if read_manifest(&project)?.dependencies.contains_key(alias) {
+                return find_project_tool(&project, alias);
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn find_project_tool(project: &Path, alias: &str) -> Result<Option<NativeImport>> {
+    let (project, package) = resolve_package(project, alias)?;
+    Ok(read_manifest(&package)?
+        .native
+        .filter(|syntax| syntax.tool.is_some())
+        .map(|syntax| NativeImport { project, package, syntax }))
 }
 
 /// Resolve an explicit package source import without fetching or executing code.
@@ -450,6 +514,7 @@ struct Installer<'a> {
     cache: PathBuf,
     version: u32,
     previous: Option<&'a Lock>,
+    unlocked_root: Option<&'a str>,
     require_signed: bool,
     trusted_signers: &'a BTreeSet<String>,
     packages: BTreeMap<String, LockedPackage>,
@@ -457,6 +522,16 @@ struct Installer<'a> {
 }
 
 impl Installer<'_> {
+    fn resolve(mut self, manifest: &Manifest) -> Result<Lock> {
+        for (name, source) in &manifest.dependencies {
+            self.install(name, source)?;
+        }
+        Ok(Lock {
+            version: self.version,
+            packages: self.packages,
+        })
+    }
+
     fn install(&mut self, key: &str, source: &Dependency) -> Result<()> {
         if key.split('/').count() > 32 || self.packages.len() >= 256 {
             bail!("Dependency graph exceeds its depth or package limit at `{key}`");
@@ -473,7 +548,10 @@ impl Installer<'_> {
                 bail!("Dependency `{key}` declares a signer outside the consumer allowlist");
             }
         }
-        let previous = match self.previous {
+        let previous = self
+            .previous
+            .filter(|_| key.split('/').next() != self.unlocked_root);
+        let previous = match previous {
             Some(lock) => {
                 let entry = lock.packages.get(key).with_context(|| {
                     format!("Dependency `{key}` is not locked; run `vectrune deps update`")
@@ -605,7 +683,7 @@ pub fn install_with_trusted_signers(
         allowed.insert(signer.to_ascii_uppercase());
     }
     let root = root.canonicalize()?;
-    validate_cache(&root)?;
+    let _guard = lock_mutations(&root)?;
     let manifest = read_manifest(&root)?;
     let lock_path = root.join(LOCKFILE);
     let existing = if lock_path.exists() {
@@ -628,23 +706,18 @@ pub fn install_with_trusted_signers(
     } else {
         existing.as_ref().map_or(2, |lock| lock.version)
     };
-    let mut installer = Installer {
+    let lock = Installer {
         root: &root,
         cache,
         version,
         previous: if update { None } else { existing.as_ref() },
+        unlocked_root: None,
         require_signed: require_signed || !allowed.is_empty(),
         trusted_signers: &allowed,
         packages: BTreeMap::new(),
         ancestors: Vec::new(),
-    };
-    for (name, source) in &manifest.dependencies {
-        installer.install(name, source)?;
     }
-    let lock = Lock {
-        version,
-        packages: installer.packages,
-    };
+    .resolve(&manifest)?;
     if !update && existing.as_ref().is_some_and(|existing| existing != &lock) {
         bail!(
             "Dependency lockfile graph differs from package manifests; run `vectrune deps update`"
@@ -654,16 +727,88 @@ pub fn install_with_trusted_signers(
         if locked {
             bail!("--locked prohibits lockfile changes");
         }
-        let contents = toml::to_string_pretty(&lock)?;
-        let mut file = tempfile::NamedTempFile::new_in(&root)?;
-        use std::io::Write;
-        file.write_all(contents.as_bytes())?;
-        file.persist(lock_path).map_err(|error| error.error)?;
+        persist(stage_toml(&root, &lock)?, &lock_path)?;
     }
     Ok(())
 }
 
 pub fn add(root: &Path, name: &str, dependency: Dependency) -> Result<()> {
+    let root = root.canonicalize()?;
+    let _guard = lock_mutations(&root)?;
+    let manifest = with_dependency(&root, name, dependency)?;
+    persist(stage_toml(&root, &manifest)?, &root.join(MANIFEST))
+}
+
+/// Add and install a catalog dependency, retaining all previously locked revisions.
+pub(crate) fn add_installed(root: &Path, name: &str, dependency: Dependency) -> Result<()> {
+    let root = root.canonicalize()?;
+    let _guard = lock_mutations(&root)?;
+    let manifest_path = root.join(MANIFEST);
+    let lock_path = root.join(LOCKFILE);
+    let previous = if lock_path.exists() {
+        let lock = read_lock(&root)?;
+        require_matching(&read_manifest(&root)?, &lock)?;
+        Some(lock)
+    } else {
+        None
+    };
+    let manifest = with_dependency(&root, name, dependency)?;
+    let cache = root.join(".vectrune/packages");
+    fs::create_dir_all(&cache)?;
+    let lock = Installer {
+        root: &root,
+        cache,
+        version: 2,
+        previous: previous.as_ref(),
+        unlocked_root: Some(name),
+        require_signed: false,
+        trusted_signers: &BTreeSet::new(),
+        packages: BTreeMap::new(),
+        ancestors: Vec::new(),
+    }
+    .resolve(&manifest)?;
+    if let Some(previous) = &previous {
+        for (key, entry) in &previous.packages {
+            if lock.packages.get(key) != Some(entry) {
+                bail!("Previously locked dependency `{key}` changed; run `vectrune deps update`");
+            }
+        }
+    }
+    let next_manifest = stage_toml(&root, &manifest)?;
+    let next_lock = stage_toml(&root, &lock)?;
+    let previous_manifest = if manifest_path.exists() {
+        let mut backup = tempfile::NamedTempFile::new_in(&root)?;
+        std::io::copy(&mut fs::File::open(&manifest_path)?, &mut backup)?;
+        Some(backup)
+    } else {
+        None
+    };
+    persist(next_manifest, &manifest_path)?;
+    if let Err(error) = persist(next_lock, &lock_path) {
+        match previous_manifest {
+            Some(backup) => persist(backup, &manifest_path),
+            None => fs::remove_file(&manifest_path).map_err(Into::into),
+        }
+        .context("Cannot restore the previous dependency manifest")?;
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn lock_mutations(root: &Path) -> Result<fs::File> {
+    validate_cache(root)?;
+    let directory = root.join(".vectrune");
+    fs::create_dir_all(&directory)?;
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(directory.join("dependencies.lock"))?;
+    lock.lock().context("Cannot lock project dependency files")?;
+    Ok(lock)
+}
+
+fn with_dependency(root: &Path, name: &str, dependency: Dependency) -> Result<Manifest> {
     manifest::validate_name(name)?;
     dependency.validate()?;
     let path = root.join(MANIFEST);
@@ -676,12 +821,39 @@ pub fn add(root: &Path, name: &str, dependency: Dependency) -> Result<()> {
         bail!("Dependency `{name}` already exists");
     }
     manifest.dependencies.insert(name.to_string(), dependency);
-    let contents = toml::to_string_pretty(&manifest)?;
+    Ok(manifest)
+}
+
+fn stage_toml(root: &Path, value: &impl serde::Serialize) -> Result<tempfile::NamedTempFile> {
+    let contents = toml::to_string_pretty(value)?;
     let mut file = tempfile::NamedTempFile::new_in(root)?;
-    use std::io::Write;
     file.write_all(contents.as_bytes())?;
-    file.persist(&path)
+    Ok(file)
+}
+
+fn persist(file: tempfile::NamedTempFile, path: &Path) -> Result<()> {
+    file.persist(path)
         .map_err(|error| error.error)
         .with_context(|| format!("Cannot write {}", path.display()))?;
     Ok(())
+}
+
+/// Read the selected revision's declared name without running package code.
+pub fn dependency_name(source: &Dependency) -> Result<String> {
+    let staged = tempfile::tempdir()?;
+    git::extract(source, None, staged.path()).context("Cannot discover dependency name")?;
+    if staged.path().join(MANIFEST).exists() {
+        let manifest = read_manifest(staged.path())?;
+        if let Some(native) = manifest.native {
+            return Ok(native.owner);
+        }
+        if let Some(package) = manifest.package {
+            return Ok(package.name);
+        }
+    }
+    let repository = source.git.split_once("://").unwrap().1.trim_end_matches('/');
+    let (_, name) = repository.rsplit_once('/').context("Pass --name to set the dependency alias")?;
+    let name = name.strip_suffix(".git").unwrap_or(name).to_ascii_lowercase();
+    manifest::validate_name(&name).context("Pass --name to set the dependency alias")?;
+    Ok(name)
 }

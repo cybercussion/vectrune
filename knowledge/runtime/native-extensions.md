@@ -68,17 +68,22 @@ supply their own authorized workers through
 
 ## Approve a native library
 
-On macOS and Linux, inspect the shared library, verify its digest
-independently, then approve it for the application project and manifest owner.
-Use the directory containing the consuming `vectrune.toml` for `--project`.
+On macOS and Linux, approve a trusted shared library by the installed
+dependency alias. The CLI displays the library path, project, native owner,
+and SHA-256 for confirmation. Run from the project, use `--project DIR` to
+select another project, or use `--global` for an installed global tool.
 
 ```sh
-vectrune native inspect /path/to/library
-vectrune native approve /path/to/library --sha256 REVIEWED_SHA256 --package sender --project .
-vectrune native status --package sender --project .
+vectrune native approve messages /path/to/library
+vectrune native status messages
 vectrune app.rune
-vectrune native revoke --package sender --project .
+vectrune native revoke messages
 ```
+
+Scripts and CI must supply `--sha256 REVIEWED_SHA256` from a trusted source.
+`vectrune native inspect LIBRARY` prints a digest without loading the library.
+The explicit-owner form `vectrune native approve LIBRARY --package OWNER`
+also works for local development before dependency installation.
 
 Startup verifies the library digest, project, owner, and platform against the
 operator's local record. It loads the approved library using `{}` for
@@ -161,6 +166,33 @@ Source handlers have a 60-second execution timeout. A shutdown that interrupts
 a handler can leave its event pending, and a shutdown during acknowledgement
 can leave its outcome uncertain. The package owns checkpointing and replay.
 
+## Package tools
+
+A direct dependency can provide a local Rune tool through its manifest.
+Invoke it with `vectrune <dependency-alias> --help` from the consuming
+project or install it with `deps add ... --global` and `deps install --global`
+to run it from any directory. Local aliases take precedence over global tools.
+The tool uses the native approval for its own installation scope. Core CLI
+commands and existing files keep their usual meaning.
+
+```toml
+[native.tool]
+entrypoint = "tools/observer.rune"
+description = "Open a local topic observer"
+section = "Observer/browser"
+
+[native.tool.options]
+observe-topic = "topic"
+host = "bootstrap_servers"
+security = "security"
+```
+
+The entry point is a package-relative REST Rune file that declares the target
+section. Each option is required and its value is passed as a string in that
+section's settings. A tool can serve a Rune-Web frontend and native action
+routes, and can run source-bound receiver jobs under the normal supervisor. Vectrune binds a loopback port, prints the URL, and opens it in a
+browser. Use `--no-browser` for terminal-only startup.
+
 ## Kafka example
 
 The [vectrune-kafka package](https://github.com/davethomas11/vectrune-kafka)
@@ -186,3 +218,12 @@ cargo test --locked --test kafka_cli_activation -- --ignored
 
 The CLI test checks acknowledgements for direct and queued publishing. The
 connector repository's broker tests also check record readback.
+
+The connector also supplies a read-only topic observer with an animated
+WebSocket live feed and a retained-offset query panel. Install a revision
+with `[native.tool]`, approve its corresponding library, and run the command
+from the project using the `kafka` alias.
+
+```sh
+vectrune kafka --observe-topic orders --host 127.0.0.1:19092 --security plaintext
+```

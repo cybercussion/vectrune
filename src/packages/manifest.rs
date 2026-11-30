@@ -30,6 +30,17 @@ pub struct NativePackage {
     pub sections: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sources: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<PackageTool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PackageTool {
+    pub entrypoint: String,
+    pub description: String,
+    pub section: String,
+    pub options: BTreeMap<String, String>,
 }
 
 impl NativePackage {
@@ -50,6 +61,30 @@ impl NativePackage {
         anyhow::ensure!(!self.actions.is_empty() || !self.sources.is_empty(), "Native package needs an action or a source");
         for key in self.sections.values() {
             anyhow::ensure!(crate::native::actions::component(key), "Invalid native configuration key `{key}`");
+        }
+        if let Some(tool) = &self.tool {
+            let (section, instance) = tool.section.split_once('/')
+                .ok_or_else(|| anyhow::anyhow!("Native tool requires a contributed section instance"))?;
+            anyhow::ensure!(
+                self.sections.contains_key(section) && crate::core::is_identifier(instance),
+                "Native tool requires a contributed section instance"
+            );
+            anyhow::ensure!(
+                !tool.description.trim().is_empty() && !tool.options.is_empty(),
+                "Native tool requires a description and options"
+            );
+            let mut settings = std::collections::BTreeSet::new();
+            for (option, setting) in &tool.options {
+                anyhow::ensure!(
+                    crate::native::actions::component(option)
+                        && !matches!(option.as_str(), "help" | "no-browser"),
+                    "Invalid or reserved tool option `{option}`"
+                );
+                anyhow::ensure!(
+                    crate::core::is_identifier(setting) && settings.insert(setting),
+                    "Invalid or duplicate tool setting `{setting}`"
+                );
+            }
         }
         Ok(())
     }

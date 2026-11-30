@@ -1,15 +1,36 @@
-use crate::packages::{self, Dependency};
-use anyhow::Result;
+use crate::packages::{self, registry, scaffold, Dependency};
+use anyhow::{ensure, Context, Result};
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub(super) fn project_arg() -> Arg {
+    Arg::new("project")
+        .long("project")
+        .help("Project directory (defaults to the nearest vectrune.toml or current directory)")
+}
+
+pub(super) fn global_arg() -> Arg {
+    Arg::new("global")
+        .long("global")
+        .short('g')
+        .conflicts_with("project")
+        .action(ArgAction::SetTrue)
+        .help("Use the user-wide package project")
+}
+
+pub(super) fn project(args: &ArgMatches, create_global: bool) -> Result<PathBuf> {
+    if args.get_flag("global") {
+        let home = packages::user_home().context("Cannot determine the user home directory")?;
+        return packages::global_project(&home, create_global);
+    }
+    if let Some(project) = args.get_one::<String>("project") {
+        return Ok(PathBuf::from(project));
+    }
+    let cwd = std::env::current_dir()?;
+    Ok(packages::project_root(&cwd).unwrap_or(cwd))
+}
 
 pub fn command() -> Command {
-    let project = || {
-        Arg::new("project")
-            .long("project")
-            .default_value(".")
-            .help("Project directory containing vectrune.toml")
-    };
     let require_signed = || {
         Arg::new("require-signed")
             .long("require-signed")
@@ -24,24 +45,46 @@ pub fn command() -> Command {
             .help("Allow this primary signer for dependencies; repeat to allow multiple signers")
     };
     Command::new("deps")
-        .about("Manage Git dependencies")
+        .about("Manage Git and catalog dependencies")
         .subcommand_required(true)
         .subcommand(
             Command::new("add")
-                .about("Add a Git dependency to the manifest")
-                .arg(Arg::new("url").required(true))
-                .arg(Arg::new("name").long("name").required(true))
+                .about("Install a catalog package or declare a Git dependency")
+                .arg(
+                    Arg::new("source")
+                        .value_name("PACKAGE_OR_GIT_URL")
+                        .required(true),
+                )
+                .arg(
+                    Arg::new("repository")
+                        .long("repository")
+                        .value_name("INDEX_URL")
+                        .conflicts_with_all(["tag", "rev"])
+                        .help("Use this catalog instead of vectrune.com"),
+                )
+                .arg(
+                    Arg::new("version")
+                        .long("version")
+                        .value_name("VERSION")
+                        .conflicts_with_all(["tag", "rev"])
+                        .help("Select an exact catalog release"),
+                )
+                .arg(
+                    Arg::new("name")
+                        .long("name")
+                        .help("Override the default dependency alias"),
+                )
                 .arg(
                     Arg::new("tag")
                         .long("tag")
                         .conflicts_with("rev")
-                        .required_unless_present("rev"),
+                        .help("Git tag for a direct Git URL"),
                 )
                 .arg(
                     Arg::new("rev")
                         .long("rev")
                         .conflicts_with("tag")
-                        .required_unless_present("tag"),
+                        .help("Full Git commit for a direct Git URL"),
                 )
                 .arg(
                     Arg::new("signer")
@@ -49,7 +92,19 @@ pub fn command() -> Command {
                         .value_name("FINGERPRINT")
                         .help("Require an OpenPGP signature from this primary key fingerprint"),
                 )
-                .arg(project()),
+                .arg(project_arg())
+                .arg(global_arg()),
+        )
+        .subcommand(
+            Command::new("init")
+                .about("Create a starter Rune library in a new directory")
+                .arg(Arg::new("name").required(true))
+                .arg(
+                    Arg::new("project")
+                        .long("project")
+                        .value_name("DIR")
+                        .help("New library directory (defaults to the package name)"),
+                ),
         )
         .subcommand(
             Command::new("install")
@@ -57,14 +112,16 @@ pub fn command() -> Command {
                 .arg(Arg::new("locked").long("locked").action(ArgAction::SetTrue))
                 .arg(require_signed())
                 .arg(trusted_signer())
-                .arg(project()),
+                .arg(project_arg())
+                .arg(global_arg()),
         )
         .subcommand(
             Command::new("update")
                 .about("Resolve dependencies and update the lockfile")
                 .arg(require_signed())
                 .arg(trusted_signer())
-                .arg(project()),
+                .arg(project_arg())
+                .arg(global_arg()),
         )
         .subcommand(
             Command::new("info")
@@ -74,29 +131,68 @@ pub fn command() -> Command {
                         .required(true)
                         .help("Dependency alias path, e.g. outer/inner"),
                 )
-                .arg(project()),
+                .arg(project_arg())
+                .arg(global_arg()),
         )
 }
 
-pub fn run(args: &ArgMatches) -> Result<()> {
+pub async fn run(args: &ArgMatches) -> Result<()> {
     let (name, args) = args.subcommand().expect("subcommand required");
-    let root = Path::new(
-        args.get_one::<String>("project")
-            .expect("project has default"),
-    );
+    if name == "init" {
+        let name = args.get_one::<String>("name").unwrap();
+        let directory = args.get_one::<String>("project").unwrap_or(name);
+        scaffold::create(Path::new(directory), name)?;
+        println!("Created Rune library in {directory}");
+        return Ok(());
+    }
+    let root = project(args, name == "add")?;
+    let root = root.as_path();
     match name {
         "add" => {
-            packages::add(
-                root,
-                args.get_one::<String>("name").unwrap(),
-                Dependency {
-                    git: args.get_one::<String>("url").unwrap().clone(),
-                    tag: args.get_one::<String>("tag").cloned(),
-                    rev: args.get_one::<String>("rev").cloned(),
-                    signer: args.get_one::<String>("signer").cloned(),
-                },
-            )?;
-            println!("Dependency added. Run `vectrune deps update` to resolve and install it.");
+            let input = args.get_one::<String>("source").unwrap();
+            let repository = args.get_one::<String>("repository").map(String::as_str);
+            let version = args.get_one::<String>("version").map(String::as_str);
+            let signer = args.get_one::<String>("signer").cloned();
+            if !input.contains("://") {
+                ensure!(
+                    !args.contains_id("tag") && !args.contains_id("rev"),
+                    "Use --version to select a catalog release"
+                );
+                let alias = args
+                    .get_one::<String>("name")
+                    .map_or(input.as_str(), String::as_str);
+                let (source, version) = registry::resolve(
+                    repository.unwrap_or(registry::OFFICIAL),
+                    input,
+                    version,
+                    signer,
+                )
+                .await?;
+                packages::add_installed(root, alias, source)?;
+                println!("Installed {input} {version} as `{alias}`.");
+                return Ok(());
+            }
+            ensure!(
+                repository.is_none() && version.is_none(),
+                "--repository and --version apply to catalog package names"
+            );
+            let source = Dependency {
+                git: input.clone(),
+                tag: args.get_one::<String>("tag").cloned(),
+                rev: args.get_one::<String>("rev").cloned(),
+                signer,
+            };
+            let alias = match args.get_one::<String>("name") {
+                Some(name) => name.clone(),
+                None => packages::dependency_name(&source)?,
+            };
+            packages::add(root, &alias, source)?;
+            let scope = if args.get_flag("global") {
+                " --global"
+            } else {
+                ""
+            };
+            println!("Dependency `{alias}` added. Run `vectrune deps update{scope}` to resolve and install it.");
         }
         "install" | "update" => {
             let update = name == "update";

@@ -121,6 +121,15 @@ describe('renderElement', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('renders rune-text as escaped data without interpreting its braces or backslashes', () => {
+    const payload = '{"name":"{count}","html":"<b>literal</b>","escaped":"\\n"}';
+    const el = {
+      tag: 'pre', classes: [], id: null, events: {}, for_each: null,
+      attrs: { 'rune-text': 'event.payload' }, text: null, children: [],
+    };
+    expect(renderElement(el, { event: { payload } })).toBe('<pre>' + escapeHtml(payload) + '</pre>');
+  });
+
   it('renders basic element', () => {
     const el = {
       tag: 'div',

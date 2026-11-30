@@ -16,28 +16,48 @@ Common entrypoints include:
 
 ## Git dependencies (experimental)
 
-The native CLI can install direct and transitive Git dependencies without running installation
-scripts or fetching packages during compilation. Git must be installed. For
-example (replace the URL and tag with an existing repository):
+The native CLI installs direct and transitive Git dependencies. Git is required.
+Use a short name from the [official catalog](https://vectrune.com/artifacts/):
 
 ```sh
-vectrune deps add https://github.com/example/rune-widgets.git --name widgets --tag v1.0.0
+vectrune deps add health
+vectrune deps add kafka --version 0.1.0 --global
+```
+
+A catalog install records the Git URL and exact commit in the manifest,
+installs the package, and updates the lockfile while preserving previously
+locked revisions. The default catalog is
+`https://vectrune.com/artifacts/index.json`. Select another v1 catalog for
+a command with `--repository INDEX_URL`. The default version comes from
+the selected catalog. A locked restore uses the recorded Git sources.
+
+For a direct Git URL, declare the dependency first and then install it:
+
+```sh
+vectrune deps add https://github.com/davethomas11/vectrune-health.git --tag v0.1.0
 vectrune deps install
 ```
 
-`deps add` writes a version-1 `vectrune.toml`; a tag or full commit (`--rev`) is required.
+`deps add` writes `vectrune.toml`. Pass a tag or full commit (`--rev`). The
+default alias comes from `[native].owner`, then `[package].name`, then the
+lowercase Git repository basename without `.git`. Use `--name` to override it.
+For Git URLs without `--name`, `add` fetches the selected revision to read
+its metadata. Catalog packages use their catalog ID as the default alias.
 `deps install` creates `vectrune.lock` if absent, or installs the exact locked
 commits. `deps install --locked` requires an existing matching lockfile.
 After editing dependencies or deliberately moving a tag, run `vectrune deps
-update` to resolve **all** declared tags and revisions again. Commit the manifest and lockfile, not the
-`.vectrune/packages` cache. Cached files are checked against the lockfile's
+update` to resolve **all** declared tags and revisions again. The project
+cache lives at `.vectrune/packages/` next to `vectrune.toml`. Commit the
+manifest and lockfile and ignore the cache. `deps` uses the nearest parent
+manifest by default, or the current directory for a new project. `--project`
+selects a directory explicitly. Cached files are checked against the lockfile's
 SHA-256 tree digest when imported; installation and compilation fail on
 integrity errors. Git sources support `https://`, `ssh://`, and `file://`;
 URLs must not contain passwords. Git credentials are supplied by the user's
 Git configuration, not the manifest. Git terminal prompts are disabled.
 Query strings and fragments are not accepted; `file://` is local only.
 
-Rune files can import a package with `import "pkg:widgets/widgets.rune"`.
+Rune files can import a package with `import "pkg:vectrune-health/health.rune"`.
 Package names do not namespace section names. Two different installed package
 instances defining the same section cause an error; local sections can still
 override package sections under the normal import merge rules. A package's
@@ -54,10 +74,32 @@ Formatting project files skips the installed package cache.
 Native REST and GraphQL servers support scheduled
 [`@BackgroundJob`](background-jobs.md) declarations. REST also supports
 receiver jobs and operator-approved [native packages](native-extensions.md)
-in single- and grouped-app mode. Use `vectrune native approve LIBRARY
---sha256 DIGEST --package OWNER --project DIR` to approve one library.
-`native status` and `native revoke` use the same project and owner. Output
+in single- and grouped-app mode. `vectrune native approve ALIAS LIBRARY`
+shows the digest and prompts for approval. Use `--sha256 DIGEST` for scripts
+and CI. `native status ALIAS` and `native revoke ALIAS` use the same scope. Output
 and inspection modes can read imported declarations without loading a library.
+An installed native dependency with a tool can run as
+`vectrune <dependency-alias> <options>` from its consuming project.
+`vectrune <dependency-alias> --help` lists the package's options.
+The CLI opens the tool on loopback using the project's native approval.
+Installing a native package from a catalog installs its Rune sources and
+manifest. Obtain the library from the matching release or build it locally,
+then approve it for the selected project or global scope.
+
+To start an add-on, run `vectrune deps init my-addon`. This creates a new
+directory with a package manifest, sample Rune route, README, and ignore file.
+Pass `--project DIR` to name the new directory explicitly. See
+[Publish an add-on](https://vectrune.com/artifacts/authoring/) for the
+official catalog submission process.
+
+Use `--global` (`-g`) with `deps add`, `deps install`, `deps update`, and
+`deps info` to manage a separate user-wide project. Its manifest, lockfile,
+and cache live under `~/.vectrune/global/` (under `%USERPROFILE%` on Windows).
+Use `--global` with `native approve`, `native status`, and `native revoke`
+for those packages. The CLI discovers global package tools from any directory.
+Core commands, existing files, and project dependency aliases take precedence.
+Rune `pkg:` imports resolve through the importing project's lockfile.
+
 Packages may optionally include author, version, compatibility and export
 metadata in their `vectrune.toml`; inspect installed metadata with
 `vectrune deps info health` or a transitive path such as

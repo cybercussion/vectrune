@@ -44,7 +44,7 @@ async fn main() -> anyhow::Result<()> {
         return Ok(());
     }
 
-    let matches = Command::new("vectrune")
+    let command = Command::new("vectrune")
         .version(env!("CARGO_PKG_VERSION"))
         .author("David Thomas")
         .about("Vectrune: Structured data in motion.")
@@ -350,8 +350,11 @@ async fn main() -> anyhow::Result<()> {
                                 .help("Workspace root containing knowledge/, language/docs/, and documents/ai/"),
                         ),
                 ),
-        )
-        .get_matches();
+        );
+    if cli::package_tool::try_run(&command).await? {
+        return Ok(());
+    }
+    let matches = command.get_matches();
 
     if let Some(("ascii", args)) = matches.subcommand() {
         set_log_level(LogLevel::Error, true);
@@ -360,7 +363,7 @@ async fn main() -> anyhow::Result<()> {
     }
 
     if let Some(("deps", args)) = matches.subcommand() {
-        return cli::deps::run(args);
+        return cli::deps::run(args).await;
     }
 
     if let Some(("native", args)) = matches.subcommand() {

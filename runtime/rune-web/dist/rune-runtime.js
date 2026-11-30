@@ -19082,7 +19082,9 @@ var __RuneWeb = (() => {
       if (renderedClasses.length)
         attrs += ` class="${renderedClasses.join(" ")}"`;
     }
+    const textPath = element.attrs?.["rune-text"];
     for (const [key2, value] of Object.entries(element.attrs || {})) {
+      if (key2 === "rune-text") continue;
       const interpolated = interpolate(value, scope);
       const renderedValue = key2 === "src" || key2 === "href" ? hostedUrl(interpolated) : interpolated;
       if (renderedValue === "false" || renderedValue === "undefined" || renderedValue === "null") {
@@ -19107,7 +19109,7 @@ var __RuneWeb = (() => {
     for (const [eventName, handler] of eventEntries) {
       attrs += ` data-on-${eventName}="${escapeHtml(interpolate(handler, scope))}"`;
     }
-    const text = element.text ? escapeHtml(interpolate(element.text, scope)) : "";
+    const text = textPath !== void 0 ? escapeHtml(valueToString(resolvePath(textPath.trim(), scope))) : element.text ? escapeHtml(interpolate(element.text, scope)) : "";
     const children = (element.children || []).map((child) => renderNode(child, locals)).join("");
     return `<${element.tag}${attrs}>${text}${children}</${element.tag}>`;
   }
@@ -20400,16 +20402,24 @@ svg.leaflet-image-layer.leaflet-interactive path {\r
         const title = studio ? root.querySelector("[data-studio-song-title]:focus") : null;
         const start = title?.selectionStart ?? 0;
         const end = title?.selectionEnd ?? start;
-        const focusedInput = root.querySelector("input[id]:focus:not([value])");
+        const focusedInput = root.querySelector("input[id]:focus:not([value]), input[id][data-preserve-draft]:focus");
+        const drafts = Array.from(root.querySelectorAll("input[id][data-preserve-draft]")).filter((input) => input !== focusedInput).map((input) => ({ id: input.id, value: input.value, declared: input.getAttribute("value") }));
         const inputValue = focusedInput?.value;
+        const inputDeclared = focusedInput?.getAttribute("value");
         const inputStart = focusedInput?.selectionStart;
         const inputEnd = focusedInput?.selectionEnd;
         const savedMaps = maps.detach(root);
         root.innerHTML = renderNode(context.pageTree, {});
         maps.restore(root, savedMaps, this);
+        for (const draft of drafts) {
+          const nextInput = document.getElementById(draft.id);
+          if (nextInput instanceof HTMLInputElement && root.contains(nextInput) && nextInput.hasAttribute("data-preserve-draft") && nextInput.getAttribute("value") === draft.declared) {
+            nextInput.value = draft.value;
+          }
+        }
         if (focusedInput && inputValue !== void 0) {
           const nextInput = document.getElementById(focusedInput.id);
-          if (nextInput instanceof HTMLInputElement && root.contains(nextInput) && !nextInput.hasAttribute("value")) {
+          if (nextInput instanceof HTMLInputElement && root.contains(nextInput) && nextInput.getAttribute("value") === inputDeclared && (!nextInput.hasAttribute("value") || nextInput.hasAttribute("data-preserve-draft"))) {
             nextInput.value = inputValue;
             nextInput.focus({ preventScroll: true });
             if (inputStart !== null && inputStart !== void 0 && inputEnd !== null && inputEnd !== void 0) {

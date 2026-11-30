@@ -162,6 +162,16 @@ title = %i18n.Releases.title% — Vectrune
 description = %i18n.Releases.description%
 image = /assets/rune-logo.png
 
+@SEO/artifacts
+title = %i18n.Artifacts.title% — Vectrune
+description = %i18n.Artifacts.description%
+image = /assets/rune-logo.png
+
+@SEO/artifacts/authoring
+title = %i18n.Artifacts.authoring% — Vectrune
+description = %i18n.Artifacts.authoring_intro%
+image = /assets/rune-logo.png
+
 @SEO/monster-city
 title = Monster City: Attack of the Kaju — Play on Vectrune
 description = Play Monster City free: 17 monsters with unique specials, parachute power-ups, generated cities, aircraft, a skin shop and saved progress. Built with Rune Pixel.

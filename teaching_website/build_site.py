@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from artifacts_metadata import sync_catalog
 from release_metadata import sync_release
 
 SITE = Path(__file__).resolve().parent
@@ -71,6 +72,10 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
     destination = Path(destination).resolve()
     binary = str(Path(binary).resolve())
     check_compiler(binary)
+    try:
+        sync_catalog()
+    except (KeyError, OSError, ValueError) as error:
+        raise RuntimeError(str(error)) from error
     base = "/" + base.strip("/") + "/" if base.strip("/") else "/"
     navigation = routes()
     requested = selected_routes if selected_routes is not None else navigation
@@ -147,6 +152,10 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
     shutil.copyfile(SITE / 'content/quickstart/app.rune', assets / 'content/quickstart/app.rune')
     if (SITE / "pkg").exists():
         shutil.copytree(SITE / "pkg", assets / "pkg", dirs_exist_ok=True)
+    catalog = destination / "artifacts"
+    catalog.mkdir(exist_ok=True)
+    for name in ("index.json", "index-v1.schema.json", "protocol.md"):
+        shutil.copyfile(SITE / "artifacts" / name, catalog / name)
     shutil.copyfile(destination / "index.html", destination / "404.html")
     (destination / ".nojekyll").touch()
     from build_api_docs import build_docs

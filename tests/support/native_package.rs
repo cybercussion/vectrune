@@ -10,6 +10,15 @@ Kafka = "producer"
 "#;
 
 pub fn install(project: &Path, alias: &str, manifest: &str) -> tempfile::TempDir {
+    install_with_files(project, alias, manifest, &[])
+}
+
+pub fn install_with_files(
+    project: &Path,
+    alias: &str,
+    manifest: &str,
+    files: &[(&str, &str)],
+) -> tempfile::TempDir {
     let repo = tempfile::tempdir().unwrap();
     fs::write(repo.path().join("vectrune.toml"), manifest).unwrap();
     let git = |args: &[&str]| {
@@ -25,7 +34,10 @@ pub fn install(project: &Path, alias: &str, manifest: &str) -> tempfile::TempDir
         );
     };
     git(&["init", "-q"]);
-    git(&["add", "vectrune.toml"]);
+    for (path, source) in files {
+        fs::write(repo.path().join(path), source).unwrap();
+    }
+    git(&["add", "."]);
     git(&[
         "-c",
         "user.name=Fixture",

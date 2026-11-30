@@ -148,6 +148,14 @@ fn report(event: TaskEvent) -> Result<()> {
 
 /// Supervise jobs and servers until failure, Ctrl-C or a watch event.
 pub async fn run(prepared: Vec<Prepared>, watcher: Option<&Receiver<()>>) -> Result<bool> {
+    run_with_router(prepared, watcher, |_, router| Ok(router)).await
+}
+
+pub(crate) async fn run_with_router(
+    prepared: Vec<Prepared>,
+    watcher: Option<&Receiver<()>>,
+    configure: impl Fn(&TcpListener, axum::Router) -> Result<axum::Router>,
+) -> Result<bool> {
     use crate::native::runtime::cleanup_failure;
 
     let mut active = Vec::new();
@@ -176,7 +184,7 @@ pub async fn run(prepared: Vec<Prepared>, watcher: Option<&Receiver<()>>) -> Res
             };
             running.push((label, listener, state, jobs, bindings, sources));
         }
-        run_started(running, watcher).await
+        run_started(running, watcher, configure).await
     }
     .await;
     let mut cleanup = Ok(());
@@ -200,7 +208,11 @@ type RunningApp = (
     Vec<runtime::SourceJob>,
 );
 
-async fn run_started(prepared: Vec<RunningApp>, watcher: Option<&Receiver<()>>) -> Result<bool> {
+async fn run_started(
+    prepared: Vec<RunningApp>,
+    watcher: Option<&Receiver<()>>,
+    configure: impl Fn(&TcpListener, axum::Router) -> Result<axum::Router>,
+) -> Result<bool> {
     let (shutdown, _) = tokio::sync::broadcast::channel::<()>(1);
     let mut servers = JoinSet::new();
     let mut supervisor = Supervisor::new();
@@ -224,6 +236,7 @@ async fn run_started(prepared: Vec<RunningApp>, watcher: Option<&Receiver<()>>) 
         } else {
             crate::apps::build_app_router(state.clone()).await
         };
+        let router = configure(&listener, router)?;
         ready.push((label, listener, state, jobs, router, bindings, sources));
     }
     for (label, listener, state, jobs, router, bindings, sources) in ready {

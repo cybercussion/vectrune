@@ -217,9 +217,7 @@ impl Plan {
         let Some(project) = &self.project else {
             return Ok(());
         };
-        let home = PathBuf::from(
-            std::env::var_os("HOME").context("HOME is required for native approvals")?,
-        );
+        let home = packages::user_home().context("A home directory is required for native approvals")?;
         let approved = self
             .imports
             .iter()

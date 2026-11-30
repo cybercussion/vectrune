@@ -23,7 +23,7 @@ fn git(path: &Path, args: &[&str]) {
 }
 
 fn fixture() -> (TempDir, TempDir, String) {
-    let repository = TempDir::new().unwrap();
+    let repository = TempDir::with_prefix("dependency-").unwrap();
     let project = TempDir::new().unwrap();
     git(repository.path(), &["init", "-q"]);
     git(
@@ -54,6 +54,120 @@ fn fixture() -> (TempDir, TempDir, String) {
         format!("file:///{encoded}")
     };
     (repository, project, url)
+}
+
+#[test]
+fn chooses_declared_name_and_installs_under_the_project_root() {
+    let (repo, project, url) = fixture();
+    fs::write(
+        repo.path().join("vectrune.toml"),
+        "[package]\nname = \"shared\"\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+    git(repo.path(), &["add", "vectrune.toml"]);
+    git(repo.path(), &["commit", "-qm", "package metadata"]);
+    git(repo.path(), &["tag", "v2"]);
+    let repo_name = repo.path().file_name().unwrap().to_str().unwrap().to_ascii_lowercase();
+    let added = cli(project.path())
+        .args(["deps", "add", &url, "--tag", "v1"])
+        .assert()
+        .success();
+    assert!(String::from_utf8_lossy(&added.get_output().stdout).contains(&format!("`{repo_name}`")));
+    let nested = project.path().join("src");
+    fs::create_dir(&nested).unwrap();
+    let added = cli(&nested)
+        .args(["deps", "add", &url, "--tag", "v2"])
+        .assert()
+        .success();
+    assert!(String::from_utf8_lossy(&added.get_output().stdout).contains("`shared`"));
+    cli(&nested).args(["deps", "install"]).assert().success();
+    assert!(project.path().join(".vectrune/packages").is_dir());
+    assert!(!nested.join(".vectrune").exists());
+    cli(&nested).args(["deps", "info", "shared"]).assert().success();
+}
+
+#[test]
+fn catalog_install_pins_versions_without_re_resolving_existing_tags() {
+    let (repo, project, url) = fixture();
+    cli(project.path())
+        .args(["deps", "add", &url, "--name", "legacy", "--tag", "v1"])
+        .assert()
+        .success();
+    cli(project.path()).args(["deps", "install"]).assert().success();
+    let info = |name: &str| -> serde_json::Value {
+        let result = cli(project.path()).args(["deps", "info", name]).assert().success();
+        serde_json::from_slice(&result.get_output().stdout).unwrap()
+    };
+    let first = info("legacy")["commit"].as_str().unwrap().to_owned();
+    fs::write(repo.path().join("shared.rune"), "@Config/shared\nvalue = next\n").unwrap();
+    git(repo.path(), &["add", "shared.rune"]);
+    git(repo.path(), &["commit", "-qm", "next"]);
+    git(repo.path(), &["tag", "-f", "v1"]);
+    let second = Git::new("git").arg("-C").arg(repo.path()).args(["rev-parse", "HEAD"]).output().unwrap();
+    let second = std::str::from_utf8(&second.stdout).unwrap().trim();
+    let index_url = format!("{url}/catalog.json");
+    let index = repo.path().join("catalog.json");
+    let mut catalog = serde_json::json!({
+        "schema_version": 1,
+        "packages": [{
+            "id": "sample",
+            "git": url,
+            "default_version": "1.0.0",
+            "releases": [
+                {"version": "1.0.0", "commit": first},
+                {"version": "2.0.0", "commit": second}
+            ]
+        }]
+    });
+    fs::write(&index, catalog.to_string()).unwrap();
+    cli(project.path())
+        .args(["deps", "add", "sample", "--repository", &index_url, "--version", "2.0.0"])
+        .assert()
+        .success();
+    assert_eq!(info("legacy")["commit"], first);
+    assert_eq!(info("sample")["commit"], second);
+    assert!(project.path().join(".vectrune/packages").is_dir());
+    let lock = fs::read(project.path().join("vectrune.lock")).unwrap();
+    let manifest = fs::read(project.path().join("vectrune.toml")).unwrap();
+    catalog["packages"][0]["releases"][0]["commit"] = serde_json::json!("a".repeat(40));
+    fs::write(&index, catalog.to_string()).unwrap();
+    cli(project.path())
+        .args(["deps", "add", "sample", "--repository", &index_url, "--name", "broken"])
+        .assert()
+        .failure();
+    assert_eq!(fs::read(project.path().join("vectrune.toml")).unwrap(), manifest);
+    assert_eq!(fs::read(project.path().join("vectrune.lock")).unwrap(), lock);
+    fs::remove_file(index).unwrap();
+    cli(project.path()).args(["deps", "install", "--locked"]).assert().success();
+}
+
+#[test]
+fn init_creates_an_importable_rune_library_without_overwriting_files() {
+    let (repo, project, url) = fixture();
+    cli(repo.path())
+        .args(["deps", "init", "status"])
+        .assert()
+        .success();
+    let library = repo.path().join("status");
+    let source = fs::read(library.join("status.rune")).unwrap();
+    cli(repo.path()).args(["deps", "init", "status"]).assert().failure();
+    assert_eq!(fs::read(library.join("status.rune")).unwrap(), source);
+    assert!(library.join("README.md").is_file());
+    assert!(library.join(".gitignore").is_file());
+    for file in ["vectrune.toml", "README.md", "status.rune"] {
+        fs::copy(library.join(file), repo.path().join(file)).unwrap();
+    }
+    git(repo.path(), &["add", "vectrune.toml", "README.md", "status.rune"]);
+    git(repo.path(), &["commit", "-qm", "scaffold"]);
+    git(repo.path(), &["tag", "v0.1.0"]);
+    cli(project.path())
+        .args(["deps", "add", &url, "--tag", "v0.1.0"])
+        .assert()
+        .success();
+    cli(project.path()).args(["deps", "install"]).assert().success();
+    let app = project.path().join("app.rune");
+    fs::write(&app, "import \"pkg:status/status.rune\"\n@App\ntype = REST\n").unwrap();
+    cli(project.path()).args(["check", "app.rune"]).assert().success();
 }
 
 #[test]

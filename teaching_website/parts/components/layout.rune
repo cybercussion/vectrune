@@ -56,6 +56,8 @@ view:
                     "developer_ci" -> DeveloperCi
                     "developer_release" -> DeveloperRelease
                     "releases" -> ReleasesPage
+                    "artifacts" -> ArtifactsPage
+                    "artifacts/authoring" -> ArtifactAuthoringPage
                     _ -> NotFoundPage
 
 @Component/NotFoundPage

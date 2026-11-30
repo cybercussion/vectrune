@@ -10,10 +10,29 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'teaching_website'))
 from build_site import build_site, starfall_web_app
+from artifacts_metadata import CATALOG, sync_catalog
 from release_metadata import GITHUB, release_archive, sync_release
 
 
 class TeachingBuildTests(unittest.TestCase):
+    def test_artifact_catalog_keeps_its_view_and_release_pins_in_sync(self):
+        catalog = sync_catalog()
+        packages = {package['id']: package for package in catalog['packages']}
+        self.assertTrue({'health', 'kafka'} <= packages.keys())
+        self.assertEqual(packages['health']['kind'], 'rune')
+        self.assertEqual(packages['kafka']['kind'], 'native')
+        for package in packages.values():
+            self.assertTrue(package['documentation']['url'].startswith('https://'))
+            self.assertTrue(package['documentation']['source'].endswith('.rune'))
+        self.assertTrue(CATALOG.with_name('index-v1.schema.json').is_file())
+        with tempfile.TemporaryDirectory() as folder:
+            generated = Path(folder) / 'artifacts.generated.rune'
+            generated.write_text('Stale view')
+            with patch('artifacts_metadata.GENERATED', generated):
+                with self.assertRaisesRegex(ValueError, 'Stale artifact data'):
+                    sync_catalog()
+                self.assertEqual(sync_catalog(write=True), sync_catalog())
+
     def test_starfall_installed_launch_stays_in_its_scope_at_any_hosting_prefix(self):
         from urllib.parse import urljoin
         with tempfile.TemporaryDirectory() as folder:
