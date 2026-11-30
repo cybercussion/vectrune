@@ -115,7 +115,7 @@ alias explicitly.
 `deps add` preserves supported metadata values when adding a dependency, but
 rewrites TOML and does not preserve comments or layout. Commit both
 `vectrune.toml` and `vectrune.lock` and ignore `.vectrune/packages/`. Use
-`--global` to manage a separate user-wide dependency project. Application
+`--global` to manage a separate user-wide project for CLI tools. Application
 imports resolve through the local project and its lockfile.
 Use `vectrune deps install --locked` in CI. See
 [Git dependencies](cli.md#git-dependencies-experimental) for
@@ -248,7 +248,8 @@ successful verification is persisted as an activation grant. Pass the flags
 again on future installs or updates; imports and `deps info` do not enforce it.
 Native binaries, their dynamic dependencies, and code safety are not covered.
 
-The metadata format supports native section, action, and source declarations. The [native package guide](native-extensions.md) describes
+The metadata format supports native section, action, source, and tool
+declarations. The [native package guide](native-extensions.md) describes
 activation and ABI requirements. Version solving, registry identity,
 namespaced sections, and export aliases remain future work.
 The planned extension and Kafka milestones are tracked in the

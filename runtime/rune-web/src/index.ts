@@ -77,16 +77,29 @@ export function boot(config: RuneWebConfig): RuneApp {
       const title = studio ? root.querySelector<HTMLInputElement>('[data-studio-song-title]:focus') : null;
       const start = title?.selectionStart ?? 0;
       const end = title?.selectionEnd ?? start;
-      const focusedInput = root.querySelector<HTMLInputElement>('input[id]:focus:not([value])');
+      const focusedInput = root.querySelector<HTMLInputElement>('input[id]:focus:not([value]), input[id][data-preserve-draft]:focus');
+      const drafts = Array.from(root.querySelectorAll<HTMLInputElement>('input[id][data-preserve-draft]'))
+        .filter(input => input !== focusedInput)
+        .map(input => ({ id: input.id, value: input.value, declared: input.getAttribute('value') }));
       const inputValue = focusedInput?.value;
+      const inputDeclared = focusedInput?.getAttribute('value');
       const inputStart = focusedInput?.selectionStart;
       const inputEnd = focusedInput?.selectionEnd;
       const savedMaps = maps.detach(root);
       root.innerHTML = renderNode(context.pageTree, {});
       maps.restore(root, savedMaps, this);
+      for (const draft of drafts) {
+        const nextInput = document.getElementById(draft.id);
+        if (nextInput instanceof HTMLInputElement && root.contains(nextInput)
+            && nextInput.hasAttribute('data-preserve-draft') && nextInput.getAttribute('value') === draft.declared) {
+          nextInput.value = draft.value;
+        }
+      }
       if (focusedInput && inputValue !== undefined) {
         const nextInput = document.getElementById(focusedInput.id);
-        if (nextInput instanceof HTMLInputElement && root.contains(nextInput) && !nextInput.hasAttribute('value')) {
+        if (nextInput instanceof HTMLInputElement && root.contains(nextInput)
+            && nextInput.getAttribute('value') === inputDeclared
+            && (!nextInput.hasAttribute('value') || nextInput.hasAttribute('data-preserve-draft'))) {
           nextInput.value = inputValue;
           nextInput.focus({ preventScroll: true });
           if (inputStart !== null && inputStart !== undefined && inputEnd !== null && inputEnd !== undefined) {

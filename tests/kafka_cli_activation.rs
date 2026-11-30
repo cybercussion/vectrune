@@ -100,11 +100,12 @@ async fn run_scenario(library: &Path, bootstrap: &str, topic: &str, fixture: boo
         r#"
 [native]
 owner = "kafka"
-actions = ["kafka.publish"]
-sources = ["KafkaConsumer"]
+actions = ["kafka.publish", "kafka.observe"]
+sources = ["KafkaConsumer", "KafkaObserver"]
 [native.sections]
 Kafka = "producer"
 KafkaConsumer = "consumer"
+KafkaObserver = "observer"
 "#
     };
     let _package = native_package::install(project.path(), "kafka", kafka_manifest);
@@ -355,5 +356,191 @@ onreceive(record):
     assert!(
         log.contains("native source handler did not acknowledge"),
         "{log}"
+    );
+}
+
+#[test]
+fn global_package_tool_uses_its_own_approval_and_local_aliases_take_precedence() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let staging = tempfile::tempdir().unwrap();
+    let _repo = native_package::install_with_files(
+        staging.path(),
+        "sender",
+        r#"
+[package]
+name = "vectrune-sender"
+version = "1.0.0"
+[native]
+owner = "sender"
+actions = ["sender.send"]
+[native.sections]
+Sender = "settings"
+[native.tool]
+entrypoint = "tool.rune"
+description = "Global sender fixture"
+section = "Sender/browser"
+[native.tool.options]
+subject = "subject"
+"#,
+        &[("tool.rune", "@App\ntype = REST\n@Sender/browser\n")],
+    );
+    let manifest: toml::Value = toml::from_str(
+        &fs::read_to_string(staging.path().join("vectrune.toml")).unwrap(),
+    )
+    .unwrap();
+    let url = manifest["dependencies"]["sender"]["git"].as_str().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(assert_cmd::cargo::cargo_bin!("vectrune"))
+            .args(args)
+            .env("HOME", home.path())
+            .current_dir(project.path())
+            .output()
+            .unwrap()
+    };
+    let success = |args: &[&str]| {
+        let output = run(args);
+        assert!(output.status.success(), "{args:?}: {}", String::from_utf8_lossy(&output.stderr));
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let added = success(&["deps", "add", url, "--tag", "v1", "--global"]);
+    assert!(added.contains("`sender`"));
+    success(&["deps", "install", "--global"]);
+    assert!(home.path().join(".vectrune/global/.vectrune/packages").is_dir());
+    assert!(!project.path().join("vectrune.toml").exists());
+    assert!(success(&["sender", "--help"]).contains("--subject"));
+
+    let library = staging.path().join("test-library");
+    fs::write(&library, b"approval must not load this fixture").unwrap();
+    let (_, digest) = rune_runtime::native::approval::inspect(&library).unwrap();
+    let library = library.to_str().unwrap();
+    let output = run(&["native", "approve", "sender", library, "--global"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Pass --sha256"));
+    success(&["native", "approve", "sender", library, "--sha256", &digest, "--global"]);
+    success(&["native", "status", "sender", "--global"]);
+    assert!(!run(&["native", "status", "--package", "sender"]).status.success());
+    fs::write(project.path().join("app.rune"), "import \"pkg:sender\"\n@App\ntype = REST\n").unwrap();
+    assert!(!run(&["check", "app.rune"]).status.success());
+
+    let _local = native_package::install(project.path(), "sender", native_package::KAFKA);
+    assert!(!String::from_utf8_lossy(&run(&["sender", "--help"]).stdout).contains("--subject"));
+    success(&["native", "revoke", "sender", "--global"]);
+    assert!(!run(&["native", "status", "sender", "--global"]).status.success());
+}
+
+#[tokio::test]
+async fn locked_package_tool_uses_generic_cli_and_binds_to_loopback() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let library = fixture_with_options(temp.path(), &["--cfg", "sample_package"]);
+    let _package = native_package::install_with_files(
+        project.path(),
+        "sender",
+        r#"
+[native]
+owner = "sample"
+actions = ["sample.publish"]
+[native.sections]
+Sender = "settings"
+[native.tool]
+entrypoint = "tool.rune"
+description = "Local sender fixture"
+section = "Sender/browser"
+[native.tool.options]
+subject = "subject"
+"#,
+        &[(
+            "tool.rune",
+            r#"
+@App
+type = REST
+@Sender/browser
+@Route/GET /result
+run:
+    input = { message: "hello" }
+    output = sample.publish browser input
+    respond 200 output
+"#,
+        )],
+    );
+    let (_, digest) = rune_runtime::native::approval::inspect(&library).unwrap();
+    rune_runtime::native::approval::approve(
+        home.path(),
+        project.path(),
+        "sample",
+        &library,
+        &digest,
+    )
+    .unwrap();
+    let exe = assert_cmd::cargo::cargo_bin!("vectrune");
+    let help = Command::new(exe)
+        .args(["sender", "--help"])
+        .env("HOME", home.path())
+        .current_dir(project.path())
+        .output()
+        .unwrap();
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("--subject"));
+    let log_path = project.path().join("tool.log");
+    let log = fs::File::create(&log_path).unwrap();
+    let mut child = Running(
+        Command::new(exe)
+            .args(["sender", "--subject", "hello", "--no-browser"])
+            .env("HOME", home.path())
+            .current_dir(project.path())
+            .stdout(Stdio::from(log.try_clone().unwrap()))
+            .stderr(Stdio::from(log))
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = std::time::Instant::now() + Duration::from_secs(8);
+    let url = loop {
+        let log = fs::read_to_string(&log_path).unwrap();
+        if let Some(url) = log
+            .lines()
+            .find_map(|line| line.strip_prefix("Open http://127.0.0.1:"))
+        {
+            break format!("http://127.0.0.1:{url}/result");
+        }
+        assert!(
+            child.0.try_wait().unwrap().is_none() && std::time::Instant::now() < deadline,
+            "{log}"
+        );
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    };
+    let client = reqwest::Client::new();
+    let response = client.get(&url).send().await.unwrap();
+    assert_eq!(response.headers()["cache-control"], "no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"accepted": true})
+    );
+    let cross_site = client
+        .get(&url)
+        .header("sec-fetch-site", "cross-site")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cross_site.status(), 403);
+    let foreign_origin = client
+        .get(&url)
+        .header("origin", "http://other.test")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign_origin.status(), 403);
+
+    assert!(Command::new("kill")
+        .args(["-INT", &child.0.id().to_string()])
+        .status()
+        .unwrap()
+        .success());
+    let status = child.0.wait().unwrap();
+    assert!(
+        status.success(),
+        "{}",
+        fs::read_to_string(&log_path).unwrap()
     );
 }

@@ -305,3 +305,16 @@ Older scores with notes beyond an explicit bar boundary show and play only the p
 Studio sets `studio_fixed_bars = true` and uses the browser host's `music.edit_steps` action statement. Its matrix supplies the click coordinates through `event.offsetX` and `event.offsetY`. An element with `on_contextmenu="deleteStep(step.id)"` handles right-clicks and suppresses the browser menu over that element.
 
 The deployed v0.2.20 site passed `python3 tests/browser/teaching_ux.py --url https://vectrune.com` on 12 November 2026: 75 successful route/locale responses, repeated language switches with refresh, malformed-locale recovery, desktop/mobile layouts, sandbox Apply/Send/Reset, source downloads, and Studio Save/Load/export. Use `--url` for future deployment smoke checks; this mode reads the public route inventory and does not rebuild or start a local server. The implementation is commit `749ba4a` and deployment run [43281949980](https://github.com/davethomas11/vectrune/actions/runs/43281949980).
+
+
+### Display literal data
+
+Use `rune-text=path` to display data such as JSON or a Kafka payload as text.
+The element reads the path directly and HTML-escapes the value. Braces and
+backslashes in the value stay literal. For example, `pre rune-text=record.payload`
+renders the payload without evaluating its contents as a template.
+
+
+Use `data-preserve-draft=true` on an input with an ID to preserve a typed
+value across unrelated reactivity updates. An explicit change to the
+declared `value` still applies.

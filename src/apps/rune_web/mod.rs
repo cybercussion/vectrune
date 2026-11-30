@@ -711,7 +711,7 @@ fn render_element_node(
         }
     }
 
-    for (key, value) in attrs {
+    for (key, value) in attrs.iter().filter(|(key, _)| key.as_str() != "rune-text") {
         elem.push_str(&format!(
             r#" {}="{}""#,
             key,
@@ -735,7 +735,11 @@ fn render_element_node(
 
     elem.push('>');
 
-    if let Some(text_content) = text {
+    if let Some(path) = attrs.get("rune-text") {
+        if let Some(value) = resolve_path_value(path.trim(), data, locals) {
+            elem.push_str(&html_escape(&value_to_string(&value)));
+        }
+    } else if let Some(text_content) = text {
         elem.push_str(&html_escape(&interpolate_template(text_content, data, locals)));
     }
 

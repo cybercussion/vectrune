@@ -3,10 +3,10 @@
 // ============================================================================
 
 import { ctx } from './context';
-import { evaluateExpression, tryParseLiteral } from './expression';
+import { evaluateExpression, resolvePath, tryParseLiteral } from './expression';
 import { interpolate } from './interpolation';
 import { buildScope } from './scope';
-import { escapeHtml, hostedUrl, normalizeLiteral } from './utils';
+import { escapeHtml, hostedUrl, normalizeLiteral, valueToString } from './utils';
 import type { ViewNode, ElementNode } from './types';
 
 // ---------------------------------------------------------------------------
@@ -187,7 +187,9 @@ export function renderElement(
       attrs += ` class="${renderedClasses.join(' ')}"`;
   }
 
+  const textPath = element.attrs?.["rune-text"];
   for (const [key, value] of Object.entries(element.attrs || {})) {
+    if (key === "rune-text") continue;
     const interpolated = interpolate(value, scope);
     const renderedValue = key === 'src' || key === 'href' ? hostedUrl(interpolated) : interpolated;
     if (
@@ -217,9 +219,11 @@ export function renderElement(
     attrs += ` data-on-${eventName}="${escapeHtml(interpolate(handler, scope))}"`;
   }
 
-  const text = element.text
-    ? escapeHtml(interpolate(element.text, scope))
-    : '';
+  const text = textPath !== undefined
+    ? escapeHtml(valueToString(resolvePath(textPath.trim(), scope)))
+    : element.text
+      ? escapeHtml(interpolate(element.text, scope))
+      : '';
   const children = (element.children || [])
     .map((child: ViewNode) => renderNode(child, locals))
     .join('');

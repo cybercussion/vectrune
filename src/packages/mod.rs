@@ -74,6 +74,9 @@ fn read_manifest(root: &Path) -> Result<Manifest> {
     for path in manifest.exports.values() {
         validate_metadata_file(root, path, true)?;
     }
+    if let Some(tool) = manifest.native.as_ref().and_then(|native| native.tool.as_ref()) {
+        validate_metadata_file(root, &tool.entrypoint, true)?;
+    }
     Ok(manifest)
 }
 
@@ -266,6 +269,35 @@ pub fn resolve_native_import(base: &Path, name: &str) -> Result<NativeImport> {
         .native
         .with_context(|| format!("Package `{name}` does not declare native syntax; use `pkg:{name}/path.rune` for Rune sources"))?;
     Ok(NativeImport { project, package, syntax })
+}
+
+/// Discover a tool locally, then in the user's global package project.
+pub(crate) fn find_tool(base: &Path, alias: &str) -> Result<Option<NativeImport>> {
+    if manifest::validate_name(alias).is_err() || base.join(alias).exists() {
+        return Ok(None);
+    }
+    if let Some(project) = project_root(base) {
+        if read_manifest(&project)?.dependencies.contains_key(alias) {
+            return find_project_tool(&project, alias);
+        }
+    }
+    if let Some(home) = user_home() {
+        if home.join(".vectrune/global").join(MANIFEST).is_file() {
+            let project = global_project(&home, false)?;
+            if read_manifest(&project)?.dependencies.contains_key(alias) {
+                return find_project_tool(&project, alias);
+            }
+        }
+    }
+    Ok(None)
+}
+
+fn find_project_tool(project: &Path, alias: &str) -> Result<Option<NativeImport>> {
+    let (project, package) = resolve_package(project, alias)?;
+    Ok(read_manifest(&package)?
+        .native
+        .filter(|syntax| syntax.tool.is_some())
+        .map(|syntax| NativeImport { project, package, syntax }))
 }
 
 /// Resolve an explicit package source import without fetching or executing code.

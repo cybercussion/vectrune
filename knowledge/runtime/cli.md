@@ -21,7 +21,7 @@ Use a short name from the [official catalog](https://vectrune.com/artifacts/):
 
 ```sh
 vectrune deps add health
-vectrune deps add kafka --version 0.1.0
+vectrune deps add kafka --version 0.1.0 --global
 ```
 
 A catalog install records the Git URL and exact commit in the manifest,
@@ -78,6 +78,10 @@ in single- and grouped-app mode. `vectrune native approve ALIAS LIBRARY`
 shows the digest and prompts for approval. Use `--sha256 DIGEST` for scripts
 and CI. `native status ALIAS` and `native revoke ALIAS` use the same scope. Output
 and inspection modes can read imported declarations without loading a library.
+An installed native dependency with a tool can run as
+`vectrune <dependency-alias> <options>` from its consuming project.
+`vectrune <dependency-alias> --help` lists the package's options.
+The CLI opens the tool on loopback using the project's native approval.
 Installing a native package from a catalog installs its Rune sources and
 manifest. Obtain the library from the matching release or build it locally,
 then approve it for the selected project or global scope.
@@ -92,7 +96,8 @@ Use `--global` (`-g`) with `deps add`, `deps install`, `deps update`, and
 `deps info` to manage a separate user-wide project. Its manifest, lockfile,
 and cache live under `~/.vectrune/global/` (under `%USERPROFILE%` on Windows).
 Use `--global` with `native approve`, `native status`, and `native revoke`
-for those packages.
+for those packages. The CLI discovers global package tools from any directory.
+Core commands, existing files, and project dependency aliases take precedence.
 Rune `pkg:` imports resolve through the importing project's lockfile.
 
 Packages may optionally include author, version, compatibility and export
