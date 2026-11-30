@@ -52,14 +52,14 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Build rune-web runtime
         working-directory: runtime/rune-web
@@ -74,7 +74,7 @@ jobs:
 
       - name: Setup Python for Linux cross-linker
         if: contains(matrix.platform.target, 'linux')
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
@@ -167,7 +167,7 @@ jobs:
 
       - name: Upload Linux audio rebuild sources
         if: matrix.platform.name == 'linux-x86_64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: native-audio-source
           path: vectrune-audio-source.zip
@@ -179,14 +179,14 @@ jobs:
 
       - name: Upload offline manuals
         if: matrix.platform.name == 'linux-x86_64'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: offline-manuals
           path: dist/manuals/
           if-no-files-found: error
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ matrix.platform.name }}
           path: ${{ matrix.platform.bin }}-${{ matrix.platform.name }}.tar.gz
@@ -197,12 +197,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Download Artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         with:
           path: artifacts
           merge-multiple: true
@@ -231,7 +231,7 @@ jobs:
           if [ -f "$notes" ]; then printf 'path=%s\n' "$notes" >> "$GITHUB_OUTPUT"; fi
 
       - name: Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: |
             artifacts/*.tar.gz

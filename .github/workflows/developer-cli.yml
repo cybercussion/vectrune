@@ -76,15 +76,15 @@ jobs:
       # Keep the full platform matrix for main and release reviews.
       FULL_COVERAGE: ${{ github.event_name != 'pull_request' || startsWith(github.head_ref, 'release/') || matrix.os == 'ubuntu-latest' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Install Linux audio headers
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: runtime/rune-web/package-lock.json
       - name: Install Rune-Web dependencies
@@ -106,11 +106,11 @@ jobs:
           npm run typecheck
           npm test
           npm run build
+      - name: Test package management and CLI smoke coverage
+        run: cargo test --test dependencies --test native_approval_cli --test kafka_cli_activation
       - name: Test CLI and runtime integration
         if: env.FULL_COVERAGE == 'true'
         run: cargo test --test borrowed_morning --test ascii_generation --test ascii_animator --test ascii3d --test developer_cli --test logic_testing --test pixel_app --test game_controls --test integration_app --test arithmetic_assignment_test --test parser_object_assignment_regression --test imports_test --test conditional_in_series_test --test lambda_package --test pixel3d_app --test pixel3d_parity --test pixel3d_enhanced_parity --test pixel3d_shapes --test marble_run_app --test integration_vect_cli --test integration_vectrune_cli --test music_arrangement --test skybound_app --test skybound_2_app --test starfall_app --test object_syntax_parity --test fetch_builtin --test storage_core --test storage_network --test multi_app_cli
-      - name: Test package management and CLI smoke coverage
-        run: cargo test --test dependencies --test native_approval_cli --test kafka_cli_activation
       - name: Test portable CLI entry points
         if: env.FULL_COVERAGE != 'true'
         run: cargo test --test developer_cli --test integration_vect_cli --test integration_vectrune_cli
