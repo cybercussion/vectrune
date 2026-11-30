@@ -90,6 +90,21 @@ class TeachingBuildTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'Release tag .* does not match'):
                     sync_release(tag='v0.0.0')
 
+    def test_release_history_preserves_structured_highlights(self):
+        metadata = {
+            'version': '1.0.0',
+            'releases': [{
+                'tag': 'v1.0.0', 'tagged_on': None, 'github_tag': False,
+                'published_on': None, 'summary': 'Current',
+                'highlights': [{'title': 'Packages', 'items': ['Install Health.']}],
+            }],
+        }
+        entry = metadata['releases'][0]
+        self.assertEqual(release_archive(metadata)[0]['highlights'], entry['highlights'])
+        entry['highlights'][0]['items'] = []
+        with self.assertRaisesRegex(ValueError, 'need at least one text item'):
+            release_archive(metadata)
+
     def test_archive_destinations_match_publication_status(self):
         entries = [
             dict(tag='v1.0.2', tagged_on=None, github_tag=False, published_on=None, summary='Current'),

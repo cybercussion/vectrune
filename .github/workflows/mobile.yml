@@ -8,7 +8,11 @@ on:
       - 'examples/rune-mobile-web/**'
       - 'tests/browser/rune_mobile_web.py'
       - 'tests/mobile_web_cli.rs'
-      - 'src/**'
+      - 'src/apps/rune_web/**'
+      - 'src/cli/mobile_web.rs'
+      - 'src/main.rs'
+      - 'tests/html_output_cli.rs'
+      - 'build.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - '.github/workflows/mobile.yml'
@@ -16,6 +20,10 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: mobile-web-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   bundle:

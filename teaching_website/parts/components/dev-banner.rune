@@ -4,3 +4,4 @@ view:
         span .dev-banner-badge "%i18n.Banner.badge%"
         span .dev-banner-text "%i18n.Banner.compact%"
         a .dev-banner-link href="{i18n.Common.base_path}releases" data-route-link=true click="navigate('releases')" "%i18n.Releases.title%"
+        a .dev-banner-link href=https://github.com/davethomas11/vectrune "GitHub"

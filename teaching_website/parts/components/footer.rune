@@ -7,7 +7,18 @@ view:
                 strong "%i18n.Common.app_name%"
             p "%i18n.Footer.copyright%"
 
-        nav .language-help aria-label="%i18n.Footer.translations%":
+        nav .footer-links aria-label="%i18n.Footer.project%":
+            strong "%i18n.Footer.project%"
+            a href=https://github.com/davethomas11/vectrune "%i18n.Footer.repository%"
+            a href=https://github.com/davethomas11/vectrune/tags "%i18n.Footer.tags%"
+            a href=https://github.com/davethomas11/vectrune/releases "%i18n.Footer.releases%"
+
+        nav .footer-links aria-label="%i18n.Footer.contact%":
+            strong "%i18n.Footer.contact%"
+            a href=https://www.linkedin.com/in/dave-t-82718646/ "LinkedIn · davethomas11"
+            a href=https://github.com/davethomas11 "GitHub · davethomas11"
+
+        nav .footer-links aria-label="%i18n.Footer.translations%":
             strong "%i18n.Footer.translations%"
             a href=https://github.com/davethomas11/vectrune/tree/main/teaching_website/parts/i18n target=_blank rel="noopener noreferrer" "%i18n.Common.translation_source%"
             a href="{i18n.Common.base_path}localization" data-route-link=true click="navigate('localization')" "%i18n.Common.localization_guide%"
