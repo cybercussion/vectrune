@@ -45,3 +45,24 @@ Catalog inclusion does not authorize code execution. A native package lists
 its own release downloads and setup instructions. Build or download the
 matching library and approve it separately. The catalog does not download or
 run native binaries, and does not replace per-dependency signature policies.
+
+## Submitting published versions
+
+The first listing is reviewed through a manual catalog pull request. After
+listing, a repository can use the workflow scaffolded by `vectrune deps init`.
+Set `VECTRUNE_CATALOG_TOKEN` to a credential that can push to the official
+catalog or a fork and open a public pull request. A classic PAT with
+`public_repo` from a dedicated automation account with a catalog fork is one
+option. Set `VECTRUNE_CATALOG_FORK` to the fork's owner and repository name
+if its path differs from `<account>/vectrune`. Set
+`VECTRUNE_CATALOG_PACKAGE_ID` if the listed ID differs from the scaffold name.
+
+The workflow resolves the published tag to a commit, checks native asset
+checksums when applicable, and opens a pull request for review. By default
+it appends the version and leaves the default in place. Set
+`VECTRUNE_CATALOG_PROMOTE=true` to propose a new stable default. A workflow
+authorized only by its repository's `GITHUB_TOKEN` cannot create a cross-repo
+catalog PR. Releases created by that token also do not trigger a separate
+`release: published` workflow. Call the reusable
+`catalog-submission.yml` workflow from the publishing workflow, or manually
+run the scaffolded submission workflow with the published tag.

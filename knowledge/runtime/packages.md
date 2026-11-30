@@ -25,7 +25,10 @@ Run `vectrune deps init my-addon` for a new directory with a starter manifest,
 example route, README, and ignore file. Publish a reviewed revision in a Git
 repository and open a pull request against the Vectrune repository to add it
 to the official index. The [authoring page](https://vectrune.com/artifacts/authoring/)
-lists the information to include.
+lists the information to include. The starter includes an optional GitHub
+workflow that opens catalog pull requests for later published versions. Set
+the catalog credential as a repository secret. See the protocol for
+credentials, native artifact checks, and default promotion.
 
 Keep a Rune-Web usage guide such as `docs/usage.rune` in the package
 repository. List the package commands, added sections and builtins, and

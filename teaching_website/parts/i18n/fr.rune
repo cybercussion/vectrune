@@ -769,6 +769,7 @@ VectBreach {
 }
 
 Artifacts {
+    automate_versions = "Après le premier ajout, le workflow généré par deps init peut ouvrir une demande de fusion pour chaque version publiée."
     usage = "Mode d’emploi"
     usage_source = "Source du guide"
     usage_title = "Rédiger un guide d’utilisation"

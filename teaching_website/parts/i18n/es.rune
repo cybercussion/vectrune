@@ -769,6 +769,7 @@ VectBreach {
 }
 
 Artifacts {
+    automate_versions = "Tras la primera inclusión, el flujo generado por deps init puede abrir una solicitud de cambios para cada versión publicada."
     usage = "Cómo usarlo"
     usage_source = "Código de la guía"
     usage_title = "Escribir una guía de uso"
