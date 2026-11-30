@@ -65,6 +65,9 @@ def release_archive(data):
             raise ValueError(f"Past release {tag} needs a tag date")
         status = "published" if published else "tag" if remote else "unpublished"
         url = f"{GITHUB}/releases/tag/{tag}" if published else f"{GITHUB}/tree/{tag}" if remote else None
+        catalog_links = entry.get("catalog_links", False)
+        if not isinstance(catalog_links, bool):
+            raise ValueError(f"{tag} catalog_links must be a boolean")
         archive.append({
             "tag": tag,
             "date": published or tagged,
@@ -72,6 +75,7 @@ def release_archive(data):
             "url": url,
             "summary": summary,
             "highlights": highlights(entry, tag),
+            "catalog_links": catalog_links,
             "notes_url": f"{GITHUB}/blob/main/docs/releases/{tag}.md" if (ROOT / "docs/releases" / f"{tag}.md").is_file() else None,
             "current": tag == current_tag,
         })
