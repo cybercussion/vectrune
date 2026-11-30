@@ -9,7 +9,8 @@
           "title": "Package catalog",
           "items": [
             "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
-            "Create a Rune library with deps init and browse each add-on’s usage guide."
+            "Create a Rune library with deps init and browse each add-on’s usage guide.",
+            "List available versions with deps list and see which version the catalog selects by default."
           ]
         },
         {
@@ -36,7 +37,8 @@
           "title": "Catálogo de paquetes",
           "items": [
             "Instala Health o Kafka por nombre y restaura revisiones exactas con el archivo de bloqueo del proyecto.",
-            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento."
+            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento.",
+            "Consulta las versiones disponibles y la versión predeterminada del catálogo con deps list."
           ]
         },
         {
@@ -63,7 +65,8 @@
           "title": "Catalogue de paquets",
           "items": [
             "Installez Health ou Kafka par leur nom et restaurez les révisions exactes depuis le fichier de verrouillage.",
-            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension."
+            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension.",
+            "Consultez les versions disponibles et la version par défaut du catalogue avec deps list."
           ]
         },
         {
@@ -96,7 +99,8 @@
           "title": "Package catalog",
           "items": [
             "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
-            "Create a Rune library with deps init and browse each add-on’s usage guide."
+            "Create a Rune library with deps init and browse each add-on’s usage guide.",
+            "List available versions with deps list and see which version the catalog selects by default."
           ]
         },
         {

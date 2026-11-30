@@ -30,6 +30,9 @@ locked revisions. The default catalog is
 `https://vectrune.com/artifacts/index.json`. Select another v1 catalog for
 a command with `--repository INDEX_URL`. The default version comes from
 the selected catalog. A locked restore uses the recorded Git sources.
+`deps list PACKAGE` lists available versions newest first and marks the
+catalog default. It uses the same `--repository INDEX_URL` option and works
+outside a project.
 
 For a direct Git URL, declare the dependency first and then install it:
 

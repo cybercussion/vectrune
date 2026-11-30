@@ -87,6 +87,42 @@ fn chooses_declared_name_and_installs_under_the_project_root() {
 }
 
 #[test]
+fn lists_catalog_versions_and_marks_the_default_without_installing() {
+    let project = TempDir::new().unwrap();
+    let index = project.path().join("index.json");
+    let catalog = serde_json::json!({
+        "schema_version": 1,
+        "packages": [{
+            "id": "sample",
+            "git": "https://example.invalid/never-cloned.git",
+            "default_version": "0.2.0",
+            "releases": [
+                {"version": "0.2.0", "commit": "1".repeat(40)},
+                {"version": "0.10.0-beta.1", "commit": "2".repeat(40)},
+                {"version": "0.10.0", "commit": "3".repeat(40)}
+            ]
+        }]
+    });
+    fs::write(&index, catalog.to_string()).unwrap();
+    let repository = reqwest::Url::from_file_path(index).unwrap();
+    let listed = cli(project.path())
+        .args(["deps", "list", "sample", "--repository", repository.as_str()])
+        .assert()
+        .success();
+    let lines = String::from_utf8_lossy(&listed.get_output().stdout);
+    assert_eq!(lines.lines().collect::<Vec<_>>(), ["0.10.0", "0.10.0-beta.1", "0.2.0 (default)"]);
+    let missing = cli(project.path())
+        .args(["deps", "list", "missing", "--repository", repository.as_str()])
+        .assert()
+        .failure();
+    assert!(String::from_utf8_lossy(&missing.get_output().stderr)
+        .contains("Catalog does not list package `missing`"));
+    for path in ["vectrune.toml", "vectrune.lock", ".vectrune"] {
+        assert!(!project.path().join(path).exists());
+    }
+}
+
+#[test]
 fn catalog_install_pins_versions_without_re_resolving_existing_tags() {
     let (repo, project, url) = fixture();
     cli(project.path())
