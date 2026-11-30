@@ -1,11 +1,20 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use rune_runtime::native_actions::{ActionDeclaration, ActionPlan};
-use rune_runtime::native_extension_worker::NativeExtensionWorker;
-use rune_runtime::native_extensions::{InitializationError, InvocationError, NativeExtension};
+use rune_runtime::builtins::Context;
+use rune_runtime::core::{
+    extract_data_sources, extract_schemas,
+    strict_steps::{NativeActionDeclaration, StrictSteps},
+    AppState,
+};
+use rune_runtime::native::actions::{ActionDeclaration, ActionPlan};
+use rune_runtime::native::worker::{NativeExtensionWorker, NativeWorkerBusy};
+use rune_runtime::native::abi::{InitializationError, InvocationError, NativeExtension};
+use rune_runtime::rune_ast::Value;
+use rune_runtime::rune_parser::parse_rune;
 use rune_runtime::service_supervisor::{FailurePolicy, Supervisor, TaskOutcome};
 use serde_json::json;
 use std::time::Duration;
+use std::{collections::BTreeMap, sync::Arc};
 use std::{path::PathBuf, process::Command};
 
 fn library(dir: &tempfile::TempDir, config: Option<&str>) -> PathBuf {
@@ -38,6 +47,167 @@ fn declaration(owner: &str, actions: &[&str]) -> ActionDeclaration {
         owner: owner.into(),
         actions: actions.iter().map(|name| (*name).into()).collect(),
     }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn strict_native_actions_require_explicit_approval_and_bindings() {
+    let doc = parse_rune("@App\ntype = REST\n").unwrap();
+    let state = AppState {
+        schemas: Arc::new(extract_schemas(&doc)),
+        data_sources: Arc::new(extract_data_sources(&doc)),
+        doc: Arc::new(doc),
+        path: PathBuf::new(),
+    };
+    let lines = [
+        "early = 1",
+        "receipt = sample.publish orders event",
+        "after = 2",
+    ]
+    .map(|line| Value::String(line.into()));
+    assert!(StrictSteps::compile(&lines).is_err());
+    let allowed = [NativeActionDeclaration {
+        instance: "orders".into(),
+        action: "sample.publish".into(),
+    }];
+    let steps = StrictSteps::compile_with_native_actions(&lines, &allowed).unwrap();
+    let mut ctx = Context::new();
+    ctx.insert("event".into(), json!({"message":"hello"}));
+    ctx.insert("receipt".into(), json!("preserved"));
+    let before = ctx.clone();
+    assert!(steps.execute_async(&state, &mut ctx).await.is_err());
+    assert_eq!(ctx, before);
+    assert!(steps
+        .execute_with_native_actions(&state, &mut ctx, &BTreeMap::new())
+        .await
+        .is_err());
+    assert_eq!(ctx, before);
+
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(&dir, None);
+    let mut registry = ActionPlan::compile(
+        &[declaration("sample", &["sample.publish", "sample.fail"])],
+        &[],
+    )
+    .unwrap()
+    .into_registry();
+    let unready = BTreeMap::from([("orders".to_string(), &registry)]);
+    assert!(steps
+        .execute_with_native_actions(&state, &mut ctx, &unready)
+        .await
+        .is_err());
+    assert_eq!(ctx, before);
+    let (worker, _) = unsafe {
+        NativeExtensionWorker::start_bounded(path, json!({}), 2)
+            .await
+            .unwrap()
+    };
+    if let Err((error, mut worker)) = registry.attach("sample", worker) {
+        worker.shutdown().await.unwrap();
+        panic!("attach failed: {error}");
+    }
+    let bindings = BTreeMap::from([("orders".to_string(), &registry)]);
+    let read_only_doc = parse_rune("@App\ntype = REST\n@Values\nreceipt = fixed\n").unwrap();
+    let read_only_state = AppState {
+        schemas: Arc::new(extract_schemas(&read_only_doc)),
+        data_sources: Arc::new(extract_data_sources(&read_only_doc)),
+        doc: Arc::new(read_only_doc),
+        path: PathBuf::new(),
+    };
+    assert!(steps
+        .execute_with_native_actions(&read_only_state, &mut ctx, &bindings)
+        .await
+        .is_err());
+    assert_eq!(ctx, before);
+    steps
+        .execute_with_native_actions(&state, &mut ctx, &bindings)
+        .await
+        .unwrap();
+    assert_eq!(ctx["receipt"], json!({"accepted":true}));
+    assert_eq!(ctx["early"], 1);
+    assert_eq!(ctx["after"], 2);
+
+    let failing = [
+        Value::String("receipt = sample.fail orders event".into()),
+        Value::String("after = 9".into()),
+    ];
+    let fail_allowed = [NativeActionDeclaration {
+        instance: "orders".into(),
+        action: "sample.fail".into(),
+    }];
+    let fail_steps = StrictSteps::compile_with_native_actions(&failing, &fail_allowed).unwrap();
+    let error = fail_steps
+        .execute_with_native_actions(&state, &mut ctx, &bindings)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<InvocationError>().unwrap().0.status,
+        17
+    );
+    assert!(!format!("{error:?}").contains("private invocation detail"));
+    assert_eq!(ctx["receipt"], json!({"accepted":true}));
+    assert_eq!(ctx["after"], 2);
+
+    let mut missing = Context::new();
+    assert!(steps
+        .execute_with_native_actions(&state, &mut missing, &bindings)
+        .await
+        .is_err());
+    assert_eq!(missing["early"], 1);
+    assert!(!missing.contains_key("receipt"));
+    assert!(!missing.contains_key("after"));
+    registry.shutdown().await.unwrap();
+}
+
+#[test]
+fn strict_native_action_declarations_and_arguments_fail_closed() {
+    let allowed = [NativeActionDeclaration {
+        instance: "orders".into(),
+        action: "sample.publish".into(),
+    }];
+    for line in [
+        "receipt = sample.publish orders",
+        "receipt = sample.publish orders event extra",
+        "receipt = sample.publish other event",
+        "receipt = sample.publish orders null",
+        "receipt = sample.publish orders \"value\"",
+        "sample.publish orders event",
+    ] {
+        assert!(
+            StrictSteps::compile_with_native_actions(&[Value::String(line.into())], &allowed)
+                .is_err(),
+            "{line}"
+        );
+    }
+    for (instance, action) in [
+        ("bad-name", "sample.publish"),
+        ("orders", "sample.publish.extra"),
+        ("orders", "Sample.publish"),
+        ("orders", "memory.set"),
+    ] {
+        let declared = [NativeActionDeclaration {
+            instance: instance.into(),
+            action: action.into(),
+        }];
+        assert!(StrictSteps::compile_with_native_actions(
+            &[Value::String("x = 1".into())],
+            &declared,
+        )
+        .is_err());
+    }
+    let duplicate = [
+        NativeActionDeclaration {
+            instance: "orders".into(),
+            action: "sample.publish".into(),
+        },
+        NativeActionDeclaration {
+            instance: "orders".into(),
+            action: "sample.publish".into(),
+        },
+    ];
+    assert!(
+        StrictSteps::compile_with_native_actions(&[Value::String("x = 1".into())], &duplicate,)
+            .is_err()
+    );
 }
 
 #[test]
@@ -199,6 +369,175 @@ async fn action_registry_allows_concurrent_owners_but_serializes_each_worker() {
             json!({"ok": true})
         );
         registry.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn bounded_worker_rejects_excess_calls_and_retains_slots_until_safe() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(&dir, None);
+    unsafe {
+        for limit in [0, usize::MAX] {
+            let invalid = NativeExtensionWorker::start_bounded(path.clone(), json!({}), limit)
+                .await
+                .err()
+                .expect("invalid limit must fail");
+            assert!(invalid.to_string().contains("admission limit"));
+        }
+        let observer = libloading::Library::new(&path).unwrap();
+        let created: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_created\0").unwrap();
+        let started: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_started\0").unwrap();
+        let release: libloading::Symbol<unsafe extern "C" fn()> =
+            observer.get(b"fixture_release\0").unwrap();
+        assert_eq!(created(), 0);
+        let plan = ActionPlan::compile(
+            &[declaration(
+                "sample",
+                &["sample.gated", "sample.fast", "sample.fail"],
+            )],
+            &[],
+        )
+        .unwrap();
+        let mut registry = plan.into_registry();
+        let (worker, _) = NativeExtensionWorker::start_bounded(path, json!({}), 2)
+            .await
+            .unwrap();
+        if let Err((error, mut worker)) = registry.attach("sample", worker) {
+            worker.shutdown().await.unwrap();
+            panic!("attach failed: {error}");
+        }
+
+        let mut gated = Box::pin(registry.invoke("sample.gated", json!(null)));
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if started() == 1 {
+                    break;
+                }
+                tokio::select! {
+                    result = &mut gated => panic!("gated call finished early: {result:?}"),
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {}
+                }
+            }
+        })
+        .await
+        .expect("gated call did not start");
+        let mut queued = Box::pin(registry.invoke("sample.fast", json!(null)));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut queued)
+                .await
+                .is_err()
+        );
+        let error = registry
+            .invoke("sample.fast", json!(null))
+            .await
+            .unwrap_err();
+        assert!(error.downcast_ref::<NativeWorkerBusy>().is_some());
+        assert_eq!(started(), 1);
+        drop(queued);
+        drop(gated);
+        let error = registry
+            .invoke("sample.fast", json!(null))
+            .await
+            .unwrap_err();
+        assert!(error.downcast_ref::<NativeWorkerBusy>().is_some());
+        release();
+        let response = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match registry.invoke("sample.fast", json!(null)).await {
+                    Ok(value) => break value,
+                    Err(error) if error.downcast_ref::<NativeWorkerBusy>().is_some() => {
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Err(error) => panic!("unexpected error: {error}"),
+                }
+            }
+        })
+        .await
+        .expect("admission did not recover");
+        assert_eq!(response, json!({"ok":true}));
+        assert_eq!(started(), 2, "cancelled queued call must not start");
+        let error = registry
+            .invoke("sample.fail", json!(null))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<InvocationError>().unwrap().0.status,
+            17
+        );
+        assert_eq!(
+            registry.invoke("sample.fast", json!(null)).await.unwrap(),
+            json!({"ok":true})
+        );
+        registry.shutdown().await.unwrap();
+    }
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn bounded_worker_releases_queue_waiter_on_cancellation() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(&dir, None);
+    unsafe {
+        let observer = libloading::Library::new(&path).unwrap();
+        let started: libloading::Symbol<unsafe extern "C" fn() -> usize> =
+            observer.get(b"fixture_started\0").unwrap();
+        let release: libloading::Symbol<unsafe extern "C" fn()> =
+            observer.get(b"fixture_release\0").unwrap();
+        let (mut worker, _) = NativeExtensionWorker::start_bounded(path, json!({}), 3)
+            .await
+            .unwrap();
+        let gated_request = json!({"version":1,"action":"sample.gated","input":null});
+        let fast_request = json!({"version":1,"action":"sample.fast","input":null});
+        let mut gated = Box::pin(worker.invoke(gated_request));
+        tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                if started() == 1 {
+                    break;
+                }
+                tokio::select! {
+                    result = &mut gated => panic!("gated call finished early: {result:?}"),
+                    _ = tokio::time::sleep(Duration::from_millis(5)) => {}
+                }
+            }
+        })
+        .await
+        .expect("gated call did not start");
+        let mut queued = Box::pin(worker.invoke(fast_request.clone()));
+        assert!(tokio::time::timeout(Duration::from_millis(50), &mut queued)
+            .await
+            .is_err());
+        let mut waiting = Box::pin(worker.invoke(fast_request.clone()));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut waiting)
+                .await
+                .is_err()
+        );
+        assert!(worker
+            .invoke(fast_request.clone())
+            .await
+            .unwrap_err()
+            .downcast_ref::<NativeWorkerBusy>()
+            .is_some());
+        drop(waiting);
+        let mut replacement = Box::pin(worker.invoke(fast_request.clone()));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(50), &mut replacement)
+                .await
+                .is_err()
+        );
+        assert!(worker
+            .invoke(fast_request)
+            .await
+            .unwrap_err()
+            .downcast_ref::<NativeWorkerBusy>()
+            .is_some());
+        drop(replacement);
+        release();
+        assert_eq!(gated.await.unwrap().body, json!(null));
+        assert_eq!(queued.await.unwrap().body, json!({"ok":true}));
+        assert_eq!(started(), 2);
+        worker.shutdown().await.unwrap();
     }
 }
 

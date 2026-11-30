@@ -123,7 +123,21 @@ pub struct Diagnostic {
     pub suggestion: Option<String>,
 }
 
+fn contains_step_command(step: &crate::rune_ast::Value, name: &str) -> bool {
+    use crate::rune_ast::Value;
+    match step {
+        Value::String(line) => line.split_whitespace().next() == Some(name),
+        Value::List(items) => items.iter().any(|item| contains_step_command(item, name)),
+        Value::Map(map) => map.values().any(|item| contains_step_command(item, name)),
+        _ => false,
+    }
+}
+
 pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
+    let has_verify = doc.sections.iter().flat_map(|section| section.series.values())
+        .flatten().any(|step| contains_step_command(step, "verify"));
+    let has_validate = doc.sections.iter().flat_map(|section| section.series.values())
+        .flatten().any(|step| contains_step_command(step, "validate"));
     let mut diagnostics = Vec::new();
     let mut routes = HashSet::new();
     for section in &doc.sections {
@@ -270,7 +284,15 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
         }
         if kind == "Schema" {
             for (field, value) in &section.kv {
-                if !matches!(value.as_str(), Some("string" | "number" | "bool")) {
+                let verify_type = value.as_str().is_some_and(|typ| {
+                    let typ = typ.trim();
+                    let typ = typ.strip_prefix('[').and_then(|s| s.strip_suffix(']')).unwrap_or(typ).trim();
+                    matches!(typ, "string" | "number" | "bool")
+                        || doc.sections.iter().any(|s| s.path == ["Schema", typ])
+                });
+                if !matches!(value.as_str(), Some("string" | "number" | "bool"))
+                    && !(has_verify && !has_validate && verify_type)
+                {
                     report("warning", "schema-type", format!("{field}: {value} is not a type supported by native validate (string, number, bool)"));
                 }
             }
@@ -325,6 +347,17 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
             diagnostics.push(Diagnostic { severity: "error", code: "pixel", file: None, section: "@Sprite".into(), message: error.to_string(), location: None, suggestion: None });
         }
     }
+    for result in [
+        crate::native::runtime::validate_document(doc),
+        crate::background_jobs::receivers::compile(doc).map(|_| ()),
+    ] {
+        if let Err(error) = result {
+            diagnostics.push(Diagnostic {
+                severity: "error", code: "runtime-config", file: None, section: "@App".into(),
+                message: format!("{error:#}"), location: None, suggestion: None,
+            });
+        }
+    }
     diagnostics.extend(command_diagnostics(doc));
     for diagnostic in &mut diagnostics {
         if diagnostic.suggestion.is_none() {
@@ -360,6 +393,17 @@ fn check_steps(
                 if words.first() == Some(&"validate") {
                     if let Some(schema) = words.get(2).and_then(|s| s.strip_prefix('#')) {
                         if !doc.sections.iter().any(|s| s.path == ["Schema", schema]) {
+                            report(
+                                "error",
+                                "schema-reference",
+                                format!("Unknown @Schema/{schema}"),
+                            );
+                        }
+                    }
+                }
+                if words.first() == Some(&"verify") && words.get(2) == Some(&"as") {
+                    if let Some(schema) = words.get(3) {
+                        if !doc.sections.iter().any(|s| s.path == ["Schema", *schema]) {
                             report(
                                 "error",
                                 "schema-reference",
@@ -604,7 +648,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
     for section in &doc.sections {
         if !matches!(
             section.path.first().map(String::as_str),
-            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL")
+            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "BackgroundJob")
         ) {
             continue;
         }
@@ -628,6 +672,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
         "respond",
         "parse-json",
         "validate",
+        "verify",
         "log",
         "test-request",
         "assert",
@@ -651,7 +696,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
     for section in &doc.sections {
         if !matches!(
             section.path.first().map(String::as_str),
-            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL")
+            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "BackgroundJob")
         ) {
             continue;
         }
@@ -683,6 +728,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
                 || matches!(name, "true" | "false" | "null" | "assert" | "test-request")
                 || known.contains(name)
                 || crate::builtins::is_builtin(name)
+                || doc.declares_package_command(name)
             {
                 continue;
             }

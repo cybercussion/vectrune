@@ -1,6 +1,6 @@
 //! Experimental Rust-only action routing for trusted native extensions.
 
-use crate::{builtins::is_builtin, native_extension_worker::NativeExtensionWorker};
+use crate::{builtins::is_builtin, native::worker::NativeExtensionWorker};
 use anyhow::{anyhow, bail, ensure, Result};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,7 +17,7 @@ pub struct ActionPlan {
     owners: BTreeSet<String>,
 }
 
-fn component(value: &str) -> bool {
+pub(crate) fn component(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= 64
         && value.as_bytes()[0].is_ascii_lowercase()
@@ -30,6 +30,18 @@ impl ActionPlan {
     /// Validate the complete contribution list without loading any library.
     /// `reserved` contains other action names already owned by the host.
     pub fn compile(declarations: &[ActionDeclaration], reserved: &[String]) -> Result<Self> {
+        Self::compile_inner(declarations, reserved, false)
+    }
+
+    pub(crate) fn compile_with_sources(declarations: &[ActionDeclaration]) -> Result<Self> {
+        Self::compile_inner(declarations, &[], true)
+    }
+
+    fn compile_inner(
+        declarations: &[ActionDeclaration],
+        reserved: &[String],
+        allow_source_only: bool,
+    ) -> Result<Self> {
         let mut actions = BTreeMap::new();
         let mut owners = BTreeSet::new();
         let reserved: BTreeSet<&str> = reserved.iter().map(String::as_str).collect();
@@ -40,7 +52,10 @@ impl ActionPlan {
                 "duplicate extension owner `{}`",
                 declaration.owner
             );
-            ensure!(!declaration.actions.is_empty(), "extension has no actions");
+            ensure!(
+                allow_source_only || !declaration.actions.is_empty(),
+                "extension has no actions"
+            );
             for name in &declaration.actions {
                 let Some((namespace, action)) = name.split_once('.') else {
                     bail!("invalid native action name `{name}`");
@@ -48,6 +63,10 @@ impl ActionPlan {
                 ensure!(
                     component(namespace) && component(action),
                     "invalid native action name `{name}`"
+                );
+                ensure!(
+                    namespace != "extension" && namespace != "background",
+                    "native action `{name}` uses a reserved host namespace"
                 );
                 ensure!(
                     !is_builtin(name) && !reserved.contains(name.as_str()),
@@ -81,6 +100,32 @@ pub struct ActionRegistry {
 }
 
 impl ActionRegistry {
+    pub fn declares_action(&self, name: &str) -> bool {
+        self.plan.actions.contains_key(name)
+    }
+
+    /// Check that an action is declared and all workers are attached.
+    pub fn validate_action(&self, name: &str) -> Result<()> {
+        ensure!(
+            !self.shutting_down,
+            "native action registry is shutting down"
+        );
+        let owner = self
+            .plan
+            .actions
+            .get(name)
+            .ok_or_else(|| anyhow!("unknown native action `{name}`"))?;
+        ensure!(
+            self.workers.len() == self.plan.owners.len(),
+            "not all native extension workers are attached"
+        );
+        ensure!(
+            self.workers.contains_key(owner),
+            "native action `{name}` has no attached worker"
+        );
+        Ok(())
+    }
+
     /// On failure, returns the worker to its caller for explicit cleanup.
     pub fn attach(
         &mut self,
@@ -106,19 +151,12 @@ impl ActionRegistry {
     /// Calls to different owners can run concurrently; one owner remains serialized.
     /// Returns only successful response bodies. Extension errors propagate.
     pub async fn invoke(&self, name: &str, input: Value) -> Result<Value> {
-        ensure!(
-            !self.shutting_down,
-            "native action registry is shutting down"
-        );
+        self.validate_action(name)?;
         let owner = self
             .plan
             .actions
             .get(name)
             .ok_or_else(|| anyhow!("unknown native action `{name}`"))?;
-        ensure!(
-            self.workers.len() == self.plan.owners.len(),
-            "not all native extension workers are attached"
-        );
         let worker = self
             .workers
             .get(owner)
@@ -127,6 +165,34 @@ impl ActionRegistry {
             .invoke(json!({"version": 1, "action": name, "input": input}))
             .await?;
         Ok(response.body)
+    }
+
+    /// Ask the owning extension to execute a declared action and report its
+    /// delivery outcome. A transport or protocol error may follow side effects.
+    pub async fn invoke_outcome(&self, name: &str, input: Value) -> Result<Value> {
+        self.validate_action(name)?;
+        let owner = &self.plan.actions[name];
+        let worker = &self.workers[owner];
+        let response = worker
+            .invoke(
+                json!({"version": 1, "action": "extension.execute", "input": {
+                    "action": name, "input": input
+                }}),
+            )
+            .await?;
+        Ok(response.body)
+    }
+
+    pub(super) async fn source_request(&self, action: &str) -> Result<Value> {
+        ensure!(
+            !self.shutting_down && self.workers.len() == 1,
+            "Native source worker unavailable"
+        );
+        let worker = self.workers.values().next().expect("one source worker");
+        Ok(worker
+            .invoke(json!({"version": 1, "action": action, "input": null}))
+            .await?
+            .body)
     }
 
     /// Closes all workers concurrently and reports cleanup failures.

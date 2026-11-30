@@ -18,7 +18,8 @@ fn interpolate_response(message: &str, ctx: &Context) -> Result<String, serde_js
             }
             chars.next();
             let expr = placeholder.trim();
-            let pretty = expr.strip_prefix("pretty ")
+            let pretty = expr
+                .strip_prefix("pretty ")
                 .map(str::trim)
                 .filter(|path| !path.is_empty());
             let path = pretty.unwrap_or(expr);
@@ -42,6 +43,22 @@ fn interpolate_response(message: &str, ctx: &Context) -> Result<String, serde_js
     Ok(result)
 }
 
+/// Handle an unquoted object expression while preserving text interpolation.
+pub(crate) fn structured_response(args: &[String], ctx: &Context) -> Option<BuiltinResult> {
+    let (status, body) = args.split_first()?;
+    let status = status.parse().ok()?;
+    if !body.first()?.starts_with('{') {
+        return None;
+    }
+    let expression = crate::object_syntax::CompiledExpression::compile(&body.join(" ")).ok()?;
+    Some(
+        match expression.evaluate(&|path| crate::core::resolve_path(ctx, path, None)) {
+            Ok(value) => BuiltinResult::Respond(status, value.to_string()),
+            Err(error) => BuiltinResult::Error(format!("Invalid response object: {error}")),
+        },
+    )
+}
+
 pub fn builtin_respond(args: &[String], ctx: &Context) -> BuiltinResult {
     let status: u16 = args.get(0).and_then(|s| s.parse().ok()).unwrap_or(200);
     let msg = if args.len() > 1 {
@@ -50,10 +67,11 @@ pub fn builtin_respond(args: &[String], ctx: &Context) -> BuiltinResult {
         } else {
             match interpolate_response(&args[1..].join(" "), ctx) {
                 Ok(message) => message,
-                Err(error) => return BuiltinResult::Error(format!("respond interpolation failed: {error}")),
+                Err(error) => {
+                    return BuiltinResult::Error(format!("respond interpolation failed: {error}"))
+                }
             }
         }
-
     } else {
         "OK".to_string()
     };
@@ -74,7 +92,8 @@ mod tests {
         let value = interpolate_response(
             "Hi {data.name}: {data.items.[index]}\n{pretty data} {missing} {pretty missing}",
             &ctx,
-        ).unwrap();
+        )
+        .unwrap();
         assert!(value.starts_with("Hi Ada: 2\n{\n"));
         assert!(value.contains("\"items\": [\n"));
         assert!(value.ends_with(" {missing} {pretty missing}"));

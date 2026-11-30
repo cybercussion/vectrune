@@ -134,9 +134,7 @@ fn load_rune_document_from_path_inner(
     }
 
     if loaded.contains(&canonical) {
-        return Ok(RuneDocument {
-            sections: Vec::new(),
-        });
+        return Ok(RuneDocument::new(Vec::new()));
     }
     if !visiting.insert(canonical.clone()) {
         return Err(LoadError::ImportCycle {
@@ -160,9 +158,7 @@ fn load_rune_document_from_path_inner(
             .collect::<Vec<_>>();
         entries.sort();
 
-        let mut doc = RuneDocument {
-            sections: Vec::new(),
-        };
+        let mut doc = RuneDocument::new(Vec::new());
         for entry in entries {
             let imported = load_rune_document_from_path_inner(&entry, visiting, loaded, false)?;
             merge_loaded(&mut doc, imported)?;
@@ -201,16 +197,23 @@ fn load_rune_document_from_content_inner(
 ) -> Result<RuneDocument, LoadError> {
     let (imports, stripped_content) = extract_imports(content, source_name)?;
 
-    let mut doc = RuneDocument {
-        sections: Vec::new(),
-    };
+    let mut doc = RuneDocument::new(Vec::new());
     for import_path in imports {
         let resolved = if let Some(package) = import_path.strip_prefix("pkg:") {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                crate::packages::resolve_import(base_dir, package).map_err(|error| LoadError::PackageImport {
+                let package_error = |error: anyhow::Error| LoadError::PackageImport {
                     path: import_path.clone(), message: format!("{error:#}"),
-                })?
+                };
+                if !package.contains('/') {
+                    let import = crate::packages::resolve_native_import(base_dir, package)
+                        .map_err(package_error)?;
+                    if !doc.native_imports.contains(&import) {
+                        doc.native_imports.push(import);
+                    }
+                    continue;
+                }
+                crate::packages::resolve_import(base_dir, package).map_err(package_error)?
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -895,7 +898,7 @@ pub fn parse_rune_with_source(input: &str, source_file: Option<String>) -> Resul
         sections.push(sec);
     }
 
-    Ok(RuneDocument { sections })
+    Ok(RuneDocument::new(sections))
 }
 
 #[derive(Debug)]

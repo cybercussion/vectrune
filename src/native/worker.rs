@@ -1,15 +1,28 @@
 //! Experimental dedicated-thread adapter for trusted native extensions.
 
-use crate::native_extensions::{ExtensionResponse, NativeExtension};
+use crate::native::abi::{ExtensionResponse, NativeExtension};
 use anyhow::{anyhow, Context, Result};
 use serde_json::Value;
-use std::path::PathBuf;
-use tokio::sync::{mpsc, oneshot};
+use std::{path::PathBuf, sync::Arc};
+use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 
 struct Request {
     value: Value,
     result: oneshot::Sender<Result<ExtensionResponse>>,
+    permit: Option<OwnedSemaphorePermit>,
 }
+
+/// A bounded worker has no admission slots available; the call was not started.
+#[derive(Debug)]
+pub struct NativeWorkerBusy;
+
+impl std::fmt::Display for NativeWorkerBusy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("native extension worker admission limit reached")
+    }
+}
+
+impl std::error::Error for NativeWorkerBusy {}
 
 /// One thread-affine native instance, with a single-slot request queue.
 ///
@@ -17,6 +30,7 @@ struct Request {
 /// Call `shutdown` to observe destruction before allowing a service to restart.
 pub struct NativeExtensionWorker {
     requests: Option<mpsc::Sender<Request>>,
+    admission: Option<Arc<Semaphore>>,
     finished: oneshot::Receiver<()>,
     cleanup_succeeded: Option<bool>,
 }
@@ -29,6 +43,34 @@ impl NativeExtensionWorker {
     /// The caller must trust the library and all of its dynamic dependencies
     /// to follow the native ABI. Loading and calling them is unsandboxed.
     pub async unsafe fn start(path: PathBuf, config: Value) -> Result<(Self, ExtensionResponse)> {
+        Self::start_inner(path, config, None).await
+    }
+
+    /// Load a trusted extension with a non-waiting limit on admitted calls.
+    ///
+    /// `max_admitted` counts active, queued, and queue-waiting calls. Excess
+    /// calls return `NativeWorkerBusy` before invoking native code.
+    ///
+    /// # Safety
+    ///
+    /// The caller must trust the library and all of its dynamic dependencies
+    /// to follow the native ABI. Loading and calling them is unsandboxed.
+    pub async unsafe fn start_bounded(
+        path: PathBuf,
+        config: Value,
+        max_admitted: usize,
+    ) -> Result<(Self, ExtensionResponse)> {
+        if max_admitted == 0 || max_admitted > Semaphore::MAX_PERMITS {
+            return Err(anyhow!("invalid native worker admission limit"));
+        }
+        Self::start_inner(path, config, Some(Arc::new(Semaphore::new(max_admitted)))).await
+    }
+
+    async unsafe fn start_inner(
+        path: PathBuf,
+        config: Value,
+        admission: Option<Arc<Semaphore>>,
+    ) -> Result<(Self, ExtensionResponse)> {
         let (requests, mut receiver) = mpsc::channel::<Request>(1);
         let (ready, initialized) = oneshot::channel();
         let (done, finished) = oneshot::channel();
@@ -47,8 +89,15 @@ impl NativeExtensionWorker {
                     return;
                 }
                 while let Some(request) = receiver.blocking_recv() {
-                    if !request.result.is_closed() {
-                        let _ = request.result.send(extension.invoke(&request.value));
+                    let Request {
+                        value,
+                        result,
+                        permit,
+                    } = request;
+                    if !result.is_closed() {
+                        let response = extension.invoke(&value);
+                        drop(permit);
+                        let _ = result.send(response);
                     }
                 }
                 drop(extension);
@@ -61,6 +110,7 @@ impl NativeExtensionWorker {
         Ok((
             Self {
                 requests: Some(requests),
+                admission,
                 finished,
                 cleanup_succeeded: None,
             },
@@ -76,9 +126,21 @@ impl NativeExtensionWorker {
             .requests
             .as_ref()
             .ok_or_else(|| anyhow!("native extension worker is shutting down"))?;
+        let permit = match &self.admission {
+            Some(admission) => Some(
+                Arc::clone(admission)
+                    .try_acquire_owned()
+                    .map_err(|_| NativeWorkerBusy)?,
+            ),
+            None => None,
+        };
         let (result, response) = oneshot::channel();
         requests
-            .send(Request { value, result })
+            .send(Request {
+                value,
+                result,
+                permit,
+            })
             .await
             .map_err(|_| anyhow!("native extension worker stopped before accepting request"))?;
         response

@@ -38,6 +38,13 @@ pub fn build_openapi_components(
 }
 
 fn rune_schema_field_type(field_type: &str) -> serde_json::Value {
+    let field_type = field_type.trim();
+    if let Some(item) = field_type
+        .strip_prefix('[')
+        .and_then(|value| value.strip_suffix(']'))
+    {
+        return json!({ "type": "array", "items": rune_schema_field_type(item) });
+    }
     match field_type {
         "number" => json!({ "type": "number" }),
         "bool" => json!({ "type": "boolean" }),
@@ -45,4 +52,3 @@ fn rune_schema_field_type(field_type: &str) -> serde_json::Value {
         other => json!({ "$ref": format!("#/components/schemas/{}", other) }),
     }
 }
-

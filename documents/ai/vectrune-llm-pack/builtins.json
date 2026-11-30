@@ -32,7 +32,16 @@
       "aliases": null,
       "category": "http",
       "summary": "Return an HTTP-style response from a step sequence.",
-      "behavior": null,
+      "behavior": {
+        "placeholder_expansion": true,
+        "expansion_syntax": "{path} or {pretty path}",
+        "notes": [
+          "Message text resolves context paths; unknown placeholders remain unchanged.",
+          "Escape literal braces with \\{ and \\}; inserted values are not interpolated again.",
+          "A direct context variable response uses JSON serialization.",
+          "An unquoted object expression after an explicit status is evaluated and serialized as JSON."
+        ]
+      },
       "arguments": null,
       "writes_context": []
     },
@@ -101,6 +110,17 @@
       "behavior": null,
       "arguments": null,
       "writes_context": null
+    },
+    {
+      "name": "verify",
+      "aliases": null,
+      "category": "schema",
+      "summary": "Parse a JSON string and validate required fields with `verify source as Schema into target`.",
+      "behavior": null,
+      "arguments": null,
+      "writes_context": [
+        "target (only on success)"
+      ]
     },
     {
       "name": "csv.read",

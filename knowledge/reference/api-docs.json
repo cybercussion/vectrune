@@ -193,7 +193,7 @@
         {
           "title": "Responses and execution",
           "paragraphs": [
-            "respond 201 body returns status 201 and serializes the context variable body. respond 404 \"Not found\" returns a literal message. A response stops the current request step sequence.",
+            "respond 201 body returns status 201 and serializes the context variable body. respond 404 \"Not found\" returns a literal message. respond 202 { queued: true, queueId: id } evaluates a Rune object expression and serializes it as JSON. A response stops the current request step sequence.",
             "Without an explicit response, the executor can return the last computed result with HTTP 200, falling back to OK when no result is available. A builtin execution error becomes HTTP 500. Use explicit responses and validation for predictable API contracts.",
             "The native REST handler returns a status and a string body. Object serialization does not automatically select application/json; verify the wire response before building clients that depend on response headers.",
             "Response message text expands {path} using request context, and {pretty path} inserts indented JSON. Unknown placeholders remain unchanged; escape literal braces with \\{ and \\}. For example, respond 200 \"Echoed: {pretty data}\" returns text rather than a JSON document. Direct variable responses retain their existing serialization.",
@@ -228,7 +228,8 @@
           "title": "Declare a schema and validate it",
           "paragraphs": [
             "@Schema/Greeting declares name = string and enthusiastic = bool. Parse the request body, then call validate body #Greeting before using the input.",
-            "The expect = Greeting route metadata connects POST and PUT request bodies to the generated OpenAPI schema. Keep the explicit validate call: expect does not perform runtime validation."
+            "The expect = Greeting route metadata connects POST and PUT request bodies to the generated OpenAPI schema. Keep explicit validation: expect does not perform runtime validation.",
+            "Alternatively, verify body as Greeting into greeting parses the JSON string and validates it before writing greeting. Unlike scalar validate, verify also supports nested named schemas and arrays, such as [Sku]. See examples/api/verify_order.rune."
           ],
           "source": "teaching_website/content/docs/app.rune"
         },
@@ -241,14 +242,14 @@
             "bool accepts a JSON boolean; use bool in the Rune schema, not boolean.",
             "Every field declared in the schema is required.",
             "Additional JSON properties are not rejected by this validator.",
-            "Nested schemas, optional fields, and array constraints are not implemented by this scalar schema-validation path."
+            "The legacy validate path does not implement nested schemas, optional fields, or array constraints. verify supports nested schemas and arrays, but not optional fields."
           ]
         },
         {
           "title": "Failure responses",
           "paragraphs": [
             "Missing fields and type mismatches return HTTP 400 and stop execution. Examples include Missing field `name` and Field `enthusiastic` type mismatch. A missing schema or value returns Validation failed.",
-            "Malformed JSON currently produces a builtin error and HTTP 500, rather than a structured HTTP 400 validation response. Account for that behavior when evaluating the API for a client-facing service.",
+            "verify returns HTTP 400 for malformed JSON or invalid data. A separate parse-json step on malformed JSON returns a builtin error and HTTP 500.",
             "When several fields are invalid, do not depend on which field error is returned first."
           ]
         },

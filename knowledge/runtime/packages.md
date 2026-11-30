@@ -2,7 +2,7 @@
 
 This describes the experimental native Git dependency manager implemented in
 `src/packages/` and `src/cli/deps.rs`; see `tests/dependencies.rs` for executable
-examples. It does not describe a plugin system.
+examples. Packages can also advertise [native syntax contributions](native-extensions.md).
 
 ## Authoring a package
 
@@ -56,6 +56,14 @@ components or backslashes. Export metadata is **informational**: it does not
 restrict imports or create aliases. To import the example file, a consumer
 still writes `import "pkg:health/health.rune"`, not `pkg:health/health`.
 Package names in metadata do not namespace Rune sections.
+
+A `[native]` declaration lists a native owner and action names, while
+`[native.sections]` maps each contributed section to its ABI configuration
+key. Import the declaration with `import "pkg:alias"`. The package alias
+selects the locked Git dependency and can differ from the owner. At runtime,
+the operator-approved library is looked up by its declared owner. A package
+can list contributed source section kinds in `[native].sources` to bind
+them to core receiver jobs.
 
 ## Consuming and inspecting
 

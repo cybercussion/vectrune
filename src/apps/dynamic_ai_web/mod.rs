@@ -130,9 +130,7 @@ struct RouteSpec {
 
 fn section_json(section: &Section) -> JsonValue {
     // to_json deliberately omits source file paths and parser metadata.
-    RuneDocument {
-        sections: vec![section.clone()],
-    }
+    RuneDocument::new(vec![section.clone()])
     .to_json()
 }
 
@@ -304,8 +302,7 @@ pub fn router_with_engine(doc: &RuneDocument, engine: Arc<dyn AiEngine>) -> Resu
 
 fn router(doc: &RuneDocument, config: Config, engine: Arc<dyn AiEngine>) -> Result<Router, String> {
     let routes = routes(doc)?;
-    let brief = RuneDocument {
-        sections: doc
+    let brief = RuneDocument::new(doc
             .sections
             .iter()
             .filter(|section| {
@@ -316,7 +313,7 @@ fn router(doc: &RuneDocument, config: Config, engine: Arc<dyn AiEngine>) -> Resu
             })
             .cloned()
             .collect(),
-    }
+    )
     .to_json();
     let catalog = json!(routes.iter().map(|route| json!({ "method": route.method.as_str(), "path": route.path, "definition": route.definition })).collect::<Vec<_>>());
     if brief.to_string().len() + catalog.to_string().len() > MAX_PROMPT_BYTES / 2 {

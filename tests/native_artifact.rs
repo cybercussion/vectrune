@@ -1,6 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 
-use rune_runtime::native_artifact::{verify, ArtifactPin};
+use rune_runtime::native::artifact::{verify, ArtifactPin};
 use sha2::{Digest, Sha256};
 use std::io::{self, Read};
 

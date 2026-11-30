@@ -1,5 +1,5 @@
 use assert_cmd::Command;
-use rune_runtime::native_artifact::ArtifactPin;
+use rune_runtime::native::artifact::ArtifactPin;
 use rune_runtime::packages::inspect_native_artifact;
 use rune_runtime::rune_parser::load_rune_document_from_path;
 use sha2::{Digest, Sha256};

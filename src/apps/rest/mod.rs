@@ -28,6 +28,7 @@ use crate::apps::rest::ws::ws_handler;
 struct NotFound {
     state: AppState,
     custom: Option<(Vec<Value>, Option<String>)>,
+    bindings: Option<Arc<crate::native::dispatch::RouteBindings>>,
     enabled: bool,
     config_error: Option<String>,
     name: String,
@@ -35,7 +36,7 @@ struct NotFound {
 }
 
 impl NotFound {
-    fn new(state: AppState) -> Self {
+    fn new(state: AppState, bindings: Option<Arc<crate::native::dispatch::RouteBindings>>) -> Self {
         let app = state.doc.get_section("App");
         let enabled = !matches!(
             app.and_then(|s| s.kv.get("not_found_page")),
@@ -83,7 +84,7 @@ impl NotFound {
         }
         routes.sort();
         routes.dedup();
-        Self { state, custom, enabled, config_error, name, routes }
+        Self { state, custom, bindings, enabled, config_error, name, routes }
     }
 
     async fn respond(self, request: Request<axum::body::Body>) -> Response {
@@ -111,7 +112,8 @@ impl NotFound {
                 Ok(body) => body,
                 Err(rejection) => return rejection.into_response(),
             };
-            let (status, body) = execute_steps(self.state, steps, Some(body), None).await;
+            let execution = execute_steps(self.state, steps, Some(body), None);
+            let (status, body) = crate::native::dispatch::with_bindings(self.bindings, execution).await;
             let body = if content_type.as_ref().is_none_or(|value| {
                 value.to_str().is_ok_and(|value| {
                     let media = value.split(';').next().unwrap_or("").trim();
@@ -302,21 +304,35 @@ mod formatting_tests {
 }
 
 pub async fn build_rest_router(state: AppState) -> Router {
-    build_rest_router_inner(state, false).await.expect("unchecked REST router construction")
+    build_rest_router_inner(state, false, None).await.expect("unchecked REST router construction")
 }
 
 pub async fn build_rest_router_for_jobs(state: AppState) -> anyhow::Result<Router> {
-    build_rest_router_inner(state, true).await
+    build_rest_router_inner(state, true, None).await
 }
 
-async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow::Result<Router> {
+/// Build REST routes using bindings supplied and authorized by the Rust host.
+/// This does not activate native code or supervise the provided workers.
+#[allow(dead_code)]
+pub async fn build_rest_router_with_extension_bindings(
+    state: AppState,
+    bindings: Arc<crate::native::dispatch::RouteBindings>,
+) -> anyhow::Result<Router> {
+    build_rest_router_inner(state, true, Some(bindings)).await
+}
+
+async fn build_rest_router_inner(
+    state: AppState,
+    check_startup: bool,
+    bindings: Option<Arc<crate::native::dispatch::RouteBindings>>,
+) -> anyhow::Result<Router> {
     // Initialize Memory from @Memory sections
     crate::core::initialize_memory_from_doc(&state.doc, &state.path).await;
 
     let doc = state.doc.clone();
     let auth_configs = Arc::new(extract_auth_configs(&doc));
     let mut router = Router::with_state(Router::new(), state.clone());
-    let not_found = NotFound::new(state.clone());
+    let not_found = NotFound::new(state.clone(), bindings.clone());
     let mut root_static = false;
 
     // If @App section has a "run" kv, execute its steps once
@@ -330,7 +346,8 @@ async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow
         if let Some(run_steps) = app_section.series.get("run") {
             if check_startup {
                 let mut context = crate::builtins::Context::new();
-                match crate::core::execute_steps_outcome(state.clone(), run_steps, &mut context).await {
+                let execution = crate::core::execute_steps_outcome(state.clone(), run_steps, &mut context);
+                match crate::native::dispatch::with_bindings(bindings.clone(), execution).await {
                     crate::core::StepOutcome::Completed => {}
                     crate::core::StepOutcome::Responded(code, _) if code < 400 => {}
                     crate::core::StepOutcome::Responded(code, message) => anyhow::bail!("@App run failed with response {code}: {message}"),
@@ -506,7 +523,7 @@ async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow
                                 with_id,
                             );
                         let handler =
-                            create_handler(state_clone.clone(), run_steps.clone());
+                            create_handler(state_clone.clone(), run_steps.clone(), bindings.clone());
                         let route_fn = match *m {
                             "GET" => get(move |params, query| handler(params, None, query)),
                             "POST" => post(move |params, query, body| handler(params, Some(body), query)),
@@ -533,7 +550,7 @@ async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow
                 continue;
             }
 
-            let handler = create_handler(state_clone.clone(), run_steps.clone());
+            let handler = create_handler(state_clone.clone(), run_steps.clone(), bindings.clone());
             let route_fn = match method.as_str() {
                 "GET" | "DELETE" => {
                     let handler = handler.clone();
@@ -579,6 +596,7 @@ async fn build_rest_router_inner(state: AppState, check_startup: bool) -> anyhow
 fn create_handler(
     state: AppState,
     steps: Vec<Value>,
+    bindings: Option<Arc<crate::native::dispatch::RouteBindings>>,
 ) -> impl Fn(
     axum::extract::Path<HashMap<String, String>>,
     Option<String>,
@@ -590,8 +608,10 @@ fn create_handler(
           RawQuery(query): RawQuery| {
         let state = state.clone();
         let steps = steps.clone();
+        let bindings = bindings.clone();
         Box::pin(async move {
-            let (status, body) = execute_steps(state, steps, body, Some(params)).await;
+            let execution = execute_steps(state, steps, body, Some(params));
+            let (status, body) = crate::native::dispatch::with_bindings(bindings, execution).await;
             (status, pretty_json(body, has_pretty(query.as_deref())))
         })
     }

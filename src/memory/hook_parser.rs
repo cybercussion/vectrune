@@ -281,7 +281,7 @@ mod tests {
 
     #[test]
     fn test_parse_hooks_from_document() {
-        let mut doc = RuneDocument { sections: Vec::new() };
+        let mut doc = RuneDocument::new(Vec::new());
         doc.sections.push(create_test_hook_section());
 
         let hooks = parse_hooks_from_document(&doc);

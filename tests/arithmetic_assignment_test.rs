@@ -7,7 +7,7 @@ use rune_runtime::rune_ast::Value;
 #[tokio::test]
 async fn test_arithmetic_assignment() {
     let app_state = AppState {
-        doc: std::sync::Arc::new(rune_ast::RuneDocument { sections: vec![] }),
+        doc: std::sync::Arc::new(rune_ast::RuneDocument::new(vec![])),
         schemas: std::sync::Arc::new(std::collections::HashMap::new()),
         data_sources: std::sync::Arc::new(std::collections::HashMap::new()),
         path: std::path::PathBuf::new(),
@@ -30,7 +30,7 @@ async fn test_arithmetic_assignment() {
 #[tokio::test]
 async fn test_arithmetic_assignment_with_builtin_operand() {
     let app_state = AppState {
-        doc: std::sync::Arc::new(rune_ast::RuneDocument { sections: vec![] }),
+        doc: std::sync::Arc::new(rune_ast::RuneDocument::new(vec![])),
         schemas: std::sync::Arc::new(std::collections::HashMap::new()),
         data_sources: std::sync::Arc::new(std::collections::HashMap::new()),
         path: std::path::PathBuf::new(),
@@ -53,7 +53,7 @@ async fn test_arithmetic_assignment_with_builtin_operand() {
 #[tokio::test]
 async fn test_parse_json_command_is_not_treated_as_subtraction() {
     let app_state = AppState {
-        doc: std::sync::Arc::new(rune_ast::RuneDocument { sections: vec![] }),
+        doc: std::sync::Arc::new(rune_ast::RuneDocument::new(vec![])),
         schemas: std::sync::Arc::new(std::collections::HashMap::new()),
         data_sources: std::sync::Arc::new(std::collections::HashMap::new()),
         path: std::path::PathBuf::new(),

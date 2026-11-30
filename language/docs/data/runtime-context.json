@@ -52,12 +52,14 @@
   },
   "placeholder_expansion": {
     "current_users": [
-      "log"
+      "log",
+      "respond"
     ],
     "syntax": "{expr}",
     "behavior": [
       "`expr` is resolved through the runtime path lookup model.",
-      "unknown placeholders remain unchanged in log messages."
+      "unknown placeholders remain unchanged in log and respond messages.",
+      "`respond` also supports `{pretty path}` and literal brace escapes `\\{` and `\\}`."
     ]
   }
 }

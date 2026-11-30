@@ -107,7 +107,7 @@ fn collect_responses(
                         *has_unconditional_response = true;
                     }
                 }
-                Some("validate") => {
+                Some("validate" | "verify") => {
                     statuses.insert(400);
                 }
                 _ => {}

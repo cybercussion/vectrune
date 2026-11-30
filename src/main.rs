@@ -11,7 +11,7 @@ mod execution;
 mod lambda_main;
 mod memory;
 #[allow(dead_code)]
-mod native_artifact;
+mod native;
 mod object_syntax;
 mod packages;
 mod background_jobs;
@@ -52,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
         .subcommands(cli::storage::commands())
         .subcommand(cli::ascii::command())
         .subcommand(cli::deps::command())
+        .subcommand(cli::native::command())
         .subcommand(cli::tvos::command())
         .arg(
             Arg::new("SCRIPT")
@@ -362,6 +363,10 @@ async fn main() -> anyhow::Result<()> {
         return cli::deps::run(args);
     }
 
+    if let Some(("native", args)) = matches.subcommand() {
+        return cli::native::run(args);
+    }
+
     if let Some(("tvos", args)) = matches.subcommand() {
         set_log_level(LogLevel::Error, true);
         crate::util::set_log_stderr();
@@ -597,7 +602,7 @@ async fn main() -> anyhow::Result<()> {
                 }
             } else {
                 let path = std::path::Path::new(path_str);
-                if input_format.is_none() && (path.is_dir() || path.extension().and_then(|s| s.to_str()) == Some("rune")) {
+                if matches!(input_format, None | Some("rune")) && (path.is_dir() || path.extension().and_then(|s| s.to_str()) == Some("rune")) {
                     let file_doc = load_rune_document_from_path(path).map_err(|e| anyhow::anyhow!(e))?;
                     if let Some(ref mut d) = doc {
                         d.merge(file_doc);
@@ -657,6 +662,13 @@ async fn main() -> anyhow::Result<()> {
         }
 
         let app_type = get_app_type(&doc);
+        if output_format.is_none() && !doc.native_imports.is_empty() {
+            anyhow::ensure!(
+                app_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("REST"))
+                    && !script_paths.contains(&"-"),
+                "Native packages require a file-backed REST application"
+            );
+        }
         if output_format.is_none()
             && doc.sections.iter().any(|section| section.path.first().is_some_and(|p| p == "BackgroundJob"))
         {
@@ -796,6 +808,7 @@ async fn main() -> anyhow::Result<()> {
                     p.to_path_buf()
                 } else {
                     p.parent()
+                        .filter(|p| !p.as_os_str().is_empty())
                         .map(|p| p.to_path_buf())
                         .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
                 }
@@ -809,8 +822,8 @@ async fn main() -> anyhow::Result<()> {
                 data_sources: data_sources.clone(),
                 path: rune_dir.clone(),
             };
-            let jobs = background_jobs::compile(&job_state)?;
-            if !jobs.is_empty() {
+            let (runtime, jobs) = background_jobs::runtime::Runtime::compile(&job_state)?;
+            if !jobs.is_empty() || !runtime.is_empty() {
                 let host_address = format!("{}:{}", effective_host, effective_port);
                 let listener = TcpListener::bind(&host_address).await?;
                 let prepared = background_jobs::Prepared {
@@ -818,8 +831,10 @@ async fn main() -> anyhow::Result<()> {
                     listener,
                     state: job_state,
                     jobs,
+                    runtime,
                 };
-                if background_jobs::run(vec![prepared], watch_rx.as_ref()).await? {
+                let restart = background_jobs::run(vec![prepared], watch_rx.as_ref()).await?;
+                if restart {
                     log(LogLevel::Info, "File change detected. Restarting server...");
                     if let Some(rx) = &watch_rx { while rx.try_recv().is_ok() {} }
                     continue;
@@ -1050,9 +1065,7 @@ fn apply_filter(doc: &RuneDocument, filter: &str) -> RuneDocument {
         .cloned()
         .collect();
 
-    RuneDocument {
-        sections: filtered_sections,
-    }
+    RuneDocument::new(filtered_sections)
 }
 
 fn get_frontend_type(doc: &RuneDocument) -> Option<&str> {

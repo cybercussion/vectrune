@@ -1,4 +1,10 @@
 //! Experimental background jobs for supervised native HTTP applications.
+
+pub mod action_queue;
+pub mod queue;
+pub mod receivers;
+pub mod runtime;
+
 use crate::{
     builtins::Context as RuneContext,
     core::{get_app_type, strict_steps::StrictSteps, AppState},
@@ -22,6 +28,15 @@ pub struct Job {
 }
 
 pub fn compile(state: &AppState) -> Result<Vec<Job>> {
+    compile_inner(state, false)
+}
+
+/// Receiver declarations must already be validated by background_jobs::receivers::compile.
+fn compile_with_receivers(state: &AppState) -> Result<Vec<Job>> {
+    compile_inner(state, true)
+}
+
+fn compile_inner(state: &AppState, allow_receivers: bool) -> Result<Vec<Job>> {
     let mut jobs = Vec::new();
     let mut names = HashSet::new();
     for section in state
@@ -44,6 +59,9 @@ pub fn compile(state: &AppState) -> Result<Vec<Job>> {
             kind.eq_ignore_ascii_case("REST") || kind.eq_ignore_ascii_case("GRAPHQL"),
             "@BackgroundJob/{name} requires a REST or GraphQL app"
         );
+        if allow_receivers && section.kv.get("mode").and_then(Value::as_str) == Some("receiver") {
+            continue;
+        }
         ensure!(
             section
                 .kv
@@ -108,6 +126,7 @@ pub struct Prepared {
     pub listener: TcpListener,
     pub state: AppState,
     pub jobs: Vec<Job>,
+    pub runtime: runtime::Runtime,
 }
 
 fn report(event: TaskEvent) -> Result<()> {
@@ -129,45 +148,108 @@ fn report(event: TaskEvent) -> Result<()> {
 
 /// Supervise jobs and servers until failure, Ctrl-C or a watch event.
 pub async fn run(prepared: Vec<Prepared>, watcher: Option<&Receiver<()>>) -> Result<bool> {
+    use crate::native::runtime::cleanup_failure;
+
+    let mut active = Vec::new();
+    let result = async {
+        let mut running = Vec::new();
+        for app in prepared {
+            let Prepared {
+                label,
+                listener,
+                state,
+                jobs,
+                runtime,
+            } = app;
+            let mut sources = Vec::new();
+            let bindings = if runtime.is_empty() {
+                None
+            } else {
+                let mut runtime = runtime
+                    .start(state.clone())
+                    .await
+                    .with_context(|| format!("cannot start {label}"))?;
+                let bindings = runtime.route_bindings();
+                sources = std::mem::take(&mut runtime.sources);
+                active.push(runtime);
+                Some(bindings)
+            };
+            running.push((label, listener, state, jobs, bindings, sources));
+        }
+        run_started(running, watcher).await
+    }
+    .await;
+    let mut cleanup = Ok(());
+    for runtime in active {
+        if let Err(error) = runtime.shutdown().await {
+            cleanup = Err(cleanup_failure(error, cleanup));
+        }
+    }
+    match result {
+        Ok(restart) => cleanup.map(|()| restart),
+        Err(error) => Err(cleanup_failure(error, cleanup)),
+    }
+}
+
+type RunningApp = (
+    String,
+    TcpListener,
+    AppState,
+    Vec<Job>,
+    Option<std::sync::Arc<crate::native::dispatch::RouteBindings>>,
+    Vec<runtime::SourceJob>,
+);
+
+async fn run_started(prepared: Vec<RunningApp>, watcher: Option<&Receiver<()>>) -> Result<bool> {
     let (shutdown, _) = tokio::sync::broadcast::channel::<()>(1);
     let mut servers = JoinSet::new();
     let mut supervisor = Supervisor::new();
     // Build all routers before spawning any job; REST/GraphQL initialization
     // populates shared app state during router construction.
     let mut ready = Vec::new();
-    for app in prepared {
-        let router = if app.jobs.is_empty() {
-            crate::apps::build_app_router(app.state.clone()).await
-        } else if get_app_type(&app.state.doc).is_some_and(|kind| kind.eq_ignore_ascii_case("REST"))
-        {
-            crate::apps::rest::build_rest_router_for_jobs(app.state.clone())
+    for (label, listener, state, jobs, bindings, sources) in prepared {
+        let router = if let Some(bindings) = &bindings {
+            crate::apps::rest::build_rest_router_with_extension_bindings(
+                state.clone(),
+                bindings.clone(),
+            )
+            .await
+            .with_context(|| format!("cannot start {}", label))?
+        } else if jobs.is_empty() {
+            crate::apps::build_app_router(state.clone()).await
+        } else if get_app_type(&state.doc).is_some_and(|kind| kind.eq_ignore_ascii_case("REST")) {
+            crate::apps::rest::build_rest_router_for_jobs(state.clone())
                 .await
-                .with_context(|| format!("cannot start {}", app.label))?
+                .with_context(|| format!("cannot start {}", label))?
         } else {
-            crate::apps::build_app_router(app.state.clone()).await
+            crate::apps::build_app_router(state.clone()).await
         };
-        ready.push((app, router));
+        ready.push((label, listener, state, jobs, router, bindings, sources));
     }
-    for (app, router) in ready {
+    for (label, listener, state, jobs, router, bindings, sources) in ready {
         crate::util::log(
             crate::util::LogLevel::Info,
-            &format!(
-                "{} listening on http://{}",
-                app.label,
-                app.listener.local_addr()?
-            ),
+            &format!("{} listening on http://{}", label, listener.local_addr()?),
         );
         let mut stop = shutdown.subscribe();
         servers.spawn(async move {
-            axum::serve(app.listener, router)
+            axum::serve(listener, router)
                 .with_graceful_shutdown(async move {
                     let _ = stop.recv().await;
                 })
                 .await
         });
-        for job in app.jobs {
-            let name = format!("{}/{}", app.label, job.name);
-            let state = app.state.clone();
+        for source in sources {
+            source.spawn(
+                &label,
+                &mut supervisor,
+                state.clone(),
+                bindings.clone().expect("native source bindings"),
+            )?;
+        }
+        for job in jobs {
+            let name = format!("{}/{}", label, job.name);
+            let state = state.clone();
             supervisor.spawn(&name, job.failure, move |stop| async move {
                 let execute = || async {
                     let mut context = RuneContext::new();

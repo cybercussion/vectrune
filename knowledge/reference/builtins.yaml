@@ -27,7 +27,8 @@ builtins:
       notes:
         - Message text resolves context paths; unknown placeholders remain unchanged.
         - "Escape literal braces with \\{ and \\}; inserted values are not interpolated again."
-        - A direct context variable response keeps its existing JSON serialization.
+        - A direct context variable response uses JSON serialization.
+        - An unquoted object expression after an explicit status is evaluated and serialized as JSON.
     writes_context: []
     sources:
       - src/builtins/builtin/respond.rs
@@ -81,6 +82,18 @@ builtins:
     summary: Validate data against conditions or schema-driven expectations.
     sources:
       - src/builtins/builtin/validate.rs
+  - name: verify
+    category: schema
+    summary: "Parse a JSON string and validate required fields with `verify source as Schema into target`."
+    writes_context:
+      - target (only on success)
+    notes:
+      - "Supports nested named schemas and arrays; additional fields are allowed."
+      - "Bad JSON or invalid data responds 400; command, schema, source and read-only-target errors fail execution."
+      - "Does not modify ___last_exec_result___ unless explicitly targeted; background jobs fail on invalid data."
+    sources:
+      - src/builtins/builtin/verify.rs
+      - tests/verify_builtin.rs
   - name: csv.read
     category: io
     summary: Read CSV data from disk into runtime context.

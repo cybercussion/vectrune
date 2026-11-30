@@ -16,7 +16,7 @@ static WS_TEST_MUTEX: Mutex<()> = Mutex::new(());
 
 fn app_state() -> AppState {
     AppState {
-        doc: Arc::new(RuneDocument { sections: vec![] }),
+        doc: Arc::new(RuneDocument::new(vec![])),
         schemas: Arc::new(HashMap::new()),
         data_sources: Arc::new(HashMap::new()),
         path: PathBuf::new(),
@@ -25,7 +25,7 @@ fn app_state() -> AppState {
 
 fn worm_game_app_state() -> AppState {
     AppState {
-        doc: Arc::new(RuneDocument { sections: vec![] }),
+        doc: Arc::new(RuneDocument::new(vec![])),
         schemas: Arc::new(HashMap::new()),
         data_sources: Arc::new(HashMap::new()),
         path: std::env::current_dir()

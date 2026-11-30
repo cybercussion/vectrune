@@ -83,6 +83,14 @@ pub fn seed_values(doc: &RuneDocument, ctx: &mut Context) {
     }
 }
 
+pub(crate) fn is_identifier(value: &str) -> bool {
+    let mut chars = value.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 pub(crate) fn is_value_name(doc: &RuneDocument, ident: &str) -> bool {
     let root = ident.split(|c| c == '.' || c == '[').next().unwrap_or("").trim();
     values_sections(doc).any(|section| section.kv.contains_key(root))
@@ -1005,6 +1013,10 @@ fn can_cast_to_i64(n: f64) -> bool {
 }
 
 fn is_known_command_name(ctx: &Context, name: &str) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::native::dispatch::is_bound_command(name) {
+        return true;
+    }
     if ctx.contains_key(&format!("func:{}", name)) {
         return true;
     }
@@ -1018,6 +1030,7 @@ fn is_known_command_name(ctx: &Context, name: &str) -> bool {
             | "respond"
             | "parse-json"
             | "validate"
+            | "verify"
             | "csv.read"
             | "csv.write"
             | "csv.append"
@@ -1312,7 +1325,7 @@ pub async fn execute_line(
 
     // Dummy AppState (not used in REPL)
     let app_state = AppState {
-        doc: Arc::new(RuneDocument { sections: vec![] }),
+        doc: Arc::new(RuneDocument::new(vec![])),
         schemas: Arc::new(HashMap::new()),
         data_sources: Arc::new(HashMap::new()),
         path: PathBuf::new(),

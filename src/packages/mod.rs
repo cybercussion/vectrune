@@ -3,7 +3,7 @@ mod git;
 mod manifest;
 
 use anyhow::{bail, Context, Result};
-pub use manifest::Dependency;
+pub use manifest::{Dependency, NativePackage};
 use manifest::{Lock, LockedPackage, Manifest};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -220,12 +220,27 @@ fn validate_cache(root: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Resolve an explicit package import without fetching or executing code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NativeImport {
+    pub project: PathBuf,
+    pub package: PathBuf,
+    pub syntax: NativePackage,
+}
+
+/// Resolve metadata from an installed, locked package without loading native code.
+pub fn resolve_native_import(base: &Path, name: &str) -> Result<NativeImport> {
+    let (project, package) = resolve_package(base, name)?;
+    let syntax = read_manifest(&package)?
+        .native
+        .with_context(|| format!("Package `{name}` does not declare native syntax; use `pkg:{name}/path.rune` for Rune sources"))?;
+    Ok(NativeImport { project, package, syntax })
+}
+
+/// Resolve an explicit package source import without fetching or executing code.
 pub fn resolve_import(base: &Path, import: &str) -> Result<PathBuf> {
     let (name, subpath) = import
         .split_once('/')
         .context("Package import must be `pkg:name/path.rune`")?;
-    manifest::validate_name(name)?;
     let relative = Path::new(subpath);
     if subpath.is_empty()
         || subpath.contains('\\')
@@ -235,6 +250,19 @@ pub fn resolve_import(base: &Path, import: &str) -> Result<PathBuf> {
     {
         bail!("Package import path must contain only relative path components");
     }
+    let (_, package_root) = resolve_package(base, name)?;
+    let target = package_root
+        .join(relative)
+        .canonicalize()
+        .with_context(|| format!("Package `{name}` does not contain `{subpath}`"))?;
+    if !target.starts_with(&package_root) {
+        bail!("Package import escapes its package");
+    }
+    Ok(target)
+}
+
+fn resolve_package(base: &Path, name: &str) -> Result<(PathBuf, PathBuf)> {
+    manifest::validate_name(name)?;
     let parent = containing_package(base);
     let root = if let Some(parent) = &parent {
         parent
@@ -277,14 +305,7 @@ pub fn resolve_import(base: &Path, import: &str) -> Result<PathBuf> {
         .get(&key)
         .with_context(|| format!("Unknown package `{key}`"))?;
     let package_root = check_package(&root, lock.version, &key, package)?.canonicalize()?;
-    let target = package_root
-        .join(relative)
-        .canonicalize()
-        .with_context(|| format!("Package `{name}` does not contain `{subpath}`"))?;
-    if !target.starts_with(&package_root) {
-        bail!("Package import escapes its package");
-    }
-    Ok(target)
+    Ok((root, package_root))
 }
 
 /// Confine relative imports made by installed packages to their own tree.
@@ -380,8 +401,8 @@ pub fn inspect_native_artifact(
     root: &Path,
     name: &str,
     relative: &str,
-    pin: &crate::native_artifact::ArtifactPin,
-) -> Result<crate::native_artifact::ArtifactSnapshot> {
+    pin: &crate::native::artifact::ArtifactPin,
+) -> Result<crate::native::artifact::ArtifactSnapshot> {
     let path = Path::new(relative);
     if relative.is_empty()
         || relative.contains('\\')
@@ -421,7 +442,7 @@ pub fn inspect_native_artifact(
     }
     let file = fs::File::open(&artifact)
         .with_context(|| format!("Cannot open native artifact `{relative}`"))?;
-    crate::native_artifact::verify(file, pin)
+    crate::native::artifact::verify(file, pin)
 }
 
 struct Installer<'a> {

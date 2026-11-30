@@ -45,14 +45,19 @@ override package sections under the normal import merge rules. A package's
 cannot escape the package. Graphs are limited to 32 levels and 256 package
 instances and cycles fail. Lockfile version 2 records each dependency path;
 version 1 direct-dependency locks continue to work and `deps update` upgrades
-them. There is no registry, version solver, executable plugin host, or `.vect`
-package import yet. The package importer runs on native hosts; WASM hosts do not resolve it.
+them. Package imports currently use Git and the native Rune loader. Bare
+`import "pkg:alias"` loads a declared native package contribution on supported
+REST CLI hosts. `.vect` and WASM do not resolve package imports.
 Installed Rune code should be trusted before running it: no sandbox is
 provided for application code.
 Formatting project files skips the installed package cache.
-Native REST and GraphQL servers support experimental supervised
-[`@BackgroundJob`](background-jobs.md) declarations with a restricted set of
-steps; they are not Kafka consumers.
+Native REST and GraphQL servers support scheduled
+[`@BackgroundJob`](background-jobs.md) declarations. REST also supports
+receiver jobs and operator-approved [native packages](native-extensions.md)
+in single- and grouped-app mode. Use `vectrune native approve LIBRARY
+--sha256 DIGEST --package OWNER --project DIR` to approve one library.
+`native status` and `native revoke` use the same project and owner. Output
+and inspection modes can read imported declarations without loading a library.
 Packages may optionally include author, version, compatibility and export
 metadata in their `vectrune.toml`; inspect installed metadata with
 `vectrune deps info health` or a transitive path such as

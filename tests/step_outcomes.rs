@@ -8,7 +8,7 @@ use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 fn state() -> AppState {
     AppState {
-        doc: Arc::new(RuneDocument { sections: vec![] }),
+        doc: Arc::new(RuneDocument::new(vec![])),
         schemas: Arc::new(HashMap::new()),
         data_sources: Arc::new(HashMap::new()),
         path: PathBuf::new(),
