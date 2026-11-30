@@ -50,6 +50,12 @@
           "tag": "v0.1.0",
           "commit": "51a5fcfeb2feb2d3338699c9652cbed91721fcbd",
           "url": "https://github.com/davethomas11/vectrune-kafka/releases/tag/v0.1.0"
+        },
+        {
+          "version": "0.2.0",
+          "tag": "v0.2.0",
+          "commit": "0e09793aca339e5f05a9840d049b1bce6ed83b87",
+          "url": "https://github.com/davethomas11/vectrune-kafka/releases/tag/v0.2.0"
         }
       ]
     }
