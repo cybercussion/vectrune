@@ -9,14 +9,15 @@
           "title": "Package catalog",
           "items": [
             "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
-            "Create a Rune library with deps init and browse each add-on’s usage guide."
+            "Create a Rune library with deps init and browse each add-on’s usage guide.",
+            "List available versions with deps list and see which version the catalog selects by default."
           ]
         },
         {
           "title": "Native extensions",
           "items": [
             "Add native sections, commands, event sources, and Rune-Web tools with project-scoped approvals.",
-            "Use receiver jobs for queued work or Kafka events. The live observer is available from a matching connector development revision."
+            "Use receiver jobs for queued work or Kafka events. Kafka v0.2.0 includes the live topic observer and requires a matching approved native library."
           ]
         },
         {
@@ -36,14 +37,15 @@
           "title": "Catálogo de paquetes",
           "items": [
             "Instala Health o Kafka por nombre y restaura revisiones exactas con el archivo de bloqueo del proyecto.",
-            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento."
+            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento.",
+            "Consulta las versiones disponibles y la versión predeterminada del catálogo con deps list."
           ]
         },
         {
           "title": "Extensiones nativas",
           "items": [
             "Añade secciones, comandos, fuentes de eventos y herramientas Rune-Web nativas con aprobaciones por proyecto.",
-            "Usa tareas receptoras para colas o eventos de Kafka. El observador en directo requiere una revisión compatible del conector en desarrollo."
+            "Usa tareas receptoras para colas o eventos de Kafka. Kafka v0.2.0 incluye el observador en directo y requiere la biblioteca nativa aprobada correspondiente."
           ]
         },
         {
@@ -63,14 +65,15 @@
           "title": "Catalogue de paquets",
           "items": [
             "Installez Health ou Kafka par leur nom et restaurez les révisions exactes depuis le fichier de verrouillage.",
-            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension."
+            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension.",
+            "Consultez les versions disponibles et la version par défaut du catalogue avec deps list."
           ]
         },
         {
           "title": "Extensions natives",
           "items": [
             "Ajoutez des sections, des commandes, des sources d’événements et des outils Rune-Web natifs avec une approbation par projet.",
-            "Utilisez des tâches réceptrices pour les files d’attente ou les événements Kafka. L’observateur en direct nécessite une révision compatible du connecteur en développement."
+            "Utilisez des tâches réceptrices pour les files d’attente ou les événements Kafka. Kafka v0.2.0 inclut l’observateur en direct et nécessite la bibliothèque native approuvée correspondante."
           ]
         },
         {
@@ -96,14 +99,15 @@
           "title": "Package catalog",
           "items": [
             "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
-            "Create a Rune library with deps init and browse each add-on’s usage guide."
+            "Create a Rune library with deps init and browse each add-on’s usage guide.",
+            "List available versions with deps list and see which version the catalog selects by default."
           ]
         },
         {
           "title": "Native extensions",
           "items": [
             "Add native sections, commands, event sources, and Rune-Web tools with project-scoped approvals.",
-            "Use receiver jobs for queued work or Kafka events. The live observer is available from a matching connector development revision."
+            "Use receiver jobs for queued work or Kafka events. Kafka v0.2.0 includes the live topic observer and requires a matching approved native library."
           ]
         },
         {

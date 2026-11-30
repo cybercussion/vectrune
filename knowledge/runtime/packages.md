@@ -12,7 +12,8 @@ examples. Packages can also advertise [native syntax contributions](native-exten
 `--repository INDEX_URL` to select an independent catalog. Each catalog entry
 pins a Git commit. The resulting manifest and lockfile restore directly from
 Git. Native packages still require the corresponding shared library and local
-approval.
+approval. Use `vectrune deps list kafka` to see available versions and which
+will be selected without a `--version` argument.
 
 Independent catalogs can serve the same
 [v1 JSON format](https://vectrune.com/artifacts/protocol.md) over HTTPS.

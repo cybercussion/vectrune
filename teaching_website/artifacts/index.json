@@ -43,7 +43,7 @@
         "url": "https://davethomas11.github.io/vectrune-kafka/",
         "source": "https://github.com/davethomas11/vectrune-kafka/blob/main/docs/usage.rune"
       },
-      "default_version": "0.1.0",
+      "default_version": "0.2.0",
       "releases": [
         {
           "version": "0.1.0",

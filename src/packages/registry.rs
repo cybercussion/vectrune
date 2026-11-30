@@ -2,6 +2,7 @@
 use super::{manifest::validate_name, Dependency};
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{redirect::Policy, Url};
+use semver::Version;
 use serde::Deserialize;
 use std::{collections::HashSet, fs::File, io::Read, time::Duration};
 
@@ -28,12 +29,7 @@ struct Release {
     commit: String,
 }
 
-pub(crate) async fn resolve(
-    repository: &str,
-    id: &str,
-    version: Option<&str>,
-    signer: Option<String>,
-) -> Result<(Dependency, String)> {
+async fn lookup(repository: &str, id: &str) -> Result<(Package, Vec<Version>)> {
     validate_name(id)?;
     let url = Url::parse(repository).context("Invalid catalog URL")?;
     let local = url.scheme() == "file";
@@ -95,28 +91,45 @@ pub(crate) async fn resolve(
         .into_iter()
         .find(|package| package.id == id)
         .with_context(|| format!("Catalog does not list package `{id}`"))?;
-    let mut versions = HashSet::new();
+    let mut seen_versions = HashSet::new();
+    let mut versions = Vec::with_capacity(package.releases.len());
     for release in &package.releases {
-        semver::Version::parse(&release.version).context("Invalid catalog release version")?;
+        versions.push(Version::parse(&release.version).context("Invalid catalog release version")?);
         ensure!(
-            versions.insert(release.version.as_str()),
+            seen_versions.insert(release.version.as_str()),
             "Duplicate release `{}` for `{id}`",
             release.version
         );
     }
     ensure!(
-        versions.contains(package.default_version.as_str()),
+        seen_versions.contains(package.default_version.as_str()),
         "Catalog package `{id}` has no matching default release"
     );
+    if !local && !package.git.starts_with("https://") {
+        bail!("A remote catalog must use HTTPS Git sources");
+    }
+    Ok((package, versions))
+}
+
+pub(crate) async fn versions(repository: &str, id: &str) -> Result<(String, Vec<Version>)> {
+    let (package, mut versions) = lookup(repository, id).await?;
+    versions.sort_unstable_by(|left, right| right.cmp(left));
+    Ok((package.default_version, versions))
+}
+
+pub(crate) async fn resolve(
+    repository: &str,
+    id: &str,
+    version: Option<&str>,
+    signer: Option<String>,
+) -> Result<(Dependency, String)> {
+    let (package, _) = lookup(repository, id).await?;
     let selected = version.unwrap_or(&package.default_version);
     let release = package
         .releases
         .iter()
         .find(|release| release.version == selected)
         .with_context(|| format!("Catalog does not list `{id}` version `{selected}`"))?;
-    if !local && !package.git.starts_with("https://") {
-        bail!("A remote catalog must use HTTPS Git sources");
-    }
     let dependency = Dependency {
         git: package.git,
         tag: None,

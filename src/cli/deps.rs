@@ -31,6 +31,12 @@ pub(super) fn project(args: &ArgMatches, create_global: bool) -> Result<PathBuf>
 }
 
 pub fn command() -> Command {
+    let repository = || {
+        Arg::new("repository")
+            .long("repository")
+            .value_name("INDEX_URL")
+            .help("Use this catalog instead of vectrune.com")
+    };
     let require_signed = || {
         Arg::new("require-signed")
             .long("require-signed")
@@ -55,13 +61,7 @@ pub fn command() -> Command {
                         .value_name("PACKAGE_OR_GIT_URL")
                         .required(true),
                 )
-                .arg(
-                    Arg::new("repository")
-                        .long("repository")
-                        .value_name("INDEX_URL")
-                        .conflicts_with_all(["tag", "rev"])
-                        .help("Use this catalog instead of vectrune.com"),
-                )
+                .arg(repository().conflicts_with_all(["tag", "rev"]))
                 .arg(
                     Arg::new("version")
                         .long("version")
@@ -124,6 +124,12 @@ pub fn command() -> Command {
                 .arg(global_arg()),
         )
         .subcommand(
+            Command::new("list")
+                .about("List available catalog versions and mark the default")
+                .arg(Arg::new("package").value_name("PACKAGE").required(true))
+                .arg(repository()),
+        )
+        .subcommand(
             Command::new("info")
                 .about("Show an installed dependency's declared metadata as JSON")
                 .arg(
@@ -143,6 +149,22 @@ pub async fn run(args: &ArgMatches) -> Result<()> {
         let directory = args.get_one::<String>("project").unwrap_or(name);
         scaffold::create(Path::new(directory), name)?;
         println!("Created Rune library in {directory}");
+        return Ok(());
+    }
+    if name == "list" {
+        let package = args.get_one::<String>("package").unwrap();
+        let repository = args
+            .get_one::<String>("repository")
+            .map_or(registry::OFFICIAL, String::as_str);
+        let (default, versions) = registry::versions(repository, package).await?;
+        for version in versions {
+            let version = version.to_string();
+            if version == default {
+                println!("{version} (default)");
+            } else {
+                println!("{version}");
+            }
+        }
         return Ok(());
     }
     let root = project(args, name == "add")?;
