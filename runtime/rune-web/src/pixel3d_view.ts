@@ -22,6 +22,7 @@ export interface Pixel3DPrimitiveSpec {
   height?: number;
   color: string;
   emissive?: boolean;
+  order?: number;
 }
 
 export interface Pixel3DModelSpec {
@@ -138,16 +139,17 @@ function packHex(hex: string): number {
 
 function compileModelSpec(spec: Pixel3DModelSpec): { model: BlockModel; ids: Array<number | string> } {
   const unit = clamp(spec.unit ?? 1, 0.001, 4);
-  const blocks: Block[] = [];
-  const ids: Array<number | string> = [];
+  const entries: Array<{ block: Block; id: number | string; order: number; loadIndex: number }> = [];
   const prims = Array.isArray(spec.primitives) ? spec.primitives : [];
 
-  for (let i = 0; i < prims.length && blocks.length < 256; i++) {
+  for (let i = 0; i < prims.length && entries.length < 256; i++) {
     const p = prims[i];
     if (!p || typeof p !== 'object') continue;
     const kind = p.kind || 'box';
     const color = packHex(p.color);
     const emissive = p.emissive ? true : undefined;
+    const rawOrder = Number(p.order ?? 0);
+    const order = Number.isFinite(rawOrder) ? Math.round(rawOrder) : 0;
     const id = p.id ?? i;
 
     if (kind === 'box' || kind === 'ramp') {
@@ -159,14 +161,19 @@ function compileModelSpec(spec: Pixel3DModelSpec): { model: BlockModel; ids: Arr
         Math.max(0.001, Number(s[1] || 1) * unit),
         Math.max(0.001, Number(s[2] || 1) * unit),
       ];
-      blocks.push({
-        from,
-        size,
-        color,
-        ...(kind === 'ramp' ? { shape: 'ramp' as const } : {}),
-        ...(emissive ? { emissive } : {}),
+      entries.push({
+        block: {
+          from,
+          size,
+          color,
+          ...(kind === 'ramp' ? { shape: 'ramp' as const } : {}),
+          ...(emissive ? { emissive } : {}),
+          ...(order !== 0 ? { order } : {}),
+        },
+        id,
+        order,
+        loadIndex: entries.length,
       });
-      ids.push(id);
     } else {
       const c = Array.isArray(p.center) ? p.center : [0, 0, 0];
       const r = Math.max(0.001, Number(p.radius || 1) * unit);
@@ -174,16 +181,25 @@ function compileModelSpec(spec: Pixel3DModelSpec): { model: BlockModel; ids: Arr
       const cx = Number(c[0] || 0) * unit;
       const cy = Number(c[1] || 0) * unit;
       const cz = Number(c[2] || 0) * unit;
-      blocks.push({
-        from: [cx - r, cy - r, cz - h / 2],
-        size: [r * 2, r * 2, h],
-        color,
-        shape: kind,
-        ...(emissive ? { emissive } : {}),
+      entries.push({
+        block: {
+          from: [cx - r, cy - r, cz - h / 2],
+          size: [r * 2, r * 2, h],
+          color,
+          shape: kind,
+          ...(emissive ? { emissive } : {}),
+          ...(order !== 0 ? { order } : {}),
+        },
+        id,
+        order,
+        loadIndex: entries.length,
       });
-      ids.push(id);
     }
   }
+
+  entries.sort((a, b) => a.order - b.order || a.loadIndex - b.loadIndex);
+  const blocks = entries.map(e => e.block);
+  const ids = entries.map(e => e.id);
 
   return {
     model: {
@@ -769,8 +785,11 @@ export function raycastPixel3DScene(
 
       const useNear = near > 0.001;
       const hitT = useNear ? near : far;
-      if (valid && far >= near && hitT > 0.001 && hitT < bestDist) {
-        bestDist = hitT;
+      const eps = Math.max(1, hitT) * 1e-5;
+      const sameBestModel = bestHit !== null && bestHit.model_index === mIdx;
+      const winsPick = sameBestModel ? hitT <= bestDist + eps : hitT < bestDist;
+      if (valid && far >= near && hitT > 0.001 && winsPick) {
+        bestDist = sameBestModel ? Math.min(bestDist, hitT) : hitT;
         const lx = origin[0] + rayX * hitT;
         const ly = origin[1] + rayY * hitT;
         const lz = origin[2] + rayZ * hitT;

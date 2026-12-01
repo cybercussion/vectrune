@@ -55,7 +55,7 @@ func build_model_spec(frame, pal, m_unit, m_shadow, sel_id, pickable, pose):
         local swatch = pal.find(c => c.symbol == p.color)
         local hx = swatch != null ? swatch.hex : fallback_hex
         local glow = swatch != null ? swatch.emissive : false
-        local item = {"id": p.id, "kind": p.kind, "from": p.from, "size": p.size, "center": p.center, "radius": p.radius, "height": p.height, "color": hx, "emissive": glow}
+        local item = {"id": p.id, "kind": p.kind, "from": p.from, "size": p.size, "center": p.center, "radius": p.radius, "height": p.height, "color": hx, "emissive": glow, "order": p.order ?? 0}
         out_prims = out_prims.concat([item])
     local result = {"unit": m_unit, "x": pose.x, "y": pose.y, "z": pose.z, "angle": pose.angle, "pitch": pose.pitch, "scale": pose.scale, "dissolve": pose.dissolve, "contact_shadow": m_shadow, "pickable": pickable, "selected_id": sel_id, "primitives": out_prims}
     return result

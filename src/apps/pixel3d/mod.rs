@@ -291,11 +291,25 @@ pub fn compile_assets(doc: &RuneDocument) -> Result<Json> {
         let shapes = section.series.get("shapes").unwrap_or(&empty);
         ensure!(!(blocks.is_empty() && shapes.is_empty()) && blocks.len() + shapes.len() <= 256,
             "{label}: needs 1-256 blocks or shapes");
-        let mut compiled = Vec::new();
+        let parse_order = |object: &Map<String, Json>, kind_name: &str| -> Result<i64> {
+            let Some(val) = object.get("order") else {
+                return Ok(0);
+            };
+            let n = val
+                .as_f64()
+                .context(format!("{label}: {kind_name} order must be an integer"))?;
+            ensure!(
+                n.is_finite() && n.fract() == 0.0 && n.abs() <= 1000.0,
+                "{label}: {kind_name} order must be an integer within [-1000, 1000]"
+            );
+            Ok(n as i64)
+        };
+        let mut compiled_with_order: Vec<(i64, usize, Json)> = Vec::new();
         for block in blocks {
             let block = json_value(block);
             let object = block.as_object().context(format!("{label}: each block must be an object"))?;
-            ensure!(object.keys().all(|k| ["from", "size", "color"].contains(&k.as_str())), "{label}: unknown block property");
+            ensure!(object.keys().all(|k| ["from", "size", "color", "order"].contains(&k.as_str())), "{label}: unknown block property");
+            let order = parse_order(object, "block")?;
             let triple = |key: &str, positive: bool| -> Result<Vec<f64>> {
                 let list = block[key].as_array().context(format!("{label}: block {key} needs three integers"))?;
                 ensure!(list.len() == 3, "{label}: block {key} needs three integers");
@@ -315,19 +329,24 @@ pub fn compile_assets(doc: &RuneDocument) -> Result<Json> {
             if emissive.contains(symbol) {
                 surface["emissive"] = json!(true);
             }
-            compiled.push(surface);
+            if order != 0 {
+                surface["order"] = json!(order);
+            }
+            let load_idx = compiled_with_order.len();
+            compiled_with_order.push((order, load_idx, surface));
         }
         for shape in shapes {
             let shape = json_value(shape);
             let object = shape.as_object().context(format!("{label}: each shape must be an object"))?;
             let kind = shape["type"].as_str().context(format!("{label}: shape needs a type"))?;
             let keys: &[&str] = match kind {
-                "sphere" => &["type", "center", "radius", "color"],
-                "cylinder" => &["type", "center", "radius", "height", "color"],
-                "ramp" => &["type", "from", "size", "color"],
+                "sphere" => &["type", "center", "radius", "color", "order"],
+                "cylinder" => &["type", "center", "radius", "height", "color", "order"],
+                "ramp" => &["type", "from", "size", "color", "order"],
                 _ => anyhow::bail!("{label}: unknown shape type {kind}"),
             };
             ensure!(object.keys().all(|k| keys.contains(&k.as_str())), "{label}: unknown {kind} property");
+            let order = parse_order(object, kind)?;
             let number = |v: &Json, positive: bool| -> Result<f64> {
                 let n = v.as_f64().context(format!("{label}: shape dimensions must be numeric"))?;
                 ensure!(n.is_finite() && n.abs() <= 32.0 && (!positive || n > 0.0),
@@ -355,8 +374,14 @@ pub fn compile_assets(doc: &RuneDocument) -> Result<Json> {
             if emissive.contains(symbol) {
                 surface["emissive"] = json!(true);
             }
-            compiled.push(surface);
+            if order != 0 {
+                surface["order"] = json!(order);
+            }
+            let load_idx = compiled_with_order.len();
+            compiled_with_order.push((order, load_idx, surface));
         }
+        compiled_with_order.sort_by_key(|(order, load_idx, _)| (*order, *load_idx));
+        let compiled: Vec<Json> = compiled_with_order.into_iter().map(|(_, _, s)| s).collect();
         let mut model = json!({"blocks":compiled});
         if let Some(value) = section.kv.get("glass").map(json_value) {
             let axes = value.as_array().context(format!("{label}: glass needs two dimensions"))?;

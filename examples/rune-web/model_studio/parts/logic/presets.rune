@@ -43,7 +43,7 @@ func make_prim(id, kind, name, color, from, size, center, radius, height):
     local cz = round_to(clamp(to_number(center[2], 2), -32, 32), 3)
     local r = round_to(clamp(to_number(radius, 2.5), 0.1, 32), 3)
     local h = round_to(clamp(to_number(height, 5), 0.1, 32), 3)
-    local prim = {"id": id, "kind": kind, "name": name, "color": color, "from": [fx, fy, fz], "size": [sx, sy, sz], "center": [cx, cy, cz], "radius": r, "height": h}
+    local prim = {"id": id, "kind": kind, "name": name, "color": color, "from": [fx, fy, fz], "size": [sx, sy, sz], "center": [cx, cy, cz], "radius": r, "height": h, "order": 0}
     return prim
 
 func box_prim(id, name, color, from, size):

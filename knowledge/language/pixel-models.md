@@ -32,9 +32,13 @@ along local `+y`, and reaches one tile high.
 `from` components must be integers from -32 to 32; `size` components must be
 integers from 1 to 32. A model contains 1-256 boxes. Colors are single ASCII
 symbols from the selected palette; unknown or transparent colors are errors.
-Boxes may touch or overlap; nearest visible surfaces are rendered. Texture
-mapping, mesh triangles, animation rigs, and translucent boxes are not part of
-this initial format.
+Boxes may touch or overlap; nearest visible surfaces are rendered. Each block
+or shape also accepts an optional integer `order` (`-1000` to `1000`, default
+`0`) to control coplanar rendering order: parts render in ascending `order`,
+falling back to their authored load order on ties, so flush details (such as a
+helmet visor, belt buckle, or shield emblem) render deterministically on top
+without Z-fighting at any camera angle. Texture mapping, mesh triangles, and
+translucent boxes are not part of this format.
 
 ## Placement and rotation
 

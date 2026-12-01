@@ -704,4 +704,52 @@ describe('@Animation for Pixel-3D models', () => {
     engine.app.state.actors = [{ x: 3, y: 2, animation: 'knight/walk', anim_speed: -2 }];
     expect(() => engine.renderState()).toThrow('anim_speed');
   });
+
+  it('resolves coplanar block faces deterministically by explicit order or load order without Z-fighting', () => {
+    // Reproduces the knight helmet (from -0.2, size 0.5 => max 0.3) and flush visor (from 0.2, size 0.1 => max 0.30000000000000004)
+    const helmetColor = 0xffad937f;
+    const visorColor = 0xff9ec1e8;
+    const width = 48, height = 48;
+    const buffer = new Uint32Array(width * height);
+    const depth = new Float64Array(width * height);
+
+    const drawCenter = (model: BlockModel, camAngleDeg: number): number => {
+      buffer.fill(0);
+      depth.fill(Infinity);
+      const rad = camAngleDeg * Math.PI / 180;
+      const dist = 2.0;
+      const camX = Math.cos(rad) * dist;
+      const camY = Math.sin(rad) * dist;
+      const dirX = -Math.cos(rad);
+      const dirY = -Math.sin(rad);
+      renderModel(model, { x: 0, y: 0, z: 0 }, { x: camX, y: camY, height: 1.35 }, dirX, dirY, 0.66, width, height, buffer, depth);
+      return buffer[(height >> 1) * width + (width >> 1)];
+    };
+
+    const loadOrderModel: BlockModel = {
+      blocks: [
+        { from: [-0.2, -0.3, 1.1], size: [0.5, 0.6, 0.5], color: helmetColor },
+        { from: [0.2, -0.2, 1.3], size: [0.1, 0.4, 0.1], color: visorColor },
+      ],
+    };
+    const expectedVisor = drawCenter({ blocks: [loadOrderModel.blocks[1]] }, 10);
+    const expectedHelmet = drawCenter({ blocks: [loadOrderModel.blocks[0]] }, 10);
+    expect(expectedVisor).not.toBe(expectedHelmet);
+
+    // Across orbiting angles facing +X, later-loaded visor wins consistently with zero flicker
+    for (const deg of [-25, -12, -3, 0, 7, 15, 28]) {
+      expect(drawCenter(loadOrderModel, deg)).toBe(expectedVisor);
+    }
+
+    // Explicit order overrides load order: giving helmet order=2 puts helmet on top of visor (order=0)
+    const explicitOrderModel: BlockModel = {
+      blocks: [
+        { from: [-0.2, -0.3, 1.1], size: [0.5, 0.6, 0.5], color: helmetColor, order: 2 },
+        { from: [0.2, -0.2, 1.3], size: [0.1, 0.4, 0.1], color: visorColor, order: 0 },
+      ],
+    };
+    for (const deg of [-20, 0, 20]) {
+      expect(drawCenter(explicitOrderModel, deg)).toBe(expectedHelmet);
+    }
+  });
 });

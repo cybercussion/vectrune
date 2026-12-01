@@ -78,6 +78,7 @@ computed:
     sel_center_z = selected_prim != null ? selected_prim.center[2] : 0
     sel_radius = selected_prim != null ? selected_prim.radius : 1
     sel_height = selected_prim != null ? selected_prim.height : 2
+    sel_order = selected_prim != null ? (selected_prim.order ?? 0) : 0
     frame_label = active_frame != null ? active_frame.label : "Idle"
     frame_x = active_frame != null ? active_frame.x : 0
     frame_y = active_frame != null ? active_frame.y : 0

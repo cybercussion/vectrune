@@ -34,8 +34,12 @@ run:
     assert derived.sel_kind == "sphere"
     invoke nudgePrimitive ["radius", 0.5]
     assert derived.sel_radius == 3
+    invoke nudgePrimitive ["order", 2]
+    assert derived.sel_order == 2
+    assert derived.exported_rune contains "\"order\":2"
     invoke mirrorPrimitive [13, "y"]
     assert derived.primitive_count == 14
+    assert derived.sel_order == 2
     assert derived.can_undo == true
     invoke undoEdit
     assert derived.primitive_count == 13

@@ -59,3 +59,7 @@ view:
                         AxisStepper tag="R" axis_class="r" value="{sel_radius}" field="radius" step="0.5"
                         if sel_kind == 'cylinder':
                             AxisStepper tag="H" axis_class="z" value="{sel_height}" field="height" step="0.5"
+
+                div .ms-vec-group:
+                    span .ms-vec-title "Render Order"
+                    AxisStepper tag="Ord" axis_class="z" value="{sel_order}" field="order" step="1"

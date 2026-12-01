@@ -322,7 +322,7 @@ fn native_tall_rooms_raise_walls_and_model_clipping_without_moving_the_floor() {
     assert_eq!(rc.z_buffer, depth);
     assert_eq!(&rc.buffer[100 * 320..], &low[100 * 320..]);
     rc.models.insert("high".into(), BlockModel { blocks: vec![Block {
-        shape: Default::default(), emissive: false,
+        shape: Default::default(), emissive: false, order: 0,
         from: [-0.5, -0.5, 1.0], size: [1.0, 1.0, 0.4], color: 0xff804020,
     }] });
     state.things = vec![serde_json::from_value(serde_json::json!({"x":4.5,"y":1.5,"model":"high"})).unwrap()];
@@ -448,7 +448,7 @@ fn compiles_block_models_and_rejects_invalid_geometry() {
 #[test]
 fn native_block_model_depth_rotation_and_inside_camera() {
     use pixel3d::model::{Block, BlockModel, render_model};
-    let model = BlockModel { blocks: vec![Block { shape: Default::default(), emissive: false, from: [-0.5, -0.5, 0.0], size: [1.0, 1.0, 1.0], color: 0xff804020 }] };
+    let model = BlockModel { blocks: vec![Block { shape: Default::default(), emissive: false, order: 0, from: [-0.5, -0.5, 0.0], size: [1.0, 1.0, 1.0], color: 0xff804020 }] };
     let mut instance = Thing3D {
         dissolve: None,
         x: 2.0, y: 0.0, z: None, angle: None, scale: None,
@@ -513,7 +513,7 @@ fn native_models_occlude_only_the_covered_sprite_pixels() {
     let mut rc = Rasterizer3D::new(64, 48, 66.0,
         vec![Texture { width: 8, height: 8, pixels: vec![0xff222222; 64] }], sprites, map);
     rc.models.insert("step".into(), BlockModel { blocks: vec![Block {
-        shape: Default::default(), emissive: false,
+        shape: Default::default(), emissive: false, order: 0,
         from: [-0.5, -0.5, 0.0], size: [1.0, 1.0, 0.5], color: 0xff804020,
     }] });
     let mut state: RenderState = serde_json::from_value(serde_json::json!({
@@ -545,7 +545,7 @@ fn native_models_occlude_only_the_covered_sprite_pixels() {
 fn native_models_dissolve_without_occluding_the_background() {
     use rune_runtime::apps::pixel3d::model::{Block, BlockModel, render_model};
     let model = BlockModel { blocks: vec![Block {
-        shape: Default::default(), emissive: false,
+        shape: Default::default(), emissive: false, order: 0,
         from: [-0.5, -0.5, 0.0], size: [1.0, 1.0, 1.0], color: 0xff804020,
     }] };
     let camera = Camera3D { x: 0.0, y: 0.0, angle: 0.0 };
@@ -994,5 +994,67 @@ frames:
             .unwrap_err()
             .to_string();
         assert!(err.contains(expected), "Expected '{expected}', got: {err}");
+    }
+}
+
+#[test]
+fn model_render_order_sorts_stably_and_prevents_coplanar_z_fighting() {
+    let source = r##"@Palette/p
+colors = {"h":"#7f93ad","v":"#e8c19e"}
+
+@Model/knight_head
+palette = p
+unit = 0.1
+blocks:
+    {"from":[-2,-3,11],"size":[5,6,5],"color":"h"}
+    {"from":[2,-2,13],"size":[1,4,1],"color":"v"}
+
+@Model/knight_override
+palette = p
+unit = 0.1
+blocks:
+    {"from":[-2,-3,11],"size":[5,6,5],"color":"h","order":2}
+    {"from":[2,-2,13],"size":[1,4,1],"color":"v","order":1}
+"##;
+    let assets = pixel3d::compile_assets(&parse_rune(source).unwrap()).unwrap();
+    let head: pixel3d::model::BlockModel =
+        serde_json::from_value(assets["models"]["knight_head"].clone()).unwrap();
+    let overridden: pixel3d::model::BlockModel =
+        serde_json::from_value(assets["models"]["knight_override"].clone()).unwrap();
+    assert_eq!(overridden.blocks[0].order, 1);
+    assert_eq!(overridden.blocks[1].order, 2);
+
+    let (w, h) = (48, 48);
+    let mut buf = vec![0u32; w * h];
+    let mut depth = vec![f64::INFINITY; w * h];
+    let draw_center = |model: &pixel3d::model::BlockModel, deg: f64, buf: &mut [u32], depth: &mut [f64]| -> u32 {
+        buf.fill(0);
+        depth.fill(f64::INFINITY);
+        let rad = deg.to_radians();
+        let cam = Camera3D { x: rad.cos() * 2.0, y: rad.sin() * 2.0, angle: 0.0 };
+        let inst = Thing3D {
+            x: 0.0, y: 0.0, sprite: String::new(), model: Some("knight_head".into()),
+            dissolve: None, z: Some(0.0), angle: Some(0.0), scale: Some(1.0), visible: Some(true),
+        };
+        pixel3d::model::render_model_oriented(
+            model, &inst, &cam, 1.35, 0.0, 0.0, [-rad.cos(), -rad.sin()], 0.66, w, h, buf, depth,
+        );
+        buf[(h / 2) * w + (w / 2)]
+    };
+
+    let only_visor = pixel3d::model::BlockModel { blocks: vec![head.blocks[1].clone()] };
+    let only_helmet = pixel3d::model::BlockModel { blocks: vec![head.blocks[0].clone()] };
+    let visor_px = draw_center(&only_visor, 10.0, &mut buf, &mut depth);
+    let helmet_px = draw_center(&only_helmet, 10.0, &mut buf, &mut depth);
+    assert_ne!(visor_px, helmet_px);
+
+    for deg in [-25.0, -7.0, 0.0, 12.0, 28.0] {
+        assert_eq!(draw_center(&head, deg, &mut buf, &mut depth), visor_px);
+        assert_eq!(draw_center(&overridden, deg, &mut buf, &mut depth), helmet_px);
+    }
+
+    for invalid_order in ["1.5", "2000", "\"high\""] {
+        let bad = source.replace("\"order\":2", &format!("\"order\":{invalid_order}"));
+        assert!(pixel3d::compile_assets(&parse_rune(&bad).unwrap()).is_err());
     }
 }

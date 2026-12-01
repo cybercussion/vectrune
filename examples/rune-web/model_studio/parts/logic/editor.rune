@@ -187,6 +187,7 @@ action duplicatePrimitive(id):
     local nid = next_prim_id(frame.primitives)
     local copy = deep_clone(src)
     local created = make_prim(nid, copy.kind, src.name + " copy", copy.color, [clamp(copy.from[0] + 1, -32, 32), copy.from[1], copy.from[2]], copy.size, [clamp(copy.center[0] + 1, -32, 32), copy.center[1], copy.center[2]], copy.radius, copy.height)
+    created.order = copy.order ?? 0
     frames[active_frame_index].primitives = [...frame.primitives, created]
     selected_primitive_id = nid
     status_message = "Duplicated " + src.name
@@ -214,6 +215,7 @@ action mirrorPrimitive(id, axis):
             copy.from[2] = -(src.from[2] + src.size[2])
             copy.center[2] = -src.center[2]
     local created = make_prim(nid, copy.kind, src.name + " (" + ax.toUpperCase() + " mirror)", copy.color, copy.from, copy.size, copy.center, copy.radius, copy.height)
+    created.order = copy.order ?? 0
     frames[active_frame_index].primitives = [...frame.primitives, created]
     selected_primitive_id = nid
     status_message = "Mirrored " + src.name + " across " + ax.toUpperCase()
@@ -238,6 +240,7 @@ action setPrimitiveKind(next_kind):
         copy.from = [round(prim.center[0] - d / 2), round(prim.center[1] - d / 2), round(prim.center[2] - h / 2)]
         copy.size = [d, d, h]
     local updated = make_prim(copy.id, next_kind, copy.name, copy.color, copy.from, copy.size, copy.center, copy.radius, copy.height)
+    updated.order = copy.order ?? 0
     frames[active_frame_index].primitives[idx] = updated
     status_message = "Changed " + updated.name + " to " + next_kind
 
@@ -299,7 +302,11 @@ action setPrimitiveField(field, val):
             p.radius = num
         "height":
             p.height = num
-    frames[active_frame_index].primitives[idx] = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+        "order":
+            p.order = round(clamp(num, -1000, 1000))
+    local next_p = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+    next_p.order = round(clamp(to_number(p.order, 0), -1000, 1000))
+    frames[active_frame_index].primitives[idx] = next_p
 
 action nudgePrimitive(field, delta):
     local frame = frames[active_frame_index]
@@ -332,7 +339,11 @@ action nudgePrimitive(field, delta):
             p.radius += d
         "height":
             p.height += d
-    frames[active_frame_index].primitives[idx] = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+        "order":
+            p.order = round(clamp(to_number(p.order, 0) + d, -1000, 1000))
+    local next_p = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+    next_p.order = round(clamp(to_number(p.order, 0), -1000, 1000))
+    frames[active_frame_index].primitives[idx] = next_p
 
 action setNewColorHex(hex):
     new_color_hex = sanitize_hex(hex, "#ff5db5")

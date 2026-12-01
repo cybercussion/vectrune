@@ -8181,6 +8181,22 @@ var __RunePixelRuntime = (() => {
     return (Math.imul(hash ^ hash >>> 13, 1274126177) >>> 0) / 4294967296;
   }
   var geometryCache = /* @__PURE__ */ new WeakMap();
+  var modelStampBuffer = new Uint32Array(0);
+  var modelRenderStamp = 0;
+  function orderedBlocks(blocks) {
+    let prev = blocks.length > 0 ? blocks[0].order ?? 0 : 0;
+    let sorted = true;
+    for (let i = 1; i < blocks.length; i++) {
+      const cur = blocks[i].order ?? 0;
+      if (cur < prev) {
+        sorted = false;
+        break;
+      }
+      prev = cur;
+    }
+    if (sorted) return blocks;
+    return blocks.map((block, index2) => ({ block, index: index2, order: block.order ?? 0 })).sort((a, b) => a.order - b.order || a.index - b.index).map((item) => item.block);
+  }
   function geometry(block) {
     let cached = geometryCache.get(block);
     if (!cached || block.from[0] !== cached.from[0] || block.from[1] !== cached.from[1] || block.from[2] !== cached.from[2] || block.size[0] !== cached.size[0] || block.size[1] !== cached.size[1] || block.size[2] !== cached.size[2]) {
@@ -8218,7 +8234,19 @@ var __RunePixelRuntime = (() => {
       origin[0] = x * tc - z * ts;
       origin[2] = (x * ts + z * tc) / axialScale;
     }
-    for (const block of model.blocks) {
+    const totalPixels = width * height;
+    if (modelStampBuffer.length < totalPixels) {
+      modelStampBuffer = new Uint32Array(totalPixels);
+      modelRenderStamp = 0;
+    }
+    modelRenderStamp = modelRenderStamp + 1 >>> 0;
+    if (modelRenderStamp === 0) {
+      modelStampBuffer.fill(0);
+      modelRenderStamp = 1;
+    }
+    const currentStamp = modelRenderStamp;
+    const blocks = orderedBlocks(model.blocks);
+    for (const block of blocks) {
       const { max, center } = geometry(block);
       let left = width, right = 0, top = height, bottom = 0, clipped = false, frontCorners = 0;
       let outsideLeft = 0, outsideRight = 0, outsideTop = 0, outsideBottom = 0;
@@ -8338,13 +8366,16 @@ var __RunePixelRuntime = (() => {
           const index2 = y * width + x;
           const hit = near > 1e-3 ? near : far;
           if (near <= 1e-3) face = exitFace;
-          if (valid && far >= near && hit > 1e-3 && hit < depth[index2]) {
-            depth[index2] = hit;
+          const eps = Math.max(1, hit) * 1e-5;
+          const sameModel = modelStampBuffer[index2] === currentStamp;
+          if (valid && far >= near && hit > 1e-3 && (sameModel ? hit <= depth[index2] + eps : hit < depth[index2])) {
+            depth[index2] = sameModel ? Math.min(depth[index2], hit) : hit;
+            modelStampBuffer[index2] = currentStamp;
             buffer[index2] = curvedShade !== void 0 ? shade(color, curvedShade) : face === 3 ? shade(color, 0.9) : face === 2 ? colorZ : face === 0 ? colorX : colorY;
             if (emitter) {
               const tile = (y >> 2) * emitter.width + (x >> 2);
-              if (!emitter.colors[tile] || hit < emitter.depths[tile]) {
-                emitter.depths[tile] = hit;
+              if (!emitter.colors[tile] || hit <= emitter.depths[tile] + eps) {
+                emitter.depths[tile] = emitter.colors[tile] ? Math.min(emitter.depths[tile], hit) : hit;
                 emitter.pixels[tile] = index2;
                 emitter.colors[tile] = emissiveColor;
               }
@@ -8380,15 +8411,16 @@ var __RunePixelRuntime = (() => {
   }
   function compileModelSpec(spec) {
     const unit = clamp(spec.unit ?? 1, 1e-3, 4);
-    const blocks = [];
-    const ids = [];
+    const entries = [];
     const prims = Array.isArray(spec.primitives) ? spec.primitives : [];
-    for (let i = 0; i < prims.length && blocks.length < 256; i++) {
+    for (let i = 0; i < prims.length && entries.length < 256; i++) {
       const p = prims[i];
       if (!p || typeof p !== "object") continue;
       const kind = p.kind || "box";
       const color = packHex(p.color);
       const emissive = p.emissive ? true : void 0;
+      const rawOrder = Number(p.order ?? 0);
+      const order = Number.isFinite(rawOrder) ? Math.round(rawOrder) : 0;
       const id = p.id ?? i;
       if (kind === "box" || kind === "ramp") {
         const f = Array.isArray(p.from) ? p.from : [0, 0, 0];
@@ -8399,14 +8431,19 @@ var __RunePixelRuntime = (() => {
           Math.max(1e-3, Number(s[1] || 1) * unit),
           Math.max(1e-3, Number(s[2] || 1) * unit)
         ];
-        blocks.push({
-          from,
-          size,
-          color,
-          ...kind === "ramp" ? { shape: "ramp" } : {},
-          ...emissive ? { emissive } : {}
+        entries.push({
+          block: {
+            from,
+            size,
+            color,
+            ...kind === "ramp" ? { shape: "ramp" } : {},
+            ...emissive ? { emissive } : {},
+            ...order !== 0 ? { order } : {}
+          },
+          id,
+          order,
+          loadIndex: entries.length
         });
-        ids.push(id);
       } else {
         const c = Array.isArray(p.center) ? p.center : [0, 0, 0];
         const r = Math.max(1e-3, Number(p.radius || 1) * unit);
@@ -8414,16 +8451,24 @@ var __RunePixelRuntime = (() => {
         const cx = Number(c[0] || 0) * unit;
         const cy = Number(c[1] || 0) * unit;
         const cz = Number(c[2] || 0) * unit;
-        blocks.push({
-          from: [cx - r, cy - r, cz - h / 2],
-          size: [r * 2, r * 2, h],
-          color,
-          shape: kind,
-          ...emissive ? { emissive } : {}
+        entries.push({
+          block: {
+            from: [cx - r, cy - r, cz - h / 2],
+            size: [r * 2, r * 2, h],
+            color,
+            shape: kind,
+            ...emissive ? { emissive } : {},
+            ...order !== 0 ? { order } : {}
+          },
+          id,
+          order,
+          loadIndex: entries.length
         });
-        ids.push(id);
       }
     }
+    entries.sort((a, b) => a.order - b.order || a.loadIndex - b.loadIndex);
+    const blocks = entries.map((e) => e.block);
+    const ids = entries.map((e) => e.id);
     return {
       model: {
         blocks,
