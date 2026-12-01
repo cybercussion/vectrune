@@ -1,0 +1,457 @@
+@Logic/api_studio
+
+func sample_param_value(pname):
+    match pname:
+        "name":
+            return "world"
+        "id":
+            return "ord-42"
+        else:
+            return "demo-1"
+
+func build_sim_curl(route, scheme_obj, user, pass, tok, api_key, hmac_valid, body_str, port):
+    local method = route.method == "CRUD" ? "GET" : route.method
+    local resolved_path = route.path
+    for seg in route.path.split("/"):
+        if seg.startsWith("{") and seg.endsWith("}"):
+            local pname = seg.slice(1, seg.length - 1)
+            local pval = sample_param_value(pname)
+            resolved_path = replace_all(resolved_path, seg, pval)
+    local url = "http://127.0.0.1:" + port + resolved_path
+    local parts = ["curl -i -X " + method + " \"" + url + "\""]
+    if scheme_obj != null:
+        match scheme_obj.type:
+            "jwt":
+                parts.push("-H \"Authorization: Bearer <jwt-for-" + (user != "" ? user : "user") + ">\"")
+            "oauth2", "bearer":
+                parts.push("-H \"Authorization: Bearer " + (tok != "" ? tok : "<token>") + "\"")
+            "api_key":
+                parts.push("-H \"" + (scheme_obj.header != "" ? scheme_obj.header : "X-API-Key") + ": " + (api_key != "" ? api_key : "<key>") + "\"")
+            "basic":
+                parts.push("-u \"" + user + ":" + pass + "\"")
+            "hmac":
+                local sig = hmac_valid ? (scheme_obj.prefix + "<valid-hmac-sha256>") : (scheme_obj.prefix + "deadbeef_invalid")
+                parts.push("-H \"" + (scheme_obj.header != "" ? scheme_obj.header : "X-Webhook-Signature") + ": " + sig + "\"")
+            "cookie":
+                parts.push("-H \"Cookie: " + (scheme_obj.cookie_name != "" ? scheme_obj.cookie_name : "vectrune_session") + "=" + (tok != "" ? tok : "<session>") + "\"")
+    if method == "POST" or method == "PUT" or method == "PATCH":
+        parts.push("-H \"Content-Type: application/json\"")
+        parts.push("-d '" + body_str + "'")
+    return parts.join(" \\\n  ")
+
+func eval_sim_expr(raw_expr, route, auth_ctx, parsed_body, raw_body):
+    local expr = (raw_expr ?? "").trim()
+    if expr == "":
+        return {"is_json": false, "text": ""}
+    if expr.length >= 2 and ((expr.startsWith("\"") and expr.endsWith("\"")) or (expr.startsWith("'") and expr.endsWith("'"))):
+        return {"is_json": false, "text": expr.slice(1, expr.length - 1)}
+    match expr:
+        "auth.sub":
+            return {"is_json": false, "text": auth_ctx.sub ?? ""}
+        "auth.scheme":
+            return {"is_json": false, "text": auth_ctx.scheme ?? ""}
+        "auth.type":
+            return {"is_json": false, "text": auth_ctx.type ?? ""}
+        "auth.authenticated":
+            return {"is_json": true, "text": json.stringify(auth_ctx.authenticated)}
+        "auth.roles":
+            return {"is_json": true, "text": json.stringify(auth_ctx.roles, null, 2)}
+        "auth.scopes":
+            return {"is_json": true, "text": json.stringify(auth_ctx.scopes, null, 2)}
+        "auth":
+            return {"is_json": true, "text": json.stringify(auth_ctx, null, 2)}
+        "body":
+            local b = parsed_body != null ? json.stringify(parsed_body, null, 2) : raw_body
+            return {"is_json": parsed_body != null, "text": b}
+
+    local subbed = expr
+    subbed = replace_all(subbed, "auth.authenticated", json.stringify(auth_ctx.authenticated))
+    subbed = replace_all(subbed, "auth.scheme", json.stringify(auth_ctx.scheme ?? ""))
+    subbed = replace_all(subbed, "auth.type", json.stringify(auth_ctx.type ?? ""))
+    subbed = replace_all(subbed, "auth.sub", json.stringify(auth_ctx.sub ?? ""))
+    subbed = replace_all(subbed, "auth.roles", json.stringify(auth_ctx.roles ?? []))
+    subbed = replace_all(subbed, "auth.scopes", json.stringify(auth_ctx.scopes ?? []))
+    subbed = replace_all(subbed, "auth.claims", json.stringify(auth_ctx.claims ?? {}))
+    local body_val = parsed_body != null ? json.stringify(parsed_body) : json.stringify(raw_body)
+    subbed = regex_replace(subbed, "([:\\[,]\\s*)body\\b", "$1" + body_val)
+    for seg in (route.path ?? "").split("/"):
+        if seg.startsWith("{") and seg.endsWith("}"):
+            local pname = seg.slice(1, seg.length - 1)
+            local pval = sample_param_value(pname)
+            subbed = regex_replace(subbed, "([:\\[,]\\s*)" + pname + "\\b", "$1" + json.stringify(pval))
+
+    local parsed = json.try_parse(subbed)
+    if parsed != null:
+        return {"is_json": true, "text": json.stringify(parsed, null, 2)}
+    return {"is_json": false, "text": subbed}
+
+func eval_route_handler(route, auth_ctx, body_str):
+    local default_status = route.method == "POST" ? 201 : 200
+    local parsed_body = json.try_parse(body_str)
+    local raw_steps = (route.steps ?? "").trim()
+    if raw_steps == "":
+        local fallback = {"ok": true, "route": route.method + " " + route.path}
+        return {"status": default_status, "is_json": true, "text": json.stringify(fallback, null, 2)}
+
+    local target_line = ""
+    for line in raw_steps.split("\n"):
+        local t = line.trim()
+        if t.startsWith("respond ") or t.startsWith("return "):
+            target_line = t
+
+    if target_line.startsWith("respond "):
+        local rest = target_line.slice(8).trim()
+        local sp = rest.indexOf(" ")
+        if sp > 0:
+            local code_str = rest.slice(0, sp).trim()
+            local expr_str = rest.slice(sp + 1).trim()
+            local code_num = clamp(round(to_number(code_str, default_status)), 100, 599)
+            local ev = eval_sim_expr(expr_str, route, auth_ctx, parsed_body, body_str)
+            return {"status": code_num, "is_json": ev.is_json, "text": ev.text}
+        local solo_code = clamp(round(to_number(rest, default_status)), 100, 599)
+        return {"status": solo_code, "is_json": false, "text": ""}
+
+    if target_line.startsWith("return "):
+        local expr_str = target_line.slice(7).trim()
+        local ev = eval_sim_expr(expr_str, route, auth_ctx, parsed_body, body_str)
+        return {"status": default_status, "is_json": ev.is_json, "text": ev.text}
+
+    local fallback = {"ok": true, "route": route.method + " " + route.path}
+    return {"status": default_status, "is_json": true, "text": json.stringify(fallback, null, 2)}
+
+func evaluate_scheme_cred(scheme_obj, user, pass, tok, api_key, hmac_valid):
+    if scheme_obj == null:
+        return {"ok": false, "reason": "No credentials sent."}
+    local entries = scheme_obj.entries ?? []
+    match scheme_obj.type:
+        "jwt":
+            for e in entries:
+                if e.k == user and e.v == pass:
+                    local rlist = split_csv(e.roles)
+                    local slist = split_csv(e.scopes)
+                    local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": "jwt", "sub": e.k, "roles": rlist, "scopes": slist, "claims": {"sub": e.k, "iss": scheme_obj.issuer, "aud": scheme_obj.audience, "alg": scheme_obj.algorithm}}
+                    return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "Invalid JWT credentials for @" + scheme_obj.name + " (check username/password or token claims)."}
+        "basic":
+            for e in entries:
+                if e.k == user and e.v == pass:
+                    local rlist = split_csv(e.roles)
+                    local slist = split_csv(e.scopes)
+                    local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": "basic", "sub": e.k, "roles": rlist, "scopes": slist, "claims": {"username": e.k}}
+                    return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "Invalid Basic Auth username or password for realm \"" + scheme_obj.realm + "\"."}
+        "api_key":
+            for e in entries:
+                if e.k == api_key:
+                    local rlist = split_csv(e.roles)
+                    local slist = split_csv(e.scopes)
+                    local sub_val = (e.v ?? "") != "" ? e.v : "api-key"
+                    local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": "api_key", "sub": sub_val, "roles": rlist, "scopes": slist, "claims": {"header": scheme_obj.header}}
+                    return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "API key in header " + scheme_obj.header + " did not match any configured key."}
+        "oauth2", "bearer":
+            for e in entries:
+                if e.k == tok:
+                    local rlist = split_csv(e.roles)
+                    local slist = split_csv(e.scopes)
+                    local sub_val = (e.v ?? "") != "" ? e.v : "token-subject"
+                    local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": scheme_obj.type, "sub": sub_val, "roles": rlist, "scopes": slist, "claims": {"active": true, "sub": sub_val}}
+                    return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "Bearer token rejected by @Authentication/" + scheme_obj.name + "."}
+        "cookie":
+            for e in entries:
+                if e.k == tok:
+                    local rlist = split_csv(e.roles)
+                    local slist = split_csv(e.scopes)
+                    local sub_val = (e.v ?? "") != "" ? e.v : "session-user"
+                    local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": "cookie", "sub": sub_val, "roles": rlist, "scopes": slist, "claims": {"cookie": scheme_obj.cookie_name}}
+                    return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "Missing or invalid session cookie \"" + scheme_obj.cookie_name + "\"."}
+        "hmac":
+            if hmac_valid:
+                local rlist = split_csv(scheme_obj.roles)
+                local slist = split_csv(scheme_obj.scopes)
+                local sub_val = (scheme_obj.sub ?? "") != "" ? scheme_obj.sub : "hmac-client"
+                local ctx = {"authenticated": true, "scheme": scheme_obj.name, "type": "hmac", "sub": sub_val, "roles": rlist, "scopes": slist, "claims": {"verified": true, "encoding": scheme_obj.encoding}}
+                return {"ok": true, "auth": ctx}
+            return {"ok": false, "reason": "HMAC-SHA256 digest mismatch on header " + scheme_obj.header + "."}
+        else:
+            return {"ok": false, "reason": "Unsupported auth scheme."}
+
+action selectSimRoute(route_id):
+    sim_route_id = to_number(route_id, sim_route_id)
+    local route = routes.find(r => r.id == sim_route_id)
+    if route != null:
+        local eff = effective_route_auth_names(route, default_auth)
+        if eff.length > 0:
+            call selectSimAuthMode eff[0]
+        else:
+            sim_auth_mode = "none"
+
+action selectSimAuthMode(mode_name):
+    sim_auth_mode = mode_name
+    local sch = auth_schemes.find(a => a.name == mode_name)
+    if sch != null:
+        local entries = sch.entries ?? []
+        if entries.length > 0:
+            local first = entries[0]
+            if sch.type == "jwt" or sch.type == "basic":
+                sim_username = first.k ?? ""
+                sim_password = first.v ?? ""
+            else if sch.type == "api_key":
+                sim_api_key = first.k ?? ""
+            else if sch.type == "oauth2" or sch.type == "bearer" or sch.type == "cookie":
+                sim_token = first.k ?? ""
+        if sch.type == "hmac":
+            sim_hmac_valid = true
+
+action setSimUsername(val):
+    sim_username = val
+
+action setSimPassword(val):
+    sim_password = val
+
+action setSimToken(val):
+    sim_token = val
+
+action setSimApiKey(val):
+    sim_api_key = val
+
+action toggleSimHmacValid:
+    sim_hmac_valid = !sim_hmac_valid
+
+action setSimBody(val):
+    sim_body = val
+
+action resetSimBuckets:
+    sim_buckets = {}
+    sim_request_count = 0
+    status_message = "Rate-limit counters reset."
+
+action sendSimRequest:
+    if sim_is_sending:
+        stop
+    sim_is_sending = true
+    sim_pending_mode = "single"
+    sim_sent_at = now()
+    sim_last_reason = "Sending request…"
+    start-timer finishSimRequest 220ms
+
+action sendBurstRequests:
+    if sim_is_sending:
+        stop
+    sim_is_sending = true
+    sim_pending_mode = "burst"
+    sim_sent_at = now()
+    sim_last_reason = "Sending 5x burst…"
+    start-timer finishSimRequest 260ms
+
+action triggerQuickScenario(kind):
+    if sim_is_sending:
+        stop
+    sim_is_sending = true
+    sim_pending_mode = kind
+    sim_sent_at = now()
+    sim_last_reason = "Running scenario…"
+    start-timer finishSimRequest 220ms
+
+action finishSimRequest:
+    stop-timer
+    local mode = sim_pending_mode
+    sim_is_sending = false
+    sim_pending_mode = ""
+    local elapsed = max(12, now() - sim_sent_at)
+    sim_last_latency_ms = elapsed
+    sim_pulse_tick += 1
+    match mode:
+        "single":
+            call runSimRequest
+        "burst":
+            call burstSimRequests
+        "anon", "valid", "forbidden", "burst_demo":
+            call simQuickScenario (mode == "burst_demo" ? "burst" : mode)
+
+action burstSimRequests:
+    for n in range(5):
+        call runSimRequest
+
+action simQuickScenario(kind):
+    match kind:
+        "anon":
+            local found = false
+            for r in routes:
+                local eff = effective_route_auth_names(r, default_auth)
+                if !found and eff.length > 0:
+                    sim_route_id = r.id
+                    found = true
+            sim_auth_mode = "none"
+            call runSimRequest
+        "valid":
+            local found = false
+            for r in routes:
+                local eff = effective_route_auth_names(r, default_auth)
+                if !found and eff.length > 0:
+                    call selectSimRoute r.id
+                    found = true
+            call resetSimBuckets
+            call runSimRequest
+        "forbidden":
+            local picked = false
+            for r in routes:
+                if !picked and (r.roles ?? "").trim() != "":
+                    call selectSimRoute r.id
+                    picked = true
+            if !picked:
+                for r in routes:
+                    if !picked and (r.scopes ?? "").trim() != "":
+                        call selectSimRoute r.id
+                        picked = true
+            local sch = auth_schemes.find(a => a.name == sim_auth_mode)
+            if sch != null and (sch.entries ?? []).length > 1:
+                local low = sch.entries[1]
+                if sch.type == "jwt" or sch.type == "basic":
+                    sim_username = low.k ?? ""
+                    sim_password = low.v ?? ""
+                else if sch.type == "api_key":
+                    sim_api_key = low.k ?? ""
+                else:
+                    sim_token = low.k ?? ""
+            call runSimRequest
+        "burst":
+            local found = false
+            for r in routes:
+                if !found and r.rl_mode == "custom":
+                    call selectSimRoute r.id
+                    found = true
+            call resetSimBuckets
+            call burstSimRequests
+
+action runSimRequest:
+    local route = routes.find(r => r.id == sim_route_id)
+    if route == null:
+        status_message = "No route selected to simulate."
+        stop
+
+    local sch = auth_schemes.find(a => a.name == sim_auth_mode)
+    sim_last_curl = build_sim_curl(route, sch, sim_username, sim_password, sim_token, sim_api_key, sim_hmac_valid, sim_body, app_port)
+    sim_request_count += 1
+
+    local eff_schemes = effective_route_auth_names(route, default_auth)
+    local auth_ctx = {"authenticated": false, "scheme": "", "type": "anonymous", "sub": "", "roles": [], "scopes": [], "claims": {}}
+    local headers = []
+
+    if eff_schemes.length > 0:
+        if sim_auth_mode == "none" or sch == null:
+            sim_last_status = 401
+            sim_last_reason = "401 Unauthorized — route requires [" + eff_schemes.join(" OR ") + "]"
+            headers.push("WWW-Authenticate: Bearer realm=\"" + app_name + "\"")
+            sim_last_headers = headers
+            sim_last_body = json.stringify({"error": "Unauthorized", "schemes": eff_schemes}, null, 2)
+            sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+            status_message = sim_last_reason
+            stop
+
+        if !eff_schemes.includes(sch.name):
+            sim_last_status = 401
+            sim_last_reason = "401 Unauthorized — " + sch.name + " is not accepted by this route (requires " + eff_schemes.join(" OR ") + ")"
+            headers.push("WWW-Authenticate: Bearer realm=\"" + app_name + "\"")
+            sim_last_headers = headers
+            sim_last_body = json.stringify({"error": "Scheme not permitted on route", "sent": sch.name, "allowed": eff_schemes}, null, 2)
+            sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+            status_message = sim_last_reason
+            stop
+
+        local eval_res = evaluate_scheme_cred(sch, sim_username, sim_password, sim_token, sim_api_key, sim_hmac_valid)
+        if !eval_res.ok:
+            sim_last_status = 401
+            sim_last_reason = "401 Unauthorized — " + eval_res.reason
+            if sch.type == "basic":
+                headers.push("WWW-Authenticate: Basic realm=\"" + sch.realm + "\"")
+            else:
+                headers.push("WWW-Authenticate: Bearer realm=\"" + sch.name + "\"")
+            sim_last_headers = headers
+            sim_last_body = json.stringify({"error": "Unauthorized", "detail": eval_res.reason}, null, 2)
+            sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+            status_message = sim_last_reason
+            stop
+
+        auth_ctx = eval_res.auth
+
+        local req_roles = split_csv(route.roles)
+        if req_roles.length > 0:
+            local role_ok = false
+            for rr in req_roles:
+                if auth_ctx.roles.includes(rr):
+                    role_ok = true
+            if !role_ok:
+                sim_last_status = 403
+                sim_last_reason = "403 Forbidden — caller \"" + auth_ctx.sub + "\" lacks required role (" + req_roles.join(" or ") + ")"
+                sim_last_headers = headers
+                sim_last_body = json.stringify({"error": "Forbidden", "required_roles": req_roles, "caller_roles": auth_ctx.roles}, null, 2)
+                sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+                status_message = sim_last_reason
+                stop
+
+        local req_scopes = split_csv(route.scopes)
+        if req_scopes.length > 0:
+            local missing_scopes = []
+            for rs in req_scopes:
+                if !auth_ctx.scopes.includes(rs):
+                    missing_scopes.push(rs)
+            if missing_scopes.length > 0:
+                sim_last_status = 403
+                sim_last_reason = "403 Forbidden — caller \"" + auth_ctx.sub + "\" missing scope(s): " + missing_scopes.join(", ")
+                sim_last_headers = headers
+                sim_last_body = json.stringify({"error": "Forbidden", "missing_scopes": missing_scopes, "caller_scopes": auth_ctx.scopes}, null, 2)
+                sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+                status_message = sim_last_reason
+                stop
+
+    local rl_active = false
+    local rl_lim = rate_limit_requests
+    local rl_win = rate_limit_window
+    local rl_k = rate_limit_key
+    if route.rl_mode == "custom":
+        rl_active = true
+        rl_lim = route.rl_requests
+        rl_win = route.rl_window
+        rl_k = route.rl_key
+    else if route.rl_mode == "inherit" and rate_limit_enabled:
+        rl_active = true
+
+    if rl_active:
+        local key_id = rl_k == "auth" ? (auth_ctx.sub != "" ? auth_ctx.sub : "anon") : (rl_k == "global" ? "global" : "127.0.0.1")
+        local bkey = route.id + "::" + key_id
+        local next_buckets = json.parse(json.stringify(sim_buckets))
+        local used = (next_buckets[bkey] ?? 0) + 1
+        next_buckets[bkey] = used
+        sim_buckets = next_buckets
+        local rem = used > rl_lim ? 0 : (rl_lim - used)
+        headers.push("X-RateLimit-Limit: " + rl_lim)
+        headers.push("X-RateLimit-Remaining: " + rem)
+        headers.push("X-RateLimit-Window: " + rl_win)
+        if used > rl_lim:
+            headers.push("Retry-After: " + rl_win)
+            sim_last_status = 429
+            sim_last_reason = "429 Too Many Requests — exceeded " + rl_lim + " req/" + rl_win + "s bucket (" + key_id + ")"
+            sim_last_headers = headers
+            sim_last_body = json.stringify({"error": "Too Many Requests", "limit": rl_lim, "window": rl_win, "retry_after": rl_win}, null, 2)
+            sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+            status_message = sim_last_reason
+            stop
+
+    if cors_mode == "all":
+        headers.push("Access-Control-Allow-Origin: *")
+    else if cors_mode == "origins":
+        local origs = split_csv(cors_origins)
+        if origs.length > 0:
+            headers.push("Access-Control-Allow-Origin: " + origs[0])
+
+    local handled = eval_route_handler(route, auth_ctx, sim_body)
+    headers.push(handled.is_json ? "Content-Type: application/json" : "Content-Type: text/plain; charset=utf-8")
+    sim_last_status = handled.status
+    sim_last_reason = sim_last_status + " OK — " + (auth_ctx.authenticated ? ("authenticated via " + auth_ctx.scheme + " (" + auth_ctx.sub + ")") : "public route")
+    sim_last_headers = headers
+    sim_last_body = handled.text
+    sim_last_auth_json = json.stringify(auth_ctx, null, 2)
+    status_message = sim_last_reason

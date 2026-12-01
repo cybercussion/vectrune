@@ -1,0 +1,382 @@
+@Style/api_studio
+
+tokens:
+    bg_canvas = #f6f8fa
+    bg_surface = #ffffff
+    bg_subtle = #f1f5f9
+    bg_hover = #f8fafc
+    border_soft = #e2e8f0
+    border_strong = #cbd5e1
+    ink_primary = #0f172a
+    ink_secondary = #475569
+    ink_muted = #64748b
+    brand = #0f766e
+    brand_dark = #115e59
+    brand_tint = #f0fdfa
+    brand_border = #99f6e4
+    code_bg = #0f172a
+    code_surface = #1e293b
+    code_border = #334155
+    code_ink = #e2e8f0
+    danger = #dc2626
+    danger_tint = #fef2f2
+
+rules:
+    *:
+        box-sizing = border-box
+
+    html, body:
+        margin = 0
+        padding = 0
+        height = 100%
+        background = {bg_canvas}
+        color = {ink_primary}
+        font-family = -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif
+        -webkit-font-smoothing = antialiased
+
+    .wb-shell:
+        min-height = 100vh
+        display = flex
+        flex-direction = column
+        background = {bg_canvas}
+        color = {ink_primary}
+
+    .wb-topbar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.5rem 0.75rem
+        padding = 0.52rem 0.85rem
+        background = {bg_surface}
+        border-bottom = 1px solid {border_soft}
+
+    .wb-brand-group:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.45rem
+
+    .wb-logo-mark:
+        width = 30px
+        height = 30px
+        border-radius = 8px
+        background = {brand}
+        color = #ffffff
+        font-size = 0.68rem
+        font-weight = 800
+        letter-spacing = 0.4px
+        display = flex
+        align-items = center
+        justify-content = center
+        flex-shrink = 0
+
+    .wb-title-row:
+        display = flex
+        align-items = center
+        gap = 0.4rem
+
+    .wb-title:
+        margin = 0
+        font-size = 0.96rem
+        font-weight = 700
+        color = {ink_primary}
+        letter-spacing = -0.01em
+
+    .wb-pill-rest:
+        font-size = 0.64rem
+        font-weight = 700
+        padding = 0.14rem 0.45rem
+        border-radius = 999px
+        background = {brand_tint}
+        border = 1px solid {brand_border}
+        color = {brand}
+
+    .wb-pill-next:
+        font-size = 0.64rem
+        font-weight = 600
+        padding = 0.14rem 0.45rem
+        border-radius = 999px
+        background = {bg_subtle}
+        border = 1px solid {border_soft}
+        color = {ink_muted}
+
+    .wb-divider:
+        width = 1px
+        height = 22px
+        background = {border_soft}
+
+    .wb-app-field, .wb-example-picker:
+        display = inline-flex
+        align-items = center
+        gap = 0.35rem
+        background = {bg_canvas}
+        border = 1px solid {border_soft}
+        border-radius = 8px
+        padding = 0.2rem 0.45rem
+
+    .wb-app-prefix:
+        font-size = 0.72rem
+        font-weight = 700
+        color = {brand}
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-app-input:
+        border = none
+        background = transparent
+        color = {ink_primary}
+        font-size = 0.8rem
+        font-weight = 600
+        width = 128px
+        padding = 0.14rem 0.15rem
+        font-family = inherit
+
+    .wb-app-input:focus:
+        outline = none
+
+    .wb-preset-select:
+        padding = 0.14rem 0.2rem
+        border = none
+        background = transparent
+        color = {ink_primary}
+        font-size = 0.76rem
+        font-weight = 600
+        font-family = inherit
+        max-width = 200px
+        cursor = pointer
+
+    .wb-preset-select:focus:
+        outline = none
+
+    .wb-top-actions:
+        display = flex
+        align-items = center
+        gap = 0.4rem
+        flex-wrap = wrap
+
+    button:
+        font-family = inherit
+
+    .wb-btn-primary, .wb-btn-subtle, .wb-btn-icon, .wb-btn-danger, .wb-btn-ghost-danger, .wb-btn-add, .wb-btn-try, .wb-btn-chip, .wb-btn-code:
+        border-radius = 8px
+        font-weight = 600
+        cursor = pointer
+        transition = all 0.14s ease
+        display = inline-flex
+        align-items = center
+        justify-content = center
+        gap = 0.35rem
+        white-space = nowrap
+
+    .wb-btn-primary:
+        padding = 0.42rem 0.85rem
+        font-size = 0.78rem
+        background = {brand}
+        border = 1px solid {brand}
+        color = #ffffff
+
+    .wb-btn-primary:hover:
+        background = {brand_dark}
+        border-color = {brand_dark}
+
+    .wb-btn-try:
+        padding = 0.42rem 0.85rem
+        font-size = 0.78rem
+        background = #ecfdf5
+        border = 1px solid #6ee7b7
+        color = #047857
+
+    .wb-btn-try:hover:
+        background = #059669
+        border-color = #059669
+        color = #ffffff
+
+    .wb-btn-subtle:
+        padding = 0.4rem 0.75rem
+        font-size = 0.77rem
+        background = {bg_surface}
+        border = 1px solid {border_strong}
+        color = {ink_primary}
+
+    .wb-btn-subtle:hover:
+        background = {bg_subtle}
+        border-color = #94a3b8
+
+    .wb-btn-subtle.active:
+        background = {brand_tint}
+        border-color = {brand_border}
+        color = {brand}
+
+    .wb-btn-icon:
+        padding = 0.38rem 0.62rem
+        font-size = 0.76rem
+        background = transparent
+        border = 1px solid {border_soft}
+        color = {ink_secondary}
+
+    .wb-btn-icon:hover:not(:disabled):
+        background = {bg_subtle}
+        color = {ink_primary}
+
+    .wb-btn-icon:disabled:
+        opacity = 0.4
+        cursor = default
+
+    .wb-btn-add:
+        padding = 0.32rem 0.65rem
+        font-size = 0.74rem
+        background = {brand_tint}
+        border = 1px solid {brand_border}
+        color = {brand}
+
+    .wb-btn-add:hover:
+        background = {brand}
+        border-color = {brand}
+        color = #ffffff
+
+    .wb-btn-danger:
+        padding = 0.38rem 0.72rem
+        font-size = 0.76rem
+        background = {danger_tint}
+        border = 1px solid #fecaca
+        color = {danger}
+
+    .wb-btn-danger:hover:
+        background = {danger}
+        border-color = {danger}
+        color = #ffffff
+
+    .wb-btn-ghost-danger:
+        padding = 0.24rem 0.52rem
+        font-size = 0.72rem
+        background = transparent
+        border = 1px solid transparent
+        color = {ink_muted}
+
+    .wb-btn-ghost-danger:hover:
+        background = {danger_tint}
+        border-color = #fecaca
+        color = {danger}
+
+    .wb-btn-chip:
+        padding = 0.24rem 0.56rem
+        font-size = 0.72rem
+        background = {bg_subtle}
+        border = 1px solid {border_soft}
+        color = {ink_secondary}
+
+    .wb-btn-chip:hover:
+        border-color = {brand}
+        color = {brand}
+
+    .wb-stepbar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.5rem 1rem
+        padding = 0.45rem 1rem
+        background = {bg_surface}
+        border-bottom = 1px solid {border_soft}
+
+    .wb-tabs:
+        display = flex
+        align-items = center
+        gap = 0.3rem
+        flex-wrap = wrap
+
+    .wb-tab:
+        display = inline-flex
+        align-items = center
+        gap = 0.45rem
+        padding = 0.42rem 0.78rem
+        border-radius = 8px
+        border = 1px solid transparent
+        background = transparent
+        color = {ink_secondary}
+        font-size = 0.8rem
+        font-weight = 600
+        cursor = pointer
+        transition = all 0.14s ease
+
+    .wb-tab:hover:
+        background = {bg_subtle}
+        color = {ink_primary}
+
+    .wb-tab.active:
+        background = {brand_tint}
+        border-color = {brand_border}
+        color = {brand_dark}
+
+    .wb-tab-num:
+        width = 18px
+        height = 18px
+        border-radius = 999px
+        background = {bg_subtle}
+        color = {ink_muted}
+        font-size = 0.68rem
+        font-weight = 700
+        display = inline-flex
+        align-items = center
+        justify-content = center
+
+    .wb-tab.active .wb-tab-num:
+        background = {brand}
+        color = #ffffff
+
+    .wb-tab-count:
+        font-size = 0.7rem
+        font-weight = 700
+        padding = 0.08rem 0.42rem
+        border-radius = 999px
+        background = {bg_subtle}
+        color = {ink_muted}
+
+    .wb-tab.active .wb-tab-count:
+        background = #ccfbf1
+        color = {brand_dark}
+
+    .wb-tab-try:
+        margin-left = 0.25rem
+        border-color = #d1fae5
+        background = #f0fdf4
+        color = #047857
+
+    .wb-tab-try:hover:
+        background = #dcfce7
+
+    .wb-tab-try.active:
+        background = #059669
+        border-color = #059669
+        color = #ffffff
+
+    .wb-try-dot:
+        width = 7px
+        height = 7px
+        border-radius = 999px
+        background = #10b981
+
+    .wb-tab-try.active .wb-try-dot:
+        background = #ffffff
+
+    .wb-status-bar:
+        display = flex
+        align-items = center
+        gap = 0.65rem
+        font-size = 0.75rem
+        color = {ink_muted}
+
+    .wb-posture-summary:
+        font-weight = 700
+        color = {brand}
+        background = {brand_tint}
+        border = 1px solid {brand_border}
+        padding = 0.16rem 0.55rem
+        border-radius = 999px
+        font-size = 0.71rem
+
+    .wb-status-msg:
+        max-width = 360px
+        overflow = hidden
+        text-overflow = ellipsis
+        white-space = nowrap

@@ -1,0 +1,43 @@
+@Component/ApiStudioHeader
+view:
+    header .wb-topbar:
+        div .wb-brand-group:
+            div .wb-logo-mark "API"
+            div .wb-brand-copy:
+                div .wb-title-row:
+                    h1 .wb-title "Rune API Studio"
+                    span .wb-pill-rest "REST"
+                    span .wb-pill-next "GraphQL · Next"
+            span .wb-divider ""
+            label .wb-app-field for=as-app-name:
+                span .wb-app-prefix "@App"
+                input #as-app-name .wb-app-input type=text maxlength=48 value="{app_name}" data-preserve-draft=true on_input="setAppName(this.value)" aria-label="API name"
+            label .wb-example-picker for=as-example-select:
+                span .wb-app-prefix "Example"
+                select #as-example-select .wb-preset-select aria-label="Choose API example or saved project" change="openSavedOrPreset(this.value)":
+                    optgroup label="Built-in Examples":
+                        option value=hello_world selected="{selected_preset == 'hello_world'}" "Hello World (Simple REST)"
+                        option value=secure_orders selected="{selected_preset == 'secure_orders'}" "Secure Orders (JWT + OAuth2 + API Key)"
+                        option value=saas_multi_auth selected="{selected_preset == 'saas_multi_auth'}" "SaaS Gateway (Basic + Key + Bearer + Cookie)"
+                        option value=webhook_gateway selected="{selected_preset == 'webhook_gateway'}" "Webhook Gateway (HMAC-SHA256 + Bearer)"
+                        option value=blank_rest selected="{selected_preset == 'blank_rest'}" "Minimal Auth Starter (JWT + Items)"
+                    if saved_apis.length > 0:
+                        optgroup label="Saved in Browser":
+                            for entry in saved_apis:
+                                option value="{entry.id}" selected="{selected_preset == entry.id}" "{entry.name}"
+
+        div .wb-top-actions:
+            button .wb-btn-icon type=button disabled="{!can_undo}" click="undoApiEdit" aria-label="Undo" "Undo"
+            button .wb-btn-icon type=button disabled="{!can_redo}" click="redoApiEdit" aria-label="Redo" "Redo"
+            button .wb-btn-subtle type=button click="saveApiToStorage" "Save"
+            button .wb-btn-subtle {.active when show_code_panel} type=button click="toggleCodePanel":
+                if show_code_panel:
+                    "Hide Code"
+                if !show_code_panel:
+                    "Show Code"
+            button .wb-btn-primary type=button click="downloadRuneSource" "Export .rune"
+            button .wb-btn-icon type=button click="toggleFullscreen" aria-label="Toggle fullscreen":
+                if is_fullscreen:
+                    "Exit"
+                if !is_fullscreen:
+                    "Expand"

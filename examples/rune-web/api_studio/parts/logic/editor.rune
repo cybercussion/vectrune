@@ -1,0 +1,455 @@
+@Logic/api_studio
+
+func api_history_keys():
+    return ["project_id", "app_name", "app_version", "app_port", "swagger_enabled", "cors_mode", "cors_origins", "default_auth", "rate_limit_enabled", "rate_limit_requests", "rate_limit_window", "rate_limit_key", "auth_schemes", "schemas", "routes", "selected_auth_id", "selected_schema_id", "selected_route_id"]
+
+func capture_api_snapshot(pid, aname, aver, aport, aswag, acors_m, acors_o, adef, arl_on, arl_r, arl_w, arl_k, alist, slist, rlist):
+    return {"project_id": pid, "app_name": aname, "app_version": aver, "app_port": aport, "swagger_enabled": aswag, "cors_mode": acors_m, "cors_origins": acors_o, "default_auth": adef, "rate_limit_enabled": arl_on, "rate_limit_requests": arl_r, "rate_limit_window": arl_w, "rate_limit_key": arl_k, "auth_schemes": deep_clone(alist), "schemas": deep_clone(slist), "routes": deep_clone(rlist)}
+
+action pushApiUndo:
+    history.checkpoint(api_history_keys(), 40)
+
+action applyApiSnapshot(snap):
+    project_id = snap.project_id ?? "custom_api"
+    app_name = snap.app_name ?? "MyRestAPI"
+    app_version = snap.app_version ?? "1.0.0"
+    app_port = clamp(round(to_number(snap.app_port, 8080)), 1, 65535)
+    swagger_enabled = snap.swagger_enabled != false
+    cors_mode = snap.cors_mode ?? "off"
+    cors_origins = snap.cors_origins ?? ""
+    default_auth = snap.default_auth ?? "none"
+    rate_limit_enabled = snap.rate_limit_enabled == true
+    rate_limit_requests = clamp(round(to_number(snap.rate_limit_requests, 60)), 1, 100000)
+    rate_limit_window = clamp(round(to_number(snap.rate_limit_window, 60)), 1, 86400)
+    rate_limit_key = snap.rate_limit_key ?? "ip"
+    auth_schemes = deep_clone(snap.auth_schemes ?? [])
+    schemas = deep_clone(snap.schemas ?? [])
+    routes = deep_clone(snap.routes ?? [])
+    selected_auth_id = auth_schemes.length > 0 ? auth_schemes[0].id : 0
+    selected_schema_id = schemas.length > 0 ? schemas[0].id : 0
+    selected_route_id = routes.length > 1 ? routes[1].id : (routes.length > 0 ? routes[0].id : 0)
+    show_add_auth_picker = false
+    sim_buckets = {}
+    sim_last_status = 0
+    sim_last_headers = []
+    sim_last_body = ""
+    sim_last_auth_json = ""
+    if routes.length > 0:
+        local target_r = routes.length > 1 ? routes[1] : routes[0]
+        call selectSimRoute target_r.id
+
+action initApiStudio:
+    saved_apis = storage.get("rune_api_studio_library")
+    if saved_apis == null:
+        saved_apis = []
+    local requested = storage.get("rune_api_studio_preset")
+    if requested != null and requested != "":
+        storage.set("rune_api_studio_preset", "")
+    local initial_key = (requested == "hello_world" or requested == "saas_multi_auth" or requested == "webhook_gateway" or requested == "blank_rest" or requested == "secure_orders") ? requested : "secure_orders"
+    local preset = build_api_preset(initial_key)
+    selected_preset = initial_key
+    call applyApiSnapshot preset
+    status_message = initial_key == "hello_world" ? "Loaded Hello World starter — add an @Authentication method anytime." : ("Loaded " + app_name + " (JWT + OAuth2 + API Key + RBAC + Rate Limit).")
+
+action selectPreset(key):
+    call pushApiUndo
+    local preset = build_api_preset(key)
+    selected_preset = key
+    call applyApiSnapshot preset
+    status_message = "Loaded example: " + app_name
+
+action openSavedOrPreset(key):
+    match key:
+        "hello_world", "secure_orders", "saas_multi_auth", "webhook_gateway", "blank_rest":
+            call selectPreset key
+        else:
+            for entry in saved_apis:
+                if entry.id == key:
+                    local stored = storage.get("rune_api_studio_doc_" + key)
+                    if stored != null:
+                        call pushApiUndo
+                        selected_preset = key
+                        call applyApiSnapshot stored
+                        status_message = "Loaded saved API: " + app_name
+
+action saveApiToStorage:
+    local safe_raw = sanitize_ident(app_name, "api")
+    local safe_id = safe_raw.toLowerCase()
+    project_id = safe_id
+    local snap = capture_api_snapshot(project_id, app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
+    storage.set("rune_api_studio_doc_" + safe_id, snap)
+    local next_lib = saved_apis.filter(item => item.id != safe_id)
+    next_lib.unshift({"id": safe_id, "name": app_name})
+    saved_apis = next_lib
+    storage.set("rune_api_studio_library", saved_apis)
+    status_message = "Saved " + app_name + " to browser storage."
+
+action undoApiEdit:
+    if !history.can_undo:
+        stop
+    history.undo()
+    status_message = "Undid last change."
+
+action redoApiEdit:
+    if !history.can_redo:
+        stop
+    history.redo()
+    status_message = "Redid change."
+
+action toggleFullscreen:
+    fullscreen.toggle()
+    is_fullscreen = !is_fullscreen
+    status_message = is_fullscreen ? "Entered fullscreen workspace" : "Exited fullscreen workspace"
+
+action toggleCodePanel:
+    show_code_panel = !show_code_panel
+
+action toggleAddAuthPicker:
+    show_add_auth_picker = !show_add_auth_picker
+
+action setActiveSection(sec):
+    active_section = sec
+    show_add_auth_picker = false
+
+action selectAuth(id):
+    selected_auth_id = to_number(id, selected_auth_id)
+    active_section = "auth"
+
+action selectSchema(id):
+    selected_schema_id = to_number(id, selected_schema_id)
+    active_section = "schema"
+
+action selectRoute(id):
+    selected_route_id = to_number(id, selected_route_id)
+    active_section = "route"
+
+action openRouteInSimulator(id):
+    call selectSimRoute id
+    active_section = "simulator"
+    call runSimRequest
+
+action setAppName(val):
+    app_name = val
+
+action setAppVersion(val):
+    app_version = val
+
+action setAppPort(val):
+    app_port = clamp(round(to_number(val, 8080)), 1, 65535)
+
+action toggleSwagger:
+    swagger_enabled = !swagger_enabled
+
+action setCorsMode(val):
+    cors_mode = val
+
+action setCorsOrigins(val):
+    cors_origins = val
+
+action setDefaultAuth(val):
+    call pushApiUndo
+    default_auth = val
+    status_message = val == "none" ? "Default auth disabled (routes opt in)." : ("Default auth set to " + val)
+
+action toggleRateLimit:
+    call pushApiUndo
+    rate_limit_enabled = !rate_limit_enabled
+
+action setRateLimitRequests(val):
+    rate_limit_requests = clamp(round(to_number(val, 60)), 1, 100000)
+
+action setRateLimitWindow(val):
+    rate_limit_window = clamp(round(to_number(val, 60)), 1, 86400)
+
+action setRateLimitKey(val):
+    rate_limit_key = val
+
+action setNewAuthType(val):
+    new_auth_type = val
+
+action addAuthScheme(kind):
+    call pushApiUndo
+    local stype = (kind ?? new_auth_type)
+    local id = next_id
+    next_id += 1
+    local base_name = "Auth" + id
+    local cfg = {}
+    match stype:
+        "jwt":
+            base_name = "JWTAuth" + id
+            cfg = {"algorithm": "HS256", "secret": "change-me-secret", "issuer": "api.example.com", "audience": "api-clients", "token_endpoint": "/auth/token", "entries": [{"k": "demo", "v": "demo-pass", "roles": "user", "scopes": "read"}]}
+        "oauth2":
+            base_name = "OAuth2Auth" + id
+            cfg = {"issuer": "https://idp.example.com", "audience": "api-clients", "authorization_url": "https://idp.example.com/oauth/authorize", "token_url": "https://idp.example.com/oauth/token", "entries": [{"k": "oauth_tok_demo", "v": "oauth-client", "roles": "service", "scopes": "read"}]}
+        "api_key":
+            base_name = "ApiKeyAuth" + id
+            cfg = {"header": "X-API-Key", "entries": [{"k": "pk_live_demo_" + id, "v": "partner-" + id, "roles": "partner", "scopes": "read"}]}
+        "basic":
+            base_name = "BasicAuth" + id
+            cfg = {"realm": "Vectrune API", "entries": [{"k": "admin", "v": "admin-pass", "roles": "admin", "scopes": "read, write"}]}
+        "bearer":
+            base_name = "BearerAuth" + id
+            cfg = {"entries": [{"k": "tok_service_" + id, "v": "worker-" + id, "roles": "service", "scopes": "read"}]}
+        "hmac":
+            base_name = "WebhookHmac" + id
+            cfg = {"header": "X-Webhook-Signature", "secret": "whsec_demo_" + id, "prefix": "sha256=", "encoding": "hex", "sub": "webhook-" + id, "roles": "webhook", "scopes": "webhooks:ingest"}
+        "cookie":
+            base_name = "SessionCookie" + id
+            cfg = {"cookie_name": "vectrune_session", "secret": "cookie-hmac-secret", "entries": [{"k": "sess_demo_" + id, "v": "user-" + id, "roles": "member", "scopes": "read"}]}
+    local created = make_auth_scheme(id, base_name, stype, cfg)
+    local next_list = json.parse(json.stringify(auth_schemes))
+    next_list.push(created)
+    auth_schemes = next_list
+    selected_auth_id = id
+    active_section = "auth"
+    show_add_auth_picker = false
+    status_message = "Added @Authentication/" + base_name + " (" + stype + ")"
+
+action deleteSelectedAuth:
+    if selected_auth == null:
+        stop
+    call pushApiUndo
+    local removed_name = selected_auth.name
+    auth_schemes = auth_schemes.filter(a => a.id != selected_auth_id)
+    if default_auth == removed_name:
+        default_auth = auth_schemes.length > 0 ? auth_schemes[0].name : "none"
+    local next_routes = json.parse(json.stringify(routes))
+    for r in next_routes:
+        r.auth_schemes = (r.auth_schemes ?? []).filter(n => n != removed_name)
+    routes = next_routes
+    selected_auth_id = auth_schemes.length > 0 ? auth_schemes[0].id : 0
+    status_message = "Removed @Authentication/" + removed_name
+
+action updateAuthField(pair):
+    local field = pair[0]
+    local val = pair[1]
+    local next_list = json.parse(json.stringify(auth_schemes))
+    local old_name = ""
+    local new_name = ""
+    for a in next_list:
+        if a.id == selected_auth_id:
+            if field == "name":
+                old_name = a.name
+                new_name = sanitize_ident(val, a.name)
+                a.name = new_name
+            else if field == "leeway" or field == "expiration":
+                a[field] = round(to_number(val, 0))
+            else:
+                a[field] = val
+    auth_schemes = next_list
+    if old_name != "" and new_name != "" and old_name != new_name:
+        if default_auth == old_name:
+            default_auth = new_name
+        local next_routes = json.parse(json.stringify(routes))
+        for r in next_routes:
+            local mapped = []
+            for n in (r.auth_schemes ?? []):
+                mapped.push(n == old_name ? new_name : n)
+            r.auth_schemes = mapped
+        routes = next_routes
+
+action setNewCredA(val):
+    new_cred_a = val
+
+action setNewCredB(val):
+    new_cred_b = val
+
+action setNewCredRoles(val):
+    new_cred_roles = val
+
+action setNewCredScopes(val):
+    new_cred_scopes = val
+
+action addAuthEntry:
+    if selected_auth == null:
+        stop
+    local ka = new_cred_a.trim()
+    if ka == "":
+        status_message = "Enter a username, key, or token before adding."
+        stop
+    call pushApiUndo
+    local next_list = json.parse(json.stringify(auth_schemes))
+    for a in next_list:
+        if a.id == selected_auth_id:
+            local ent = a.entries ?? []
+            ent.push({"k": ka, "v": (new_cred_b.trim() != "" ? new_cred_b.trim() : "subject"), "roles": new_cred_roles.trim(), "scopes": new_cred_scopes.trim()})
+            a.entries = ent
+    auth_schemes = next_list
+    new_cred_a = ""
+    new_cred_b = ""
+    status_message = "Added credential entry to @" + sel_auth_name
+
+action removeAuthEntry(key_val):
+    if selected_auth == null:
+        stop
+    call pushApiUndo
+    local next_list = json.parse(json.stringify(auth_schemes))
+    for a in next_list:
+        if a.id == selected_auth_id:
+            a.entries = (a.entries ?? []).filter(e => e.k != key_val)
+    auth_schemes = next_list
+    status_message = "Removed credential entry."
+
+action addSchema:
+    call pushApiUndo
+    local id = next_id
+    next_id += 1
+    local created = make_schema(id, "Resource" + id, [{"name": "id", "type": "string"}, {"name": "title", "type": "string"}])
+    local next_list = json.parse(json.stringify(schemas))
+    next_list.push(created)
+    schemas = next_list
+    selected_schema_id = id
+    active_section = "schema"
+    status_message = "Added @Schema/Resource" + id
+
+action deleteSelectedSchema:
+    if selected_schema == null:
+        stop
+    call pushApiUndo
+    local removed = selected_schema.name
+    schemas = schemas.filter(s => s.id != selected_schema_id)
+    selected_schema_id = schemas.length > 0 ? schemas[0].id : 0
+    status_message = "Deleted @Schema/" + removed
+
+action renameSelectedSchema(val):
+    local next_list = json.parse(json.stringify(schemas))
+    for s in next_list:
+        if s.id == selected_schema_id:
+            s.name = sanitize_ident(val, s.name)
+    schemas = next_list
+
+action setNewFieldName(val):
+    new_field_name = val
+
+action setNewFieldType(val):
+    new_field_type = val
+
+action addSchemaField:
+    if selected_schema == null:
+        stop
+    local fname = sanitize_ident(new_field_name, "")
+    if fname == "":
+        status_message = "Enter a valid field name first."
+        stop
+    call pushApiUndo
+    local next_list = json.parse(json.stringify(schemas))
+    for s in next_list:
+        if s.id == selected_schema_id:
+            local flds = s.fields ?? []
+            flds.push({"name": fname, "type": new_field_type})
+            s.fields = flds
+    schemas = next_list
+    new_field_name = ""
+    status_message = "Added field " + fname + " to @Schema/" + sel_schema_name
+
+action removeSchemaField(fname):
+    if selected_schema == null:
+        stop
+    call pushApiUndo
+    local next_list = json.parse(json.stringify(schemas))
+    for s in next_list:
+        if s.id == selected_schema_id:
+            s.fields = (s.fields ?? []).filter(f => f.name != fname)
+    schemas = next_list
+
+action addRoute:
+    call pushApiUndo
+    local id = next_id
+    next_id += 1
+    local created = make_route(id, "GET", "/resource-" + id, "inherit", [], "", "", "", "inherit", 30, 60, "ip", "return {\"caller\": auth.sub, \"scheme\": auth.scheme, \"ok\": true}")
+    local next_list = json.parse(json.stringify(routes))
+    next_list.push(created)
+    routes = next_list
+    selected_route_id = id
+    active_section = "route"
+    status_message = "Added @Route/GET /resource-" + id
+
+action deleteSelectedRoute:
+    if selected_route == null:
+        stop
+    call pushApiUndo
+    routes = routes.filter(r => r.id != selected_route_id)
+    selected_route_id = routes.length > 0 ? routes[0].id : 0
+    status_message = "Deleted route."
+
+action updateRouteField(pair):
+    local field = pair[0]
+    local val = pair[1]
+    local next_list = json.parse(json.stringify(routes))
+    for r in next_list:
+        if r.id == selected_route_id:
+            if field == "rl_requests":
+                r.rl_requests = clamp(round(to_number(val, 20)), 1, 100000)
+            else if field == "rl_window":
+                r.rl_window = clamp(round(to_number(val, 60)), 1, 86400)
+            else:
+                r[field] = val
+    routes = next_list
+
+action toggleRouteAuthScheme(sname):
+    call pushApiUndo
+    local next_list = json.parse(json.stringify(routes))
+    for r in next_list:
+        if r.id == selected_route_id:
+            r.auth_mode = "custom"
+            local cur = r.auth_schemes ?? []
+            if cur.includes(sname):
+                r.auth_schemes = cur.filter(x => x != sname)
+            else:
+                cur.push(sname)
+                r.auth_schemes = cur
+    routes = next_list
+
+action applyRouteSnippet(kind):
+    local snippet = "return {\"ok\": true}"
+    match kind:
+        "auth_echo":
+            snippet = "return {\"sub\": auth.sub, \"scheme\": auth.scheme, \"roles\": auth.roles, \"scopes\": auth.scopes}"
+        "create_echo":
+            snippet = "return {\"created\": true, \"owner\": auth.sub, \"payload\": body}"
+        "patch_echo":
+            snippet = "return {\"updated\": id, \"actor\": auth.sub, \"changes\": body}"
+    call updateRouteField ["steps", snippet]
+    status_message = "Applied handler snippet."
+
+action setOutputTab(tab):
+    active_output_tab = tab
+    show_code_panel = true
+
+action setImportCode(val):
+    import_code = val
+
+action importApiRuneCode:
+    local res = parse_api_rune(import_code)
+    if (res.error ?? "") != "":
+        status_message = res.error
+        stop
+    call pushApiUndo
+    call applyApiSnapshot res.snapshot
+    active_output_tab = "rune"
+    active_section = "auth"
+    status_message = "Imported " + app_name + " (" + auth_schemes.length + " auth, " + schemas.length + " schemas, " + routes.length + " routes)."
+
+action copyRuneSource:
+    clipboard.copy(exported_rune)
+    status_message = "Copied generated .rune API to clipboard."
+
+action downloadRuneSource:
+    local safe_name = sanitize_ident(app_name, "api")
+    local fname = safe_name.toLowerCase() + ".rune"
+    download(fname, exported_rune)
+    status_message = "Downloaded " + fname
+
+action copyTestSuite:
+    clipboard.copy(exported_tests)
+    status_message = "Copied @Test suite to clipboard."
+
+action copyOpenApiJson:
+    clipboard.copy(exported_openapi)
+    status_message = "Copied OpenAPI 3.0 JSON to clipboard."
+
+action downloadOpenApiJson:
+    local safe_name = sanitize_ident(app_name, "api")
+    local fname = safe_name.toLowerCase() + ".openapi.json"
+    download(fname, exported_openapi)
+    status_message = "Downloaded " + fname

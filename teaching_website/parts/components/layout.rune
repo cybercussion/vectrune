@@ -37,6 +37,8 @@ view:
                     "music"           -> RuneStudioPage
                     "model-studio"    -> ModelStudioPage
                     "models"          -> ModelStudioPage
+                    "api-studio"      -> ApiStudioPage
+                    "api"             -> ApiStudioPage
                     "examples"        -> ExampleLab
                     "builtins"        -> BuiltinReferencePage
                     "rest_get"        -> RestGetPage

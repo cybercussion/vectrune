@@ -4,6 +4,21 @@ purpose:
   - shared knowledge source for AI and docs
   - stable reference layer between runtime behavior and rendered docs
 pages:
+  - id: runtime.rest-auth
+    path: runtime/rest-auth.md
+    kind: page
+    title: REST Authentication, Authorization, CORS, and Rate Limiting
+    audience: [ai, human]
+    sources:
+      - src/apps/rest/auth.rs
+      - src/apps/rest/mod.rs
+      - src/apps/rest/swagger/mod.rs
+      - src/apps/rest/swagger/single_route.rs
+      - src/apps/rest/swagger/crud.rs
+      - src/core/mod.rs
+      - src/cli/developer.rs
+      - tests/rest_auth_and_rate_limit.rs
+      - examples/rune-web/api_studio/api_studio.rune
   - id: runtime.dependency-kafka-roadmap
     path: runtime/dependency-kafka-roadmap.md
     kind: page

@@ -124,8 +124,22 @@ SiteMenu {
     learn = "Aprender"
     tools = "Herramientas"
     api_reference = "Referencia del lenguaje y la API"
-    showcase_title = "Creado con Vectrune"
-    showcase_description = "Descubre cómo se hicieron estos juegos y juégalos en tu navegador."
+    studios_title = "Crea directamente en tu navegador"
+    studios_description = "Tres estudios completos creados íntegramente en .rune declarativo — sin instalación."
+    studio_api_tag = "Nuevo · REST + Auth"
+    studio_api_title = "Rune API Studio"
+    studio_api_desc = "Diseña endpoints REST tipados, configura 7 esquemas nativos de autenticación (JWT, OAuth2, API Key, Basic, Bearer, HMAC, Cookie), RBAC/scopes y límites de tasa, pruébalos en vivo y exporta .rune + OpenAPI 3.0."
+    studio_api_cta = "Abrir API Studio →"
+    studio_model_tag = "Pixel 3D"
+    studio_model_title = "Rune Model Studio"
+    studio_model_desc = "Esculpe modelos Pixel 3D sólidos con bloques y formas analíticas, crea líneas de tiempo @Animation multiclip y exporta archivos .rune listos para compilar."
+    studio_model_cta = "Abrir Model Studio →"
+    studio_music_tag = "DAW 8-Bit"
+    studio_music_title = "Rune Studio"
+    studio_music_desc = "Compón bandas sonoras chiptune multipista en tu navegador con síntesis Web Audio en vivo, piano roll y exportación @Music en .rune."
+    studio_music_cta = "Abrir Rune Studio →"
+    showcase_title = "Mundos jugables creados con Vectrune"
+    showcase_description = "Cada juego se ejecuta en tu navegador desde código .rune legible: explora la fuente o empieza a jugar."
 }
 
 Header {
@@ -151,6 +165,7 @@ Hero {
     lead = "Crea API, páginas reactivas y demos con un solo lenguaje. Edita un ejemplo y ejecútalo en tu navegador."
     cta_primary = "Probar en el navegador"
     cta_secondary = "Instalar Vectrune"
+    preview_cta = "Crear en API Studio →"
     sidebar_title = "Por qué Vectrune"
     reason_1 = "Archivos .rune legibles"
     reason_2 = "Definiciones REST y GraphQL compactas"
@@ -211,11 +226,13 @@ LanguageTour {
     schema_desc = "Define la estructura y las reglas de validación para formas de solicitud o datos."
     route_title = "@Route/METHOD /path"
     route_desc = "Asigna una ruta HTTP a una secuencia de pasos en un bloque de ejecución."
+    auth_title = "@Authentication/Name"
+    auth_desc = "Protege rutas con JWT, OAuth2, API keys, Basic, Bearer, webhooks HMAC o cookies firmadas junto con roles y scopes."
     component_title = "@Component/Name y props"
     component_desc = "Define secciones de vista reutilizables con @Component/Name, luego pasa valores nombrados en cada sitio de invocación: MyComponent title=\"Hola\"."
     builtins_title = "Funciones incorporadas en run:"
     builtins_desc = "Usa funciones como parse-json, validate, respond y ayudas de memoria."
-    example_code = "#!RUNE\n\n@App\nname = API de Ejemplo\ntype = REST\nversion = 1.0\n\n@Route/GET /health\nrun:\n    log \"Verificación de salud\"\n    respond 200 \"OK\""
+    example_code = "#!RUNE\n\n@App\nname = API de Ejemplo\ntype = REST\nversion = 1.0\n\n@Route/GET /health\nrun:\n    log \"Verificación de salud\"\n    respond 200 \"OK\"\n"
 }
 Walkthrough {
     eyebrow = "Ejemplo guiado"
@@ -297,9 +314,10 @@ Examples {
 }
 WhatsNext {
     headline = "En qué estamos trabajando"
-    coming_1 = "Aplicaciones y juegos web pensados para móviles."
-    coming_2 = "Desarrollo del compilador nativo."
-    coming_3 = "Más trabajo en el lenguaje Rune y su comportamiento en los distintos entornos de ejecución."
+    roadmap_title = "Próximamente"
+    coming_1 = "Soporte GraphQL en Rune API Studio y seguridad TLS / mTLS declarativa."
+    coming_2 = "Aplicaciones Rune-Web y juegos Pixel 3D pensados para móviles."
+    coming_3 = "Evolución continua del compilador nativo, herramientas CLI y paridad entre entornos."
     releases_title = "Versiones publicadas"
 }
 Sandbox {
@@ -418,6 +436,8 @@ Nav {
     studio = "Rune Studio"
     pixel3d_tools = "Pixel 3D"
     model_studio = "Model Studio"
+    api_tools = "APIs"
+    api_studio = "API Studio"
 }
 
 Lab {
@@ -511,6 +531,25 @@ ModelStudio {
     instructions_title = "Cómo usar"
     instructions_sculpt = "Elige un preajuste o pulsa New Model. Cambia de herramienta con las teclas 1–6, arrastra los ejes 3D para mover o escalar piezas y activa ✦ en una muestra para darle brillo emisivo."
     instructions_animate = "Usa la barra Clips para cambiar o crear clips @Animation, copia y pega poses entre clips, ajusta Z, ángulo, inclinación, escala o disolución y descarga tu archivo .rune."
+}
+
+ApiStudio {
+    badge = "Constructor de APIs REST y Autenticación"
+    title = "Rune API Studio: Constructor visual de APIs REST y Auth"
+    description = "Diseña endpoints REST tipados, configura 7 esquemas nativos @Authentication con RBAC, scopes y límites de tasa, simula peticiones en vivo y exporta .rune válido + OpenAPI 3.0."
+    standalone = "Abrir en otra pestaña"
+    try_it = "Elige un preajuste, explora los 7 esquemas de autenticación (JWT, OAuth2, API Key, Basic, Bearer, HMAC, Cookie) y abre Auth & Rate Simulator para probar respuestas 401, 403, 200 y 429."
+    feature_auth_title = "7 esquemas nativos de @Authentication"
+    feature_auth_desc = "Configura JWT (HS/RS/ES/JWKS), OAuth 2.0 (introspección/OIDC), API Keys (cabecera o query), HTTP Basic (texto plano o sha256:), Bearer opaco, webhooks HMAC-SHA256 y cookies de sesión firmadas."
+    feature_rbac_title = "Multi-esquema OR, RBAC, Scopes y Rate Limit"
+    feature_rbac_desc = "Define @App default_auth, sobrescribe rutas con auth = none o [EsquemaA, EsquemaB], exige roles/scopes (403 Forbidden) y configura rate_limit global o por ruta (429 + Retry-After)."
+    feature_sim_title = "Simulador interactivo de Auth y Rate Limit"
+    feature_sim_desc = "Prueba cualquier ruta en el navegador con credenciales reales, inspecciona el contexto auth.* inyectado y el comando curl, y pulsa Burst 5x para comprobar las cabeceras 429."
+    feature_export_title = ".rune compilable, suite @Test y OpenAPI 3.0"
+    feature_export_desc = "Exporta código .rune listo para vectrune check y vectrune run, bloques @Test generados automáticamente y OpenAPI 3.0 JSON con components.securitySchemes, o importa un .rune existente."
+    instructions_title = "Cómo usar"
+    instructions_build = "Configura @App (puerto, CORS, default_auth, rate_limit global), crea esquemas @Authentication y modelos @Schema, y conecta rutas @Route (GET, POST, PUT, PATCH, DELETE, CRUD) con roles y scopes."
+    instructions_test = "Abre Auth & Rate Simulator para verificar 401 Unauthorized, 403 Forbidden, 200 OK y 429 Too Many Requests antes de exportar tu API .rune y el archivo OpenAPI 3.0."
 }
 
 Reference {

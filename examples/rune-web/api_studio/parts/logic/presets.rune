@@ -1,0 +1,234 @@
+@Logic/api_studio
+
+func make_auth_scheme(id, name, stype, cfg):
+    local entries = cfg.entries ?? []
+    return {"id": id, "name": name, "type": stype, "algorithm": cfg.algorithm ?? "HS256", "secret": cfg.secret ?? "", "public_key": cfg.public_key ?? "", "jwks_url": cfg.jwks_url ?? "", "issuer": cfg.issuer ?? "", "audience": cfg.audience ?? "", "leeway": cfg.leeway ?? 60, "expiration": cfg.expiration ?? 3600, "token_endpoint": cfg.token_endpoint ?? "", "roles_claim": cfg.roles_claim ?? "roles", "scopes_claim": cfg.scopes_claim ?? "scope", "introspection_url": cfg.introspection_url ?? "", "client_id": cfg.client_id ?? "", "client_secret": cfg.client_secret ?? "", "authorization_url": cfg.authorization_url ?? "", "token_url": cfg.token_url ?? "", "header": cfg.header ?? "X-API-Key", "query": cfg.query ?? "", "realm": cfg.realm ?? "Vectrune API", "prefix": cfg.prefix ?? "sha256=", "encoding": cfg.encoding ?? "hex", "cookie_name": cfg.cookie_name ?? "vectrune_session", "sub": cfg.sub ?? "webhook-sender", "roles": cfg.roles ?? "", "scopes": cfg.scopes ?? "", "entries": entries}
+
+func make_schema(id, name, fields):
+    return {"id": id, "name": name, "fields": fields}
+
+func make_route(id, method, path, auth_mode, auth_schemes, roles, scopes, expect, rl_mode, rl_requests, rl_window, rl_key, steps):
+    return {"id": id, "method": method, "path": path, "auth_mode": auth_mode, "auth_schemes": auth_schemes, "roles": roles, "scopes": scopes, "expect": expect, "rl_mode": rl_mode, "rl_requests": rl_requests, "rl_window": rl_window, "rl_key": rl_key, "steps": steps}
+
+func build_api_preset(key):
+    match key:
+        "hello_world":
+            local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "respond 200 \"OK\"")
+            local r2 = make_route(2, "GET", "/hello/{name}", "none", [], "", "", "", "inherit", 60, 60, "ip", "return {\"message\": \"Hello from Vectrune\", \"name\": name}")
+            local r3 = make_route(3, "POST", "/echo", "none", [], "", "", "", "inherit", 60, 60, "ip", "return {\"echo\": body}")
+            return {"project_id": "hello_world", "app_name": "ExampleAPI", "app_version": "1.0.0", "app_port": 3000, "swagger_enabled": true, "cors_mode": "all", "cors_origins": "", "default_auth": "none", "rate_limit_enabled": false, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [], "schemas": [], "routes": [r1, r2, r3]}
+
+        "saas_multi_auth":
+            local a1 = make_auth_scheme(1, "StaffBasic", "basic", {"realm": "SaaS Operations", "entries": [{"k": "ops", "v": "ops-secret", "roles": "admin, ops", "scopes": "metrics:read, billing:write"}, {"k": "viewer", "v": "view-only", "roles": "viewer", "scopes": "metrics:read"}]})
+            local a2 = make_auth_scheme(2, "PartnerKey", "api_key", {"header": "X-API-Key", "query": "api_key", "entries": [{"k": "pk_live_partner_01", "v": "partner-acme", "roles": "partner", "scopes": "metrics:read, events:write"}]})
+            local a3 = make_auth_scheme(3, "ServiceToken", "bearer", {"entries": [{"k": "svc_tok_billing_99", "v": "billing-worker", "roles": "service", "scopes": "billing:write"}]})
+            local a4 = make_auth_scheme(4, "WebSession", "cookie", {"cookie_name": "saas_session", "secret": "session-hmac-key-change-me", "entries": [{"k": "sess_demo_alice", "v": "alice@saas.io", "roles": "member", "scopes": "metrics:read"}]})
+            local s1 = make_schema(1, "MetricEvent", [{"name": "source", "type": "string"}, {"name": "value", "type": "number"}, {"name": "alert", "type": "bool"}])
+            local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "return {\"status\": \"ok\", \"service\": \"SaaSGateway\"}")
+            local r2 = make_route(2, "GET", "/metrics", "custom", ["StaffBasic", "PartnerKey", "WebSession"], "", "metrics:read", "", "inherit", 60, 60, "ip", "return {\"caller\": auth.sub, \"scheme\": auth.scheme, \"scopes\": auth.scopes}")
+            local r3 = make_route(3, "POST", "/events", "custom", ["PartnerKey"], "", "events:write", "MetricEvent", "custom", 30, 60, "auth", "return {\"accepted\": true, \"by\": auth.sub, \"event\": body}")
+            local r4 = make_route(4, "PATCH", "/billing/plan", "custom", ["StaffBasic", "ServiceToken"], "", "billing:write", "", "custom", 5, 60, "auth", "return {\"updated\": true, \"actor\": auth.sub, \"auth_type\": auth.type}")
+            return {"project_id": "saas_multi_auth", "app_name": "SaaSMultiAuthAPI", "app_version": "1.2.0", "app_port": 8080, "swagger_enabled": true, "cors_mode": "all", "cors_origins": "", "default_auth": "StaffBasic", "rate_limit_enabled": true, "rate_limit_requests": 100, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [a1, a2, a3, a4], "schemas": [s1], "routes": [r1, r2, r3, r4]}
+
+        "webhook_gateway":
+            local a1 = make_auth_scheme(1, "StripeWebhook", "hmac", {"header": "X-Webhook-Signature", "secret": "whsec_demo_signing_key", "prefix": "sha256=", "encoding": "hex", "sub": "stripe-events", "roles": "webhook", "scopes": "webhooks:ingest"})
+            local a2 = make_auth_scheme(2, "AdminBearer", "bearer", {"entries": [{"k": "adm_tok_super_secret", "v": "platform-admin", "roles": "admin", "scopes": "webhooks:admin, webhooks:read"}]})
+            local s1 = make_schema(1, "WebhookPayload", [{"name": "event_id", "type": "string"}, {"name": "kind", "type": "string"}])
+            local r1 = make_route(1, "POST", "/webhooks/payments", "custom", ["StripeWebhook"], "", "webhooks:ingest", "WebhookPayload", "custom", 120, 60, "ip", "return {\"verified\": true, \"sender\": auth.sub, \"payload\": body}")
+            local r2 = make_route(2, "GET", "/admin/deliveries", "custom", ["AdminBearer"], "admin", "webhooks:read", "", "inherit", 30, 60, "auth", "return {\"admin\": auth.sub, \"deliveries\": []}")
+            local r3 = make_route(3, "GET", "/status", "none", [], "", "", "", "none", 60, 60, "ip", "return {\"gateway\": \"online\"}")
+            return {"project_id": "webhook_gateway", "app_name": "WebhookGatewayAPI", "app_version": "1.0.0", "app_port": 8081, "swagger_enabled": true, "cors_mode": "off", "cors_origins": "", "default_auth": "AdminBearer", "rate_limit_enabled": true, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [a1, a2], "schemas": [s1], "routes": [r1, r2, r3]}
+
+        "blank_rest":
+            local a1 = make_auth_scheme(1, "AppJWT", "jwt", {"algorithm": "HS256", "secret": "replace-with-env-secret", "issuer": "starter-api", "audience": "starter-clients", "token_endpoint": "/auth/token", "entries": [{"k": "admin", "v": "change-me", "roles": "admin", "scopes": "items:read, items:write"}]})
+            local s1 = make_schema(1, "Item", [{"name": "id", "type": "string"}, {"name": "name", "type": "string"}])
+            local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "return {\"ok\": true}")
+            local r2 = make_route(2, "GET", "/items", "inherit", [], "", "items:read", "", "inherit", 60, 60, "ip", "return {\"user\": auth.sub, \"items\": []}")
+            local r3 = make_route(3, "POST", "/items", "inherit", [], "admin", "items:write", "Item", "inherit", 60, 60, "ip", "return {\"created\": body, \"by\": auth.sub}")
+            return {"project_id": "blank_rest", "app_name": "StarterRestAPI", "app_version": "0.1.0", "app_port": 8080, "swagger_enabled": true, "cors_mode": "all", "cors_origins": "", "default_auth": "AppJWT", "rate_limit_enabled": false, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [a1], "schemas": [s1], "routes": [r1, r2, r3]}
+
+        else:
+            local a1 = make_auth_scheme(1, "JWTAuth", "jwt", {"algorithm": "HS256", "secret": "orders-jwt-secret-change-me", "issuer": "orders.vectrune.dev", "audience": "orders-api", "leeway": 60, "expiration": 3600, "token_endpoint": "/auth/token", "entries": [{"k": "alice", "v": "alice-pass", "roles": "admin, editor", "scopes": "orders:read, orders:write, admin:audit"}, {"k": "bob", "v": "bob-pass", "roles": "viewer", "scopes": "orders:read"}]})
+            local a2 = make_auth_scheme(2, "OAuth2IdP", "oauth2", {"introspection_url": "", "jwks_url": "", "issuer": "https://idp.example.com", "audience": "orders-api", "authorization_url": "https://idp.example.com/oauth/authorize", "token_url": "https://idp.example.com/oauth/token", "entries": [{"k": "oauth_tok_checkout", "v": "checkout-client", "roles": "service", "scopes": "orders:read, orders:write"}]})
+            local a3 = make_auth_scheme(3, "PartnerKey", "api_key", {"header": "X-API-Key", "query": "", "entries": [{"k": "pk_orders_partner_77", "v": "partner-fulfillment", "roles": "partner", "scopes": "orders:read"}]})
+            local s1 = make_schema(1, "Order", [{"name": "id", "type": "string"}, {"name": "item", "type": "string"}, {"name": "amount", "type": "number"}])
+            local s2 = make_schema(2, "OrderPatch", [{"name": "status", "type": "string"}, {"name": "notes", "type": "string"}])
+            local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "return {\"status\": \"healthy\", \"auth\": auth.authenticated}")
+            local r2 = make_route(2, "GET", "/orders", "custom", ["JWTAuth", "OAuth2IdP", "PartnerKey"], "", "orders:read", "", "inherit", 60, 60, "ip", "return {\"caller\": auth.sub, \"scheme\": auth.scheme, \"roles\": auth.roles, \"orders\": []}")
+            local r3 = make_route(3, "POST", "/orders", "custom", ["JWTAuth", "OAuth2IdP"], "", "orders:write", "Order", "custom", 3, 60, "auth", "return {\"created\": true, \"owner\": auth.sub, \"order\": body}")
+            local r4 = make_route(4, "PATCH", "/orders/{id}", "inherit", [], "admin, editor", "orders:write", "OrderPatch", "inherit", 60, 60, "ip", "return {\"updated\": id, \"actor\": auth.sub, \"patch\": body}")
+            local r5 = make_route(5, "GET", "/admin/audit", "inherit", [], "admin", "admin:audit", "", "custom", 2, 60, "auth", "return {\"auditor\": auth.sub, \"scheme\": auth.scheme, \"events\": 14}")
+            return {"project_id": "secure_orders", "app_name": "SecureOrdersAPI", "app_version": "1.0.0", "app_port": 8080, "swagger_enabled": true, "cors_mode": "origins", "cors_origins": "https://app.example.com, http://localhost:3000", "default_auth": "JWTAuth", "rate_limit_enabled": true, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [a1, a2, a3], "schemas": [s1, s2], "routes": [r1, r2, r3, r4, r5]}
+
+func auth_type_description(stype):
+    match stype:
+        "jwt":
+            return "Verifies Bearer JWTs (HS256/384/512, RS256, ES256, or OIDC JWKS), checks iss/aud/exp, and optionally serves a token_endpoint."
+        "oauth2":
+            return "Validates OAuth2 Bearer access tokens via RFC 7662 introspection_url, JWKS/JWT verification, or local tokens map, and emits OpenAPI oauth2 flows."
+        "api_key":
+            return "Extracts API keys from a custom HTTP header (and optional query param) with constant-time matching and per-key sub/roles/scopes."
+        "basic":
+            return "Parses Authorization: Basic credentials with WWW-Authenticate realm challenge and supports plaintext or sha256: hashed passwords."
+        "bearer":
+            return "Validates opaque Authorization: Bearer service tokens with constant-time comparison and per-token roles/scopes."
+        "hmac":
+            return "Verifies HMAC-SHA256 request body signatures (hex or base64, optional sha256= prefix) for secure webhook ingestion."
+        "cookie":
+            return "Authenticates browser sessions from a Cookie header using HMAC-SHA256 signed cookies or a static token table."
+        else:
+            return "Custom authentication scheme."
+
+func auth_type_title(stype):
+    match stype:
+        "jwt":
+            return "JWT Bearer Token"
+        "oauth2":
+            return "OAuth 2.0 / OIDC"
+        "api_key":
+            return "API Key"
+        "basic":
+            return "HTTP Basic Auth"
+        "bearer":
+            return "Opaque Bearer Token"
+        "hmac":
+            return "HMAC-SHA256 Webhook"
+        "cookie":
+            return "Signed Session Cookie"
+        else:
+            return "Authentication Scheme"
+
+func auth_type_label(stype):
+    match stype:
+        "jwt":
+            return "JWT"
+        "oauth2":
+            return "OAuth2"
+        "api_key":
+            return "API Key"
+        "basic":
+            return "Basic"
+        "bearer":
+            return "Bearer"
+        "hmac":
+            return "HMAC"
+        "cookie":
+            return "Cookie"
+        else:
+            return "Auth"
+
+func route_auth_summary(route, def_auth):
+    if route == null:
+        return "None"
+    local eff = effective_route_auth_names(route, def_auth)
+    if eff.length == 0:
+        return "Public (no auth)"
+    return eff.join(" or ")
+
+func route_access_summary(route):
+    if route == null:
+        return "Any authenticated caller"
+    local r = (route.roles ?? "").trim()
+    local s = (route.scopes ?? "").trim()
+    if r == "" and s == "":
+        return "Any authenticated caller"
+    local parts = []
+    if r != "":
+        parts.push("roles: " + r)
+    if s != "":
+        parts.push("scopes: " + s)
+    return parts.join(" · ")
+
+func route_rl_summary(route, rl_enabled, rl_req, rl_win, rl_key):
+    if route == null:
+        return "Off"
+    if route.rl_mode == "none":
+        return "Exempt (unlimited)"
+    if route.rl_mode == "custom":
+        return route.rl_requests + " / " + route.rl_window + "s (" + route.rl_key + ")"
+    if rl_enabled:
+        return rl_req + " / " + rl_win + "s (" + rl_key + ")"
+    return "Off"
+
+func split_csv(raw):
+    local out = []
+    local text = (raw ?? "").trim()
+    if text == "":
+        return out
+    for part in text.split(","):
+        local p = part.trim()
+        if p != "":
+            out.push(p)
+    return out
+
+func effective_route_auth_names(route, def_auth):
+    if route == null:
+        return []
+    if route.auth_mode == "none":
+        return []
+    if route.auth_mode == "custom":
+        return route.auth_schemes ?? []
+    if (def_auth ?? "") != "" and def_auth != "none":
+        return [def_auth]
+    return []
+
+func count_protected_routes(rlist, def_auth):
+    local n = 0
+    for r in rlist:
+        local eff = effective_route_auth_names(r, def_auth)
+        if eff.length > 0:
+            n += 1
+    return n
+
+func build_auth_rows(alist, sel_id):
+    local out = []
+    for a in alist:
+        local badge = auth_type_label(a.type)
+        local is_sel = a.id == sel_id
+        local count = (a.entries ?? []).length
+        local meta = a.type == "hmac" ? (a.header ?? "X-Signature") : (count + " cred" + (count == 1 ? "" : "s"))
+        out.push({"id": a.id, "name": a.name, "badge": badge, "type": a.type, "meta": meta, "selected": is_sel})
+    return out
+
+func build_schema_rows(slist, sel_id):
+    local out = []
+    for s in slist:
+        local count = (s.fields ?? []).length
+        local is_sel = s.id == sel_id
+        out.push({"id": s.id, "name": s.name, "meta": count + " field" + (count == 1 ? "" : "s"), "selected": is_sel})
+    return out
+
+func build_route_rows(rlist, sel_id, def_auth):
+    local out = []
+    for r in rlist:
+        local eff = effective_route_auth_names(r, def_auth)
+        local lock_txt = eff.length > 0 ? eff.join(" | ") : "PUBLIC"
+        local is_pub = eff.length == 0
+        local is_sel = r.id == sel_id
+        local m_lower = r.method.toLowerCase()
+        out.push({"id": r.id, "method": r.method, "method_cls": "method-" + m_lower, "path": r.path, "lock": lock_txt, "is_public": is_pub, "selected": is_sel})
+    return out
+
+func build_route_scheme_toggles(alist, active_names):
+    local out = []
+    for a in alist:
+        local is_on = active_names.includes(a.name)
+        local badge = auth_type_label(a.type)
+        out.push({"name": a.name, "badge": badge, "active": is_on})
+    return out
+
+func describe_route_policy(route, def_auth, rl_enabled, rl_req, rl_win, rl_key):
+    if route == null:
+        return "Select a route to inspect its effective policy."
+    local eff = effective_route_auth_names(route, def_auth)
+    local auth_txt = eff.length > 0 ? ("Auth: " + eff.join(" OR ")) : "Auth: Public (no auth)"
+    local roles_txt = (route.roles ?? "").trim() != "" ? (" · Roles: [" + route.roles.trim() + "]") : ""
+    local scopes_txt = (route.scopes ?? "").trim() != "" ? (" · Scopes: [" + route.scopes.trim() + "]") : ""
+    local rl_txt = " · Rate Limit: off"
+    if route.rl_mode == "none":
+        rl_txt = " · Rate Limit: exempt (none)"
+    else if route.rl_mode == "custom":
+        rl_txt = " · Rate Limit: " + route.rl_requests + " req / " + route.rl_window + "s (key=" + route.rl_key + ")"
+    else if rl_enabled:
+        rl_txt = " · Rate Limit: " + rl_req + " req / " + rl_win + "s (key=" + rl_key + ", inherited)"
+    return route.method + " " + route.path + " — " + auth_txt + roles_txt + scopes_txt + rl_txt

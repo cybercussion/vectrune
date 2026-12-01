@@ -96,6 +96,7 @@ pub(crate) fn is_value_name(doc: &RuneDocument, ident: &str) -> bool {
     values_sections(doc).any(|section| section.kv.contains_key(root))
 }
 
+#[allow(dead_code)]
 pub fn extract_auth_configs(doc: &RuneDocument) -> HashMap<String, Section> {
     let mut auths = HashMap::new();
     for section in &doc.sections {
@@ -1201,7 +1202,34 @@ pub async fn execute_steps(
     body: Option<String>,
     path_params: Option<HashMap<String, String>>,
 ) -> (StatusCode, String) {
+    execute_steps_with_auth(state, steps, body, path_params, None).await
+}
+
+pub async fn execute_steps_with_auth(
+    state: AppState,
+    steps: Vec<Value>,
+    body: Option<String>,
+    path_params: Option<HashMap<String, String>>,
+    auth_json: Option<JsonValue>,
+) -> (StatusCode, String) {
     let mut ctx: Context = Context::new();
+
+    if let Some(auth_val) = auth_json {
+        ctx.insert("auth".to_string(), auth_val);
+    } else {
+        ctx.insert(
+            "auth".to_string(),
+            serde_json::json!({
+                "authenticated": false,
+                "scheme": "",
+                "type": "",
+                "sub": "",
+                "roles": [],
+                "scopes": [],
+                "claims": {}
+            }),
+        );
+    }
 
     // Store path params in context
     if let Some(params) = path_params {
@@ -1234,6 +1262,7 @@ pub async fn execute_steps(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+#[allow(dead_code)]
 pub async fn jwt_auth(
     req: Request<axum::body::Body>,
     next: Next,

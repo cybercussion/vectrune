@@ -1,0 +1,37 @@
+@Component/ApiOutputCabinet
+view:
+    aside .wb-code-drawer aria-label="Live generated code, OpenAPI, tests, and import":
+        div .wb-drawer-tabs:
+            button .wb-drawer-tab {.active when active_output_tab == 'rune'} type=button click="setOutputTab('rune')" "Rune"
+            button .wb-drawer-tab {.active when active_output_tab == 'openapi'} type=button click="setOutputTab('openapi')" "OpenAPI 3.0"
+            button .wb-drawer-tab {.active when active_output_tab == 'tests'} type=button click="setOutputTab('tests')" "@Test"
+            button .wb-drawer-tab {.active when active_output_tab == 'import'} type=button click="setOutputTab('import')" "Import"
+
+        if active_output_tab == 'rune':
+            div .wb-drawer-toolbar:
+                span .wb-drawer-hint "vectrune check & run ready"
+                div .wb-drawer-actions:
+                    button .wb-btn-code type=button click="copyRuneSource" "Copy"
+                    button .wb-btn-code .accent type=button click="downloadRuneSource" "Download"
+            pre .wb-drawer-pre tabindex=0 "{exported_rune}"
+
+        if active_output_tab == 'openapi':
+            div .wb-drawer-toolbar:
+                span .wb-drawer-hint "OpenAPI 3.0.3 · securitySchemes"
+                div .wb-drawer-actions:
+                    button .wb-btn-code type=button click="copyOpenApiJson" "Copy"
+                    button .wb-btn-code .accent type=button click="downloadOpenApiJson" "Download"
+            pre .wb-drawer-pre tabindex=0 "{exported_openapi}"
+
+        if active_output_tab == 'tests':
+            div .wb-drawer-toolbar:
+                span .wb-drawer-hint "Run with: vectrune test"
+                div .wb-drawer-actions:
+                    button .wb-btn-code type=button click="copyTestSuite" "Copy"
+            pre .wb-drawer-pre tabindex=0 "{exported_tests}"
+
+        if active_output_tab == 'import':
+            div .wb-import-drawer:
+                p .wb-drawer-hint "Paste an existing Vectrune REST .rune file to load its @App, @Authentication, @Schema, and @Route sections."
+                textarea #as-import-textarea .wb-import-area rows=14 data-preserve-draft=true placeholder="#!RUNE\n@App\nname = MyAPI\ntype = REST\nport = 8080\ndefault_auth = JWTAuth\n\n@Authentication/JWTAuth\ntype = jwt\nsecret = \"my-secret\"" on_input="setImportCode(this.value)" aria-label="Paste Rune REST API code" "{import_code}"
+                button .wb-btn-primary type=button click="importApiRuneCode" "Import & Parse .rune"

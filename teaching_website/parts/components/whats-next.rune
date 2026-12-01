@@ -2,14 +2,18 @@
 view:
     section #next .card:
         div .section-heading:
+            p .eyebrow "%i18n.Header.nav_next%"
             h2 "%i18n.WhatsNext.headline%"
         div .next-grid:
             article .next-card:
+                h3 "%i18n.WhatsNext.roadmap_title%"
                 ul:
                     li "%i18n.WhatsNext.coming_1%"
                     li "%i18n.WhatsNext.coming_2%"
                     li "%i18n.WhatsNext.coming_3%"
-            article .next-card:
+            article .next-card .next-card-shipped:
                 h3 "%i18n.WhatsNext.releases_title%"
-                a .content-link href="{i18n.Common.base_path}releases" data-route-link=true click="navigate('releases')" "%i18n.Releases.title%"
-
+                p "%i18n.Releases.description%"
+                div .next-card-links:
+                    a .secondary-cta href="{i18n.Common.base_path}releases" data-route-link=true click="navigate('releases')" "%i18n.Releases.title%"
+                    a .secondary-cta href="{i18n.Common.base_path}docs/" "%i18n.SiteMenu.api_reference%"

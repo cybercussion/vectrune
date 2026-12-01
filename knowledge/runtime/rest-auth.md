@@ -1,0 +1,69 @@
+# REST Authentication, Authorization, CORS, and Rate Limiting
+
+Vectrune's native REST runtime (`src/apps/rest/auth.rs`, `src/apps/rest/mod.rs`, `src/apps/rest/swagger/`) provides declarative authentication across 7 schemes, multi-scheme OR fallback, role and scope authorization, CORS, fixed-window rate limiting, and OpenAPI 3.0 security schema generation.
+
+## Supported `@Authentication/<Name>` Schemes
+
+| `type` | Mechanism | Key Fields |
+|---|---|---|
+| `jwt` | Bearer JWT (`HS256`, `HS384`, `HS512`, `RS256`, `ES256`) | `algorithm`, `secret`, `public_key`, `jwks_url`, `issuer`, `audience`, `leeway`, `expiration`, `token_endpoint`, `roles_claim`, `scopes_claim`, `users:` |
+| `oauth2` | RFC 7662 token introspection, JWKS/JWT verification, or local `tokens:` | `introspection_url`, `client_id`, `client_secret`, `jwks_url`, `issuer`, `audience`, `authorization_url`, `token_url`, `tokens:` |
+| `api_key` | Constant-time API key lookup in header and/or query param | `header` (default `X-API-Key`), `query`, `key`, `keys:` |
+| `basic` | HTTP Basic Auth with `WWW-Authenticate: Basic realm=...` | `realm`, `username`/`password`, `users:` (supports `sha256:<hex>` hashes) |
+| `bearer` | Constant-time opaque `Authorization: Bearer` tokens | `token`, `tokens:` |
+| `hmac` | RFC 2104 HMAC-SHA256 request body signature verification (webhooks) | `header`, `secret`, `prefix` (e.g. `sha256=`), `encoding` (`hex` \| `base64`), `sub`, `roles`, `scopes` |
+| `cookie` | Signed HMAC-SHA256 session cookie or static session token lookup | `cookie_name`, `secret`, `tokens:` |
+
+## `@App` Security Settings
+
+```rune
+@App
+name = OrdersAPI
+version = 1.0.0
+type = REST
+port = 8080
+swagger = true
+cors = ["https://app.example.com", "http://localhost:3000"]   # or cors = true
+default_auth = JWTAuth
+rate_limit = {"requests": 60, "window": 60, "key": "ip"}
+```
+
+- `default_auth`: Applies to every `@Route` that does not explicitly specify `auth`.
+- `cors`: `true` allows any origin; a string array restricts allowed origins.
+- `rate_limit`: Fixed-window limiter keyed by `ip`, `auth` (authenticated `auth.sub`, falling back to IP), `global`, or `header:<HeaderName>`. Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Window`, and `429 Too Many Requests` + `Retry-After` when exceeded.
+
+## `@Route` Security Overrides & Injected `auth` Context
+
+```rune
+@Route/GET /health
+auth = none
+rate_limit = none
+run:
+    return {"status": "ok", "auth": auth.authenticated}
+
+@Route/GET /orders
+auth = [JWTAuth, OAuth2IdP, PartnerKey]
+scopes = ["orders:read"]
+run:
+    return {"caller": auth.sub, "scheme": auth.scheme, "roles": auth.roles}
+
+@Route/PATCH /orders/{id}
+roles = ["admin", "editor"]
+scopes = ["orders:write"]
+expect = OrderPatch
+rate_limit = {"requests": 20, "window": 60, "key": "auth"}
+run:
+    return {"updated": id, "actor": auth.sub, "patch": body}
+```
+
+- `auth = none` exempts a route from `@App default_auth`.
+- `auth = [SchemeA, SchemeB]` accepts any listed scheme (OR fallback).
+- `roles` requires at least one matching role (`403 Forbidden` otherwise).
+- `scopes` requires every listed scope (`403 Forbidden` otherwise).
+- Every handler receives `auth` in context: `auth.authenticated`, `auth.scheme`, `auth.type`, `auth.sub`, `auth.roles`, `auth.scopes`, and `auth.claims`.
+
+## OpenAPI 3.0 & Visual Builder
+
+- `/openapi.json` automatically emits `components.securitySchemes` for all configured `@Authentication` blocks, per-route `security`, `PATCH` request bodies, and `401` / `403` / `429` responses.
+- **Rune API Studio** (`examples/rune-web/api_studio/api_studio.rune`, hosted at `/api-studio/`) provides a pure-`.rune` visual editor and live Auth & Rate-Limit simulator for designing, testing, importing, and exporting REST APIs.
+- See `tests/rest_auth_and_rate_limit.rs` and `examples/rune-web/api_studio/api_studio.logic.test.rune` for executable verification.

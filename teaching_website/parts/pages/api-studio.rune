@@ -1,0 +1,37 @@
+@Component/ApiStudioPage
+view:
+    div .page .application-guide .studio-page .api-studio-page .tool-workspace-page:
+        header .tool-header-bar:
+            div .tool-header-main:
+                span .tag .tag-advanced "%i18n.ApiStudio.badge%"
+                h1 "%i18n.ApiStudio.title%"
+                p .tool-header-desc "%i18n.ApiStudio.description%"
+            div .tool-header-actions:
+                a .tool-standalone-link href="/assets/tools/api-studio/index.html" target=_blank rel=noopener "%i18n.ApiStudio.standalone% ↗"
+
+        WebExample title="{i18n.ApiStudio.title}" preview="/assets/tools/api-studio/index.html" files="{sources ../../../examples/rune-web/api_studio/api_studio.rune}" show_heading=false tool=true
+
+        div .tool-below-fold:
+            p .showcase-try "%i18n.ApiStudio.try_it%"
+
+            details .card .showcase-notes:
+                summary "%i18n.Guide.how_it_works%"
+                div .features-grid:
+                    article .feature-card:
+                        h3 "%i18n.ApiStudio.feature_auth_title%"
+                        p "%i18n.ApiStudio.feature_auth_desc%"
+                    article .feature-card:
+                        h3 "%i18n.ApiStudio.feature_rbac_title%"
+                        p "%i18n.ApiStudio.feature_rbac_desc%"
+                    article .feature-card:
+                        h3 "%i18n.ApiStudio.feature_sim_title%"
+                        p "%i18n.ApiStudio.feature_sim_desc%"
+                    article .feature-card:
+                        h3 "%i18n.ApiStudio.feature_export_title%"
+                        p "%i18n.ApiStudio.feature_export_desc%"
+
+                h3 "%i18n.ApiStudio.instructions_title%"
+                p "%i18n.ApiStudio.instructions_build%"
+                p "%i18n.ApiStudio.instructions_test%"
+
+            RunExampleLocally example="api_studio" source="examples/rune-web/api_studio/api_studio.rune"

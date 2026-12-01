@@ -1,0 +1,137 @@
+#!RUNE
+import "api_studio.rune"
+
+@Test/ApiStudioLogic/InitialPresetAndExports
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    assert state.app_name == "SecureOrdersAPI"
+    assert derived.auth_count == 3
+    assert derived.schema_count == 2
+    assert derived.route_count == 5
+    assert derived.protected_route_count == 4
+    assert derived.public_route_count == 1
+    assert derived.exported_rune contains "@Authentication/JWTAuth"
+    assert derived.exported_rune contains "@Authentication/OAuth2IdP"
+    assert derived.exported_rune contains "@Authentication/PartnerKey"
+    assert derived.exported_rune contains "default_auth = JWTAuth"
+    assert derived.exported_rune contains "rate_limit ="
+    assert derived.exported_rune contains "@Route/PATCH/orders/{id}"
+    assert derived.exported_openapi contains "\"securitySchemes\""
+    assert derived.exported_openapi contains "\"JWTAuth\""
+    assert derived.exported_openapi contains "\"OAuth2IdP\""
+    assert derived.exported_openapi contains "\"429\""
+    assert derived.exported_tests contains "res = test-request req"
+    assert derived.exported_tests contains "assert res.status == 401"
+
+@Test/ApiStudioLogic/AllSevenAuthSchemesAndUndo
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke addAuthScheme "basic"
+    assert derived.auth_count == 4
+    assert derived.sel_auth_type == "basic"
+    invoke addAuthScheme "bearer"
+    assert derived.auth_count == 5
+    invoke addAuthScheme "hmac"
+    assert derived.auth_count == 6
+    invoke addAuthScheme "cookie"
+    assert derived.auth_count == 7
+    assert derived.exported_rune contains "type = basic"
+    assert derived.exported_rune contains "type = bearer"
+    assert derived.exported_rune contains "type = hmac"
+    assert derived.exported_rune contains "type = cookie"
+    assert derived.can_undo == true
+    invoke undoApiEdit
+    assert derived.auth_count == 6
+    invoke redoApiEdit
+    assert derived.auth_count == 7
+
+@Test/ApiStudioLogic/SimulatorAuthRbacScopesAndRateLimit
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke selectSimRoute 5
+    invoke selectSimAuthMode "none"
+    invoke runSimRequest
+    assert state.sim_last_status == 401
+    invoke selectSimAuthMode "JWTAuth"
+    invoke setSimUsername "bob"
+    invoke setSimPassword "bob-pass"
+    invoke runSimRequest
+    assert state.sim_last_status == 403
+    invoke setSimUsername "alice"
+    invoke setSimPassword "alice-pass"
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_auth_json contains "\"sub\": \"alice\""
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    invoke runSimRequest
+    assert state.sim_last_status == 429
+    invoke resetSimBuckets
+    invoke burstSimRequests
+    assert state.sim_last_status == 429
+    invoke resetSimBuckets
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    invoke simQuickScenario "anon"
+    assert state.sim_last_status == 401
+    invoke simQuickScenario "valid"
+    assert state.sim_last_status == 200
+    invoke simQuickScenario "forbidden"
+    assert state.sim_last_status == 403
+    invoke simQuickScenario "burst"
+    assert state.sim_last_status == 429
+
+@Test/ApiStudioLogic/PresetSwitchAndRoundTripImport
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke selectPreset "hello_world"
+    assert state.app_name == "ExampleAPI"
+    assert derived.auth_count == 0
+    assert derived.route_count == 3
+    assert derived.exported_rune contains "respond 200 \"OK\""
+    invoke selectSimRoute 1
+    assert derived.sim_route_has_body == false
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_body == "OK"
+    invoke selectSimRoute 2
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "\"name\": \"world\""
+    invoke selectSimRoute 3
+    assert derived.sim_route_has_body == true
+    invoke runSimRequest
+    assert state.sim_last_status == 201
+    assert state.sim_last_body contains "\"echo\":"
+    invoke selectPreset "webhook_gateway"
+    assert state.app_name == "WebhookGatewayAPI"
+    assert derived.exported_rune contains "type = hmac"
+    invoke selectPreset "saas_multi_auth"
+    assert state.app_name == "SaaSMultiAuthAPI"
+    assert derived.auth_count == 4
+    invoke downloadRuneSource
+    assert mock.downloads[0].filename == "saasmultiauthapi.rune"
+    assert mock.downloads[0].content contains "@Authentication/StaffBasic"
+    invoke copyRuneSource
+    assert mock.clipboard[0] == mock.downloads[0].content
+    invoke setImportCode "#!RUNE\n@App\nname = ImportedBillingAPI\nversion = 2.0.0\ntype = REST\nport = 9090\ndefault_auth = BillingKey\nrate_limit = {\"requests\":10,\"window\":60,\"key\":\"auth\"}\n\n@Authentication/BillingKey\ntype = api_key\nheader = \"X-Billing-Key\"\nkeys:\n    {\"key\":\"bk_live_1\",\"sub\":\"billing-svc\",\"roles\":[\"billing\"],\"scopes\":[\"invoices:read\"]}\n\n@Schema/Invoice\nid = string\ntotal = number\n\n@Route/GET/invoices\nscopes = [\"invoices:read\"]\nrun:\n    return {\"caller\": auth.sub}\n"
+    invoke importApiRuneCode
+    assert state.app_name == "ImportedBillingAPI"
+    assert state.app_port == 9090
+    assert state.default_auth == "BillingKey"
+    assert state.rate_limit_enabled == true
+    assert derived.auth_count == 1
+    assert derived.schema_count == 1
+    assert derived.route_count == 1

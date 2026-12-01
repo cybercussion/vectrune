@@ -1,0 +1,26 @@
+@Component/ApiProjectBar
+view:
+    nav .wb-stepbar aria-label="API Studio sections":
+        div .wb-tabs:
+            button .wb-tab {.active when active_section == 'route'} type=button click="setActiveSection('route')":
+                span .wb-tab-num "1"
+                span "Endpoints"
+                span .wb-tab-count "{route_count}"
+            button .wb-tab {.active when active_section == 'auth'} type=button click="setActiveSection('auth')":
+                span .wb-tab-num "2"
+                span "Authentication"
+                span .wb-tab-count "{auth_count}"
+            button .wb-tab {.active when active_section == 'schema'} type=button click="setActiveSection('schema')":
+                span .wb-tab-num "3"
+                span "Data Models"
+                span .wb-tab-count "{schema_count}"
+            button .wb-tab {.active when active_section == 'app'} type=button click="setActiveSection('app')":
+                span .wb-tab-num "4"
+                span "Server & Limits"
+            button .wb-tab .wb-tab-try {.active when active_section == 'simulator'} type=button click="setActiveSection('simulator')":
+                span .wb-try-dot ""
+                span "Try It · Live Tester"
+
+        div .wb-status-bar aria-live=polite:
+            span .wb-posture-summary "{protected_route_count}/{route_count} protected"
+            span .wb-status-msg "{status_message}"

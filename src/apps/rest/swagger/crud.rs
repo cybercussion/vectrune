@@ -7,6 +7,8 @@ pub fn add_crud_routes(
     description: &str,
     section: &crate::rune_ast::Section,
     components_schemas: &serde_json::Map<String, serde_json::Value>,
+    default_auth: Option<&[String]>,
+    app_has_rate_limit: bool,
 ) {
     for m in &["get", "post", "put", "delete"] {
         for &with_id in &[false, true] {
@@ -59,6 +61,8 @@ pub fn add_crud_routes(
             if *m == "post" || *m == "put" {
                 add_expect_request_body(&mut operation, section, components_schemas);
             }
+
+            super::apply_route_security(&mut operation, section, default_auth, app_has_rate_limit);
 
             path_item.insert(m.to_string(), serde_json::Value::Object(operation));
         }

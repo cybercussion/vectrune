@@ -2503,6 +2503,30 @@
           "description": "REST: serve /openapi.json and /swagger-ui."
         },
         {
+          "name": "version",
+          "type": "string",
+          "default": "1.0.0",
+          "description": "Application version metadata used in OpenAPI info.version."
+        },
+        {
+          "name": "default_auth",
+          "type": "string | array",
+          "default": "—",
+          "description": "REST: default @Authentication scheme(s) applied to every route unless overridden with auth = none or auth = <Scheme>."
+        },
+        {
+          "name": "cors",
+          "type": "bool | array",
+          "default": "false",
+          "description": "REST: enable CORS for any origin (true) or a specific list of allowed origins."
+        },
+        {
+          "name": "rate_limit",
+          "type": "object",
+          "default": "—",
+          "description": "REST: global fixed-window rate limit {\"requests\": N, \"window\": seconds, \"key\": \"ip\"|\"auth\"|\"global\"|\"header:<Name>\"}."
+        },
+        {
           "name": "not_found_page",
           "type": "bool",
           "default": "true",
@@ -2619,7 +2643,8 @@
       "parameters": [],
       "aliases": [],
       "notes": [
-        "The REST router registers GET, POST, PUT, DELETE, and CRUD expansion. PATCH is not registered here.",
+        "The REST router registers GET, POST, PUT, PATCH, DELETE, and CRUD expansion.",
+        "Every route handler receives an injected auth context object (auth.authenticated, auth.scheme, auth.type, auth.sub, auth.roles, auth.scopes, auth.claims).",
         "Add ?pretty=1 (or any value, including empty) to indent valid JSON response bodies; other bodies and response headers are unchanged."
       ],
       "fields": [
@@ -2633,7 +2658,7 @@
           "name": "expect",
           "type": "schema name",
           "default": "—",
-          "description": "POST/PUT OpenAPI request body metadata; does not run validation."
+          "description": "POST/PUT/PATCH OpenAPI request body metadata; does not run validation."
         },
         {
           "name": "description",
@@ -2643,9 +2668,27 @@
         },
         {
           "name": "auth",
-          "type": "string",
+          "type": "string | array",
           "default": "—",
-          "description": "Named @Authentication configuration."
+          "description": "Named @Authentication scheme, array of schemes for OR fallback, or none to bypass @App default_auth."
+        },
+        {
+          "name": "roles",
+          "type": "array",
+          "default": "—",
+          "description": "Required roles (caller must hold at least one role or receive 403 Forbidden)."
+        },
+        {
+          "name": "scopes",
+          "type": "array",
+          "default": "—",
+          "description": "Required scopes (caller must hold every listed scope or receive 403 Forbidden)."
+        },
+        {
+          "name": "rate_limit",
+          "type": "object | string",
+          "default": "—",
+          "description": "Per-route rate limit override {\"requests\": N, \"window\": seconds, \"key\": ...} or none to exempt from global rate_limit."
         },
         {
           "name": "schema",
@@ -2755,42 +2798,104 @@
       "category": "declarations",
       "name": "@Authentication",
       "signature": "@Authentication/<name>",
-      "summary": "Configure JWT-protected routes and an optional token endpoint.",
+      "summary": "Configure REST authentication schemes (JWT, OAuth2/OIDC, API Key, HTTP Basic, Opaque Bearer, HMAC-SHA256 webhooks, and Signed Session Cookies) with RBAC roles and scopes.",
       "sources": [
+        "src/apps/rest/auth.rs",
         "src/apps/rest/mod.rs"
       ],
       "returns": "",
       "errors": "",
-      "example": "",
+      "example": "@Authentication/JWTAuth\ntype = jwt\nalgorithm = HS256\nsecret = \"change-me\"\nissuer = \"api.example.com\"\naudience = \"clients\"\ntoken_endpoint = \"/auth/token\"",
       "parameters": [],
       "aliases": [],
       "notes": [
-        "This is a small JWT facility. Review the implementation and configure secrets explicitly before using it in a deployed service."
+        "Supports 7 types: jwt (HS256/384/512, RS256, ES256, OIDC jwks_url), oauth2 (RFC 7662 introspection_url, JWKS/JWT, or local tokens), api_key (header/query), basic (plaintext or sha256: hashes), bearer, hmac (HMAC-SHA256 body signature), and cookie (HMAC-signed or static tokens).",
+        "All configured schemes automatically populate OpenAPI 3.0 components.securitySchemes and inject auth.* into route handler steps."
       ],
       "fields": [
+        {
+          "name": "type",
+          "type": "string",
+          "default": "jwt",
+          "description": "Authentication scheme type: jwt, oauth2, api_key, basic, bearer, hmac, or cookie."
+        },
+        {
+          "name": "algorithm",
+          "type": "string",
+          "default": "HS256",
+          "description": "JWT signing/verification algorithm: HS256, HS384, HS512, RS256, or ES256."
+        },
         {
           "name": "secret",
           "type": "string",
           "default": "empty",
-          "description": "Signing/verification secret."
+          "description": "Shared secret for HS* JWT, HMAC-SHA256 webhook verification, or signed session cookies."
+        },
+        {
+          "name": "public_key",
+          "type": "string",
+          "default": "—",
+          "description": "PEM public key for RS256/ES256 JWT verification."
+        },
+        {
+          "name": "jwks_url",
+          "type": "url",
+          "default": "—",
+          "description": "OIDC/OAuth2 JWKS endpoint for dynamic public key verification with caching."
+        },
+        {
+          "name": "issuer",
+          "type": "string",
+          "default": "—",
+          "description": "Expected JWT/OAuth2 iss claim."
+        },
+        {
+          "name": "audience",
+          "type": "string",
+          "default": "—",
+          "description": "Expected JWT/OAuth2 aud claim."
+        },
+        {
+          "name": "introspection_url",
+          "type": "url",
+          "default": "—",
+          "description": "OAuth 2.0 RFC 7662 token introspection endpoint."
+        },
+        {
+          "name": "header",
+          "type": "string",
+          "default": "X-API-Key",
+          "description": "HTTP header name for api_key or hmac signature extraction."
+        },
+        {
+          "name": "query",
+          "type": "string",
+          "default": "—",
+          "description": "Optional query parameter name for api_key extraction."
+        },
+        {
+          "name": "realm",
+          "type": "string",
+          "default": "Vectrune API",
+          "description": "WWW-Authenticate realm for HTTP Basic authentication."
+        },
+        {
+          "name": "cookie_name",
+          "type": "string",
+          "default": "vectrune_session",
+          "description": "Cookie name for session cookie authentication."
         },
         {
           "name": "token_endpoint",
           "type": "path",
           "default": "—",
-          "description": "Optional endpoint issuing tokens."
+          "description": "Optional POST endpoint issuing signed JWTs from configured users."
         },
         {
-          "name": "token_credentials",
-          "type": "object",
+          "name": "users / keys / tokens",
+          "type": "series",
           "default": "—",
-          "description": "Expected username and password for HTTP Basic authentication at the token endpoint."
-        },
-        {
-          "name": "token_expiry",
-          "type": "number",
-          "default": "3600",
-          "description": "Token lifetime in seconds."
+          "description": "JSON credential rows specifying username/password (or sha256:), API keys, or bearer/OAuth2/cookie tokens with roles and scopes."
         }
       ]
     },

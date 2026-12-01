@@ -1,0 +1,94 @@
+@Component/ApiSimulatorPanel
+view:
+    div .wb-view .wb-view-wide:
+        div .wb-sim-scenarios:
+            span .wb-scenario-label "Quick Demos:"
+            button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('anon')" "Test 401 · Anonymous"
+            button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('valid')" "Test 200 · Valid Caller"
+            button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('forbidden')" "Test 403 · Missing Role"
+            button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('burst_demo')" "Test 429 · Rate Limit Burst"
+
+        div .wb-request-bar:
+            span class="wb-method wb-method-lg {sim_route_method_cls}" "{sim_route_method}"
+            select .wb-url-select aria-label="Target Route" change="selectSimRoute(this.value)":
+                for r in routes:
+                    option value="{r.id}" selected="{r.id == sim_route_id}" "{r.method} {r.path}"
+            select .wb-auth-select aria-label="Send Credentials As" change="selectSimAuthMode(this.value)":
+                option value=none selected="{sim_auth_mode == 'none'}" "No Auth (Anonymous)"
+                for a in auth_schemes:
+                    option value="{a.name}" selected="{a.name == sim_auth_mode}" "{a.name} ({a.type})"
+            button .wb-btn-primary type=button disabled="{sim_is_sending}" click="sendSimRequest":
+                if sim_is_sending:
+                    span .wb-spinner ""
+                    span "Sending…"
+                if !sim_is_sending:
+                    "Send Request"
+            button .wb-btn-subtle type=button disabled="{sim_is_sending}" click="sendBurstRequests" "Burst 5x"
+            button .wb-btn-icon type=button disabled="{sim_is_sending}" click="resetSimBuckets" "Reset"
+
+        p .wb-policy-banner "{sim_route_summary}"
+
+        div .wb-sim-split:
+            div .wb-section-card:
+                h3 .wb-card-title "Request"
+                if sim_scheme_type == 'none':
+                    p .wb-helper "No Authorization, API Key, HMAC, or Cookie headers will be sent."
+                if sim_scheme_type == 'jwt' or sim_scheme_type == 'basic':
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "Username"
+                            input .wb-input .wb-mono type=text value="{sim_username}" data-preserve-draft=true on_input="setSimUsername(this.value)"
+                        label .wb-field:
+                            span .wb-label "Password"
+                            input .wb-input .wb-mono type=text value="{sim_password}" data-preserve-draft=true on_input="setSimPassword(this.value)"
+                if sim_scheme_type == 'api_key':
+                    label .wb-field:
+                        span .wb-label "API Key"
+                        input .wb-input .wb-mono type=text value="{sim_api_key}" data-preserve-draft=true on_input="setSimApiKey(this.value)"
+                if sim_scheme_type == 'oauth2' or sim_scheme_type == 'bearer' or sim_scheme_type == 'cookie':
+                    label .wb-field:
+                        span .wb-label "Bearer Token / Session Cookie"
+                        input .wb-input .wb-mono type=text value="{sim_token}" data-preserve-draft=true on_input="setSimToken(this.value)"
+                if sim_scheme_type == 'hmac':
+                    label .wb-toggle-row:
+                        input type=checkbox checked="{sim_hmac_valid}" change="toggleSimHmacValid"
+                        span "Valid HMAC-SHA256 body signature (uncheck to simulate tampered payload)"
+                if sim_route_has_body:
+                    label .wb-field:
+                        span .wb-label "JSON Body ({sim_route_method})"
+                        textarea .wb-code-area rows=3 data-preserve-draft=true on_input="setSimBody(this.value)" "{sim_body}"
+                if sim_last_curl != "":
+                    div .wb-sub-code:
+                        span .wb-sub-code-label "Equivalent curl"
+                        pre .wb-dark-pre "{sim_last_curl}"
+
+            div .wb-section-card .wb-resp-card {.is-sending when sim_is_sending}:
+                div .wb-resp-head:
+                    div .wb-resp-title-row:
+                        h3 .wb-card-title "Response"
+                        if sim_last_latency_ms > 0 and !sim_is_sending:
+                            span .wb-latency-pill "{sim_last_latency_ms} ms"
+                    div .wb-resp-status:
+                        if sim_is_sending:
+                            span .wb-http-badge .badge-sending .visible "Sending…"
+                        if !sim_is_sending:
+                            span .wb-http-badge .badge-ok {.visible when sim_status_class == 'ok'} "{sim_last_status} OK"
+                            span .wb-http-badge .badge-warn {.visible when sim_status_class == 'warn'} "{sim_last_status} Rate Limited"
+                            span .wb-http-badge .badge-err {.visible when sim_status_class == 'err'} "{sim_last_status} Rejected"
+                if sim_is_sending:
+                    div .wb-progress-track:
+                        div .wb-progress-bar ""
+                p .wb-resp-reason "{sim_last_reason}"
+                if sim_last_headers.length > 0:
+                    div .wb-hdr-box:
+                        span .wb-sub-code-label "Response Headers"
+                        for h in sim_last_headers:
+                            div .wb-hdr-item "{h}"
+                if sim_last_body != "":
+                    div .wb-sub-code:
+                        span .wb-sub-code-label "Response Body"
+                        pre .wb-dark-pre "{sim_last_body}"
+                if sim_last_auth_json != "":
+                    div .wb-sub-code:
+                        span .wb-sub-code-label "Injected auth Context (available inside run:)"
+                        pre .wb-dark-pre "{sim_last_auth_json}"

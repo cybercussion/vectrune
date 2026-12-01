@@ -169,6 +169,37 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
                     );
                 }
             }
+            if let Some(default_auth) = section.kv.get("default_auth") {
+                for auth in crate::apps::rest::auth::string_list(Some(default_auth)) {
+                    if !auth.eq_ignore_ascii_case("none")
+                        && !doc
+                            .sections
+                            .iter()
+                            .any(|s| s.path == ["Authentication", auth.as_str()])
+                    {
+                        report(
+                            "error",
+                            "auth-reference",
+                            format!("Unknown @Authentication/{auth} in default_auth"),
+                        );
+                    }
+                }
+            }
+        }
+        if kind == "Authentication" {
+            if let Some(auth_type) = section.kv.get("type").and_then(|v| v.as_str()) {
+                let normalized = auth_type.trim().to_ascii_lowercase().replace('-', "_");
+                if !matches!(
+                    normalized.as_str(),
+                    "jwt" | "oauth2" | "oauth" | "oidc" | "api_key" | "apikey" | "basic" | "bearer" | "hmac" | "webhook" | "cookie" | "session"
+                ) {
+                    report(
+                        "error",
+                        "auth-type",
+                        format!("Unsupported @Authentication type {auth_type}"),
+                    );
+                }
+            }
         }
         if kind == "Route" {
             for (key, target) in [("data_source", "DataSource"), ("schema", "Schema")] {
@@ -187,7 +218,7 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
                 report("error", "route-path", "Expected @Route/METHOD /path".into());
             } else {
                 let method = section.path[1].to_uppercase();
-                if !["GET", "POST", "PUT", "DELETE", "CRUD"].contains(&method.as_str()) {
+                if !["GET", "POST", "PUT", "PATCH", "DELETE", "CRUD"].contains(&method.as_str()) {
                     report(
                         "error",
                         "route-method",
@@ -230,11 +261,12 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
                     );
                 }
             }
-            if let Some(auth) = section.kv.get("auth").and_then(|v| v.as_str()) {
+            let auth_names = crate::apps::rest::auth::resolve_route_auth_names(section, None);
+            for auth in auth_names {
                 if !doc
                     .sections
                     .iter()
-                    .any(|s| s.path == ["Authentication", auth])
+                    .any(|s| s.path == ["Authentication", auth.as_str()])
                 {
                     report(
                         "error",

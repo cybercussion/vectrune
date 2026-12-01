@@ -63,6 +63,16 @@ title = %i18n.ModelStudio.title% — Vectrune
 description = %i18n.ModelStudio.description%
 image = /assets/rune-logo.png
 
+@SEO/api-studio
+title = %i18n.ApiStudio.title% — Vectrune
+description = %i18n.ApiStudio.description%
+image = /assets/rune-logo.png
+
+@SEO/api
+title = %i18n.ApiStudio.title% — Vectrune
+description = %i18n.ApiStudio.description%
+image = /assets/rune-logo.png
+
 @SEO/documents
 title = Vectrune Documents — Syntax & Grammar Guide
 description = Master Vectrune document syntax: structured data schemas, type definitions, records, series, and clean declarative data modeling.
