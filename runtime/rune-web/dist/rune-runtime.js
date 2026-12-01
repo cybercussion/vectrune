@@ -11809,7 +11809,7 @@ var __RuneWeb = (() => {
     let pos = 0;
     const len = source.length;
     let sawEof = false;
-    const skipWs = () => {
+    const skipWs2 = () => {
       while (pos < len && (source[pos] === " " || source[pos] === "	" || source[pos] === "\n" || source[pos] === "\r")) {
         pos++;
       }
@@ -11844,31 +11844,31 @@ var __RuneWeb = (() => {
       return fail(true);
     };
     const parseValue = () => {
-      skipWs();
+      skipWs2();
       if (pos >= len) return fail(true);
       const ch = source[pos];
       if (ch === "{") {
         pos++;
         const fields = [];
-        skipWs();
+        skipWs2();
         if (pos >= len) return fail(true);
         if (source[pos] === "}") {
           pos++;
           return { kind: "object", fields };
         }
         while (true) {
-          skipWs();
+          skipWs2();
           if (pos >= len) return fail(true);
           const key2 = parseString();
           if (key2 === null) return null;
-          skipWs();
+          skipWs2();
           if (pos >= len) return fail(true);
           if (source[pos] !== ":") return fail(false);
           pos++;
           const val2 = parseValue();
           if (val2 === null) return null;
           fields.push([key2, val2]);
-          skipWs();
+          skipWs2();
           if (pos >= len) return fail(true);
           if (source[pos] === ",") {
             pos++;
@@ -11884,7 +11884,7 @@ var __RuneWeb = (() => {
       if (ch === "[") {
         pos++;
         const items = [];
-        skipWs();
+        skipWs2();
         if (pos >= len) return fail(true);
         if (source[pos] === "]") {
           pos++;
@@ -11894,7 +11894,7 @@ var __RuneWeb = (() => {
           const val2 = parseValue();
           if (val2 === null) return null;
           items.push(val2);
-          skipWs();
+          skipWs2();
           if (pos >= len) return fail(true);
           if (source[pos] === ",") {
             pos++;
@@ -11936,7 +11936,7 @@ var __RuneWeb = (() => {
     };
     const val = parseValue();
     if (val === null) return { ok: false, eof: sawEof };
-    skipWs();
+    skipWs2();
     if (pos !== len) return { ok: false, eof: false };
     return { ok: true, eof: false, value: val };
   }
@@ -13105,16 +13105,38 @@ var __RuneWeb = (() => {
         if (operation !== "Query" && operation !== "Mutation") {
           throw new Error(`Unsupported GraphQL section: ${sectionSub}`);
         }
+        let sectionRoles = [];
+        let sectionScopes = [];
         let field2 = null;
         let body = [];
         const finish = () => {
           if (field2) {
             field2.run = parseRunSteps(body, body[0]?.indent ?? 4);
+            if (sectionRoles.length) field2.roles = sectionRoles.slice();
+            if (sectionScopes.length) field2.scopes = sectionScopes.slice();
             doc.graphql.fields.push(field2);
           }
         };
         for (const token of sectionTokens) {
-          if (token.indent === 0 && token.raw.endsWith(":")) {
+          if (!field2 && token.indent === 0 && token.kind === "KeyValue") {
+            const [k, v] = parseKeyValue(token.raw);
+            const parseList = (rawVal) => {
+              if (Array.isArray(rawVal)) return rawVal.map(String);
+              const s = String(rawVal ?? "").trim();
+              if (!s) return [];
+              if (s.startsWith("[") && s.endsWith("]")) {
+                try {
+                  const p = JSON.parse(s);
+                  if (Array.isArray(p)) return p.map(String);
+                } catch {
+                }
+                return s.slice(1, -1).split(",").map((x) => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+              }
+              return s.split(",").map((x) => x.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+            };
+            if (k === "roles") sectionRoles = parseList(v);
+            else if (k === "scopes") sectionScopes = parseList(v);
+          } else if (token.indent === 0 && token.raw.endsWith(":")) {
             finish();
             field2 = parseGraphqlField(token.raw.slice(0, -1), operation === "Query" ? "query" : "mutation", type);
             body = [];
@@ -15253,6 +15275,297 @@ var __RuneWeb = (() => {
     return resp;
   }
 
+  // ../rune-emulator/src/engine/graphql_lite.ts
+  function stripComments(src) {
+    return src.replace(/#[^\n]*/g, "");
+  }
+  function skipWs(src, i) {
+    while (i < src.length && /[\s,]/.test(src[i])) i++;
+    return i;
+  }
+  function readIdent(src, i) {
+    const start = i;
+    while (i < src.length && /[A-Za-z0-9_]/.test(src[i])) i++;
+    return [src.slice(start, i), i];
+  }
+  function readValue(src, i, vars) {
+    i = skipWs(src, i);
+    if (i >= src.length) return [null, i];
+    const ch = src[i];
+    if (ch === "$") {
+      const [vname, next3] = readIdent(src, i + 1);
+      return [vars[vname], next3];
+    }
+    if (ch === '"') {
+      let out = "";
+      i++;
+      while (i < src.length && src[i] !== '"') {
+        if (src[i] === "\\" && i + 1 < src.length) {
+          const esc = src[i + 1];
+          out += esc === "n" ? "\n" : esc === "t" ? "	" : esc;
+          i += 2;
+        } else {
+          out += src[i++];
+        }
+      }
+      if (src[i] === '"') i++;
+      return [out, i];
+    }
+    if (ch === "[") {
+      const arr = [];
+      i++;
+      while (i < src.length) {
+        i = skipWs(src, i);
+        if (src[i] === "]") {
+          i++;
+          break;
+        }
+        const [val, next3] = readValue(src, i, vars);
+        arr.push(val);
+        i = next3;
+      }
+      return [arr, i];
+    }
+    if (ch === "{") {
+      const obj = {};
+      i++;
+      while (i < src.length) {
+        i = skipWs(src, i);
+        if (src[i] === "}") {
+          i++;
+          break;
+        }
+        const [k, afterK] = readIdent(src, i);
+        i = skipWs(src, afterK);
+        if (src[i] === ":") i++;
+        const [val, next3] = readValue(src, i, vars);
+        if (k) obj[k] = val;
+        i = next3;
+      }
+      return [obj, i];
+    }
+    const numMatch = src.slice(i).match(/^-?(?:0|[1-9]\d*)(?:\.\d+)?/);
+    if (numMatch) return [Number(numMatch[0]), i + numMatch[0].length];
+    const [word, next2] = readIdent(src, i);
+    if (word === "true") return [true, next2];
+    if (word === "false") return [false, next2];
+    if (word === "null") return [null, next2];
+    return [word, next2];
+  }
+  function readSelectionFields(src, i) {
+    const fields = [];
+    if (src[i] !== "{") return [fields, i];
+    i++;
+    while (i < src.length) {
+      i = skipWs(src, i);
+      if (i >= src.length || src[i] === "}") {
+        i++;
+        break;
+      }
+      const [name2, afterName] = readIdent(src, i);
+      if (!name2) {
+        i++;
+        continue;
+      }
+      i = skipWs(src, afterName);
+      if (src[i] === ":") {
+        const [realName, afterReal] = readIdent(src, skipWs(src, i + 1));
+        if (realName) fields.push(realName);
+        i = skipWs(src, afterReal);
+      } else {
+        fields.push(name2);
+      }
+      if (src[i] === "{") {
+        let depth = 1;
+        i++;
+        while (i < src.length && depth > 0) {
+          if (src[i] === "{") depth++;
+          else if (src[i] === "}") depth--;
+          i++;
+        }
+      }
+    }
+    return [fields, i];
+  }
+  function parseGraphqlOperation(source, variables) {
+    const src = stripComments(source).trim();
+    let i = skipWs(src, 0);
+    let kind = "query";
+    if (src.slice(i).startsWith("mutation")) {
+      kind = "mutation";
+      i += "mutation".length;
+    } else if (src.slice(i).startsWith("query")) {
+      kind = "query";
+      i += "query".length;
+    }
+    const openBrace = src.indexOf("{", i);
+    if (openBrace < 0) {
+      throw new Error('GraphQL query must contain a selection set "{ ... }".');
+    }
+    i = openBrace + 1;
+    const calls = [];
+    while (i < src.length) {
+      i = skipWs(src, i);
+      if (i >= src.length || src[i] === "}") break;
+      const [first, afterFirst] = readIdent(src, i);
+      if (!first) {
+        i++;
+        continue;
+      }
+      let alias = first;
+      let name2 = first;
+      i = skipWs(src, afterFirst);
+      if (src[i] === ":") {
+        const [actual, afterActual] = readIdent(src, skipWs(src, i + 1));
+        name2 = actual || first;
+        i = skipWs(src, afterActual);
+      }
+      const args = {};
+      if (src[i] === "(") {
+        i++;
+        while (i < src.length) {
+          i = skipWs(src, i);
+          if (src[i] === ")") {
+            i++;
+            break;
+          }
+          const [argName, afterArg] = readIdent(src, i);
+          i = skipWs(src, afterArg);
+          if (src[i] === ":") i++;
+          const [argVal, afterVal] = readValue(src, i, variables);
+          if (argName) args[argName] = argVal;
+          i = afterVal;
+        }
+      }
+      i = skipWs(src, i);
+      let selection2 = [];
+      if (src[i] === "{") {
+        const [sel, afterSel] = readSelectionFields(src, i);
+        selection2 = sel;
+        i = afterSel;
+      }
+      calls.push({ alias, name: name2, args, selection: selection2 });
+    }
+    if (calls.length === 0) {
+      throw new Error("GraphQL selection set is empty.");
+    }
+    return { kind, calls };
+  }
+  function projectValue(val, selection2) {
+    if (val == null || selection2.length === 0) return val;
+    if (Array.isArray(val)) return val.map((item) => projectValue(item, selection2));
+    if (typeof val === "object") {
+      const rec = val;
+      const out = {};
+      for (const key2 of selection2) {
+        if (key2 === "__typename") out.__typename = "Object";
+        else if (key2 in rec) out[key2] = rec[key2];
+        else out[key2] = null;
+      }
+      return out;
+    }
+    return val;
+  }
+  function checkFieldAuth(field2, auth) {
+    const reqRoles = field2.roles ?? [];
+    const reqScopes = field2.scopes ?? [];
+    if (reqRoles.length === 0 && reqScopes.length === 0) return null;
+    if (!auth.authenticated) return "Unauthorized";
+    if (reqRoles.length > 0 && !reqRoles.some((r) => auth.roles.includes(r))) {
+      return `Forbidden: missing required role (${reqRoles.join(" or ")})`;
+    }
+    if (reqScopes.length > 0) {
+      const missing = reqScopes.filter((s) => !auth.scopes.includes(s));
+      if (missing.length > 0) {
+        return `Forbidden: missing required scope(s): ${missing.join(", ")}`;
+      }
+    }
+    return null;
+  }
+  function executeGraphqlLite(doc, fileStore, memoryStore, auth = anonymousAuth(), payload) {
+    if (!payload || typeof payload.query !== "string" || !payload.query.trim()) {
+      return {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+        body: { errors: [{ message: 'GraphQL request requires a non-empty "query" string.' }] },
+        auth,
+        logs: []
+      };
+    }
+    const variables = payload.variables && typeof payload.variables === "object" && !Array.isArray(payload.variables) ? payload.variables : {};
+    let parsed;
+    try {
+      parsed = parseGraphqlOperation(payload.query, variables);
+    } catch (err) {
+      return {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+        body: { errors: [{ message: err instanceof Error ? err.message : String(err) }] },
+        auth,
+        logs: []
+      };
+    }
+    const data = {};
+    const errors = [];
+    const logs = [];
+    for (const call of parsed.calls) {
+      if (parsed.kind === "query" && call.name === "health") {
+        data[call.alias] = "OK";
+        continue;
+      }
+      const field2 = doc.graphql.fields.find((f) => f.kind === parsed.kind && f.name === call.name);
+      if (!field2) {
+        data[call.alias] = null;
+        errors.push({
+          message: `Unknown GraphQL ${parsed.kind} field "${call.name}"`,
+          path: [call.alias]
+        });
+        continue;
+      }
+      const authErr = checkFieldAuth(field2, auth);
+      if (authErr) {
+        data[call.alias] = null;
+        errors.push({ message: authErr, path: [call.alias] });
+        continue;
+      }
+      const reqCtx = createRequestContext(
+        { method: "GRAPHQL", path: "/graphql" },
+        {},
+        doc.schemas,
+        fileStore,
+        memoryStore,
+        auth
+      );
+      Object.assign(reqCtx.state, call.args);
+      try {
+        executeSteps(field2.run, reqCtx);
+        logs.push(...reqCtx.logs);
+        if (reqCtx.response && reqCtx.response.status >= 400) {
+          data[call.alias] = null;
+          const msg = typeof reqCtx.response.body === "string" ? reqCtx.response.body : JSON.stringify(reqCtx.response.body);
+          errors.push({ message: msg, path: [call.alias] });
+        } else {
+          data[call.alias] = projectValue(reqCtx.response?.body ?? null, call.selection);
+        }
+      } catch (err) {
+        data[call.alias] = null;
+        errors.push({
+          message: err instanceof Error ? err.message : String(err),
+          path: [call.alias]
+        });
+      }
+    }
+    const body = { data };
+    if (errors.length > 0) body.errors = errors;
+    return {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+      body,
+      auth,
+      logs
+    };
+  }
+
   // ../rune-emulator/src/rest.ts
   function createRestApp(doc, seed = {}) {
     const fileStore = Object.assign({}, seed.files ?? {});
@@ -15279,6 +15592,56 @@ var __RuneWeb = (() => {
         rateLimiter.reset();
       },
       request(req) {
+        const cleanPath = req.path.split("?")[0].replace(/\/$/, "") || "/";
+        if (doc.graphql.fields.length > 0 && req.method.toUpperCase() === "POST" && cleanPath === "/graphql") {
+          const corsHeaders = buildCorsHeaders(doc.app, req);
+          const syntheticRoute = { method: "POST", path: "/graphql", run: [], meta: {} };
+          const authRes = enforceRouteAuth(syntheticRoute, doc.app, doc.authSchemes, req);
+          if (!authRes.ok) {
+            authRes.response.headers = { ...corsHeaders, ...authRes.response.headers ?? {} };
+            return authRes.response;
+          }
+          const rlHeaders = {};
+          const rlPolicy = resolveRateLimitPolicy(syntheticRoute, doc.app);
+          if (rlPolicy) {
+            const rlCheck = rateLimiter.check("__app__", rlPolicy, req, authRes.auth);
+            Object.assign(rlHeaders, rlCheck.headers);
+            if (!rlCheck.allowed) {
+              return {
+                status: 429,
+                headers: { ...corsHeaders, ...rlHeaders, "Content-Type": "application/json" },
+                body: {
+                  error: "Too Many Requests",
+                  limit: rlPolicy.requests,
+                  window: rlPolicy.window,
+                  retry_after: Number(rlHeaders["Retry-After"] ?? rlPolicy.window)
+                },
+                auth: authRes.auth,
+                logs: []
+              };
+            }
+          }
+          let payload = {};
+          try {
+            payload = JSON.parse(req.body ?? "{}");
+          } catch {
+            return {
+              status: 400,
+              headers: { ...corsHeaders, ...rlHeaders, "Content-Type": "application/json" },
+              body: { errors: [{ message: "GraphQL request body must be valid JSON." }] },
+              auth: authRes.auth,
+              logs: []
+            };
+          }
+          const resp = executeGraphqlLite(doc, fileStore, memoryStore, authRes.auth, payload);
+          resp.headers = { ...corsHeaders, ...rlHeaders, ...resp.headers ?? {} };
+          return resp;
+        }
+        const tokenResp = tryHandleTokenEndpoint(doc.authSchemes, req);
+        if (tokenResp) {
+          tokenResp.headers = { ...buildCorsHeaders(doc.app, req), ...tokenResp.headers ?? {} };
+          return tokenResp;
+        }
         return handleRequest(
           {
             app: doc.app,

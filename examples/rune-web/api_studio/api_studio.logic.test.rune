@@ -191,10 +191,10 @@ run:
     assert derived.exported_rune contains "if id == \"demo-1\":\n        respond 202"
     assert derived.exported_openapi contains "\"in\": \"path\""
     assert derived.exported_tests contains "import \"imported.rune\""
-    invoke setImportCode "#!RUNE\n@App\nname = Graph\ntype = GraphQL\n@Route/GET/things\nrun:\n    respond 200 \"OK\"\n"
+    invoke setImportCode "#!RUNE\n@App\nname = CliApp\ntype = CLI\n@Route/GET/things\nrun:\n    respond 200 \"OK\"\n"
     invoke importApiRuneCode
     assert state.app_name == "Imported"
-    assert state.status_message contains "imports REST"
+    assert state.status_message contains "REST and GraphQL"
 
 @Test/ApiStudioLogic/InheritedLimitsShareApplicationBucket
 type = logic
@@ -229,3 +229,73 @@ run:
     assert state.app_name == "hello_world"
     invoke openSavedOrPreset "hello_world"
     assert state.app_name == "ExampleAPI"
+
+@Test/ApiStudioLogic/GraphQLModeResolversSdlSimulatorAndImport
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke setApiProtocol "graphql"
+    assert state.api_protocol == "graphql"
+    assert state.app_name == "BookCatalogGraphQL"
+    assert derived.is_graphql == true
+    assert derived.resolver_count == 3
+    assert derived.exported_rune contains "type = GraphQL"
+    assert derived.exported_rune contains "default_auth = JWTAuth"
+    assert derived.exported_rune contains "@GraphQL/Mutation/Book"
+    assert derived.exported_rune contains "@Memory/books"
+    assert derived.exported_sdl contains "type Book {"
+    assert derived.exported_sdl contains "addBook(title: String!, author: String!): Book!"
+
+    invoke addResolver "query"
+    assert derived.resolver_count == 4
+    invoke setNewArgName "limit"
+    invoke setNewArgType "number"
+    invoke addResolverArg
+    assert derived.exported_sdl contains "limit: Float!"
+    invoke undoApiEdit
+    invoke undoApiEdit
+    assert derived.resolver_count == 3
+
+    invoke simQuickScenario "anon"
+    assert state.sim_last_status == 401
+
+    invoke simQuickScenario "valid"
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "The Rust Programming Language"
+
+    invoke simQuickScenario "forbidden"
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "Forbidden"
+    assert state.sim_last_reason contains "Forbidden"
+
+    invoke setSimUsername "alice"
+    invoke setSimPassword "alice-pass"
+    assert derived.sim_gql_has_args == true
+    invoke setSimGqlArg ["title", "string", "Dune"]
+    invoke setSimGqlArg ["author", "string", "Frank Herbert"]
+    assert state.sim_gql_vars contains "Dune"
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "Dune"
+    assert state.sim_last_body contains "Frank Herbert"
+    assert state.sim_last_body contains "alice"
+
+    invoke selectSimResolver 1
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "Dune"
+
+    invoke simQuickScenario "burst"
+    assert state.sim_last_status == 429
+
+    invoke setApiProtocol "rest"
+    assert state.api_protocol == "rest"
+    invoke setImportCode "#!RUNE\n@App\nname = ImportedGraphQL\ntype = GraphQL\nport = 4000\ndefault_auth = JWTAuth\n\n@Authentication/JWTAuth\ntype = jwt\nsecret = \"s\"\n\n@Schema/Book\nid = number\ntitle = string\n\n@GraphQL/Query\nscopes = [\"books:read\"]\nbooks:\n    return []\n\n@GraphQL/Mutation/Book\nroles = [\"admin\"]\naddBook(title: string):\n    return { id: 1, title: title }\n"
+    invoke importApiRuneCode
+    assert state.api_protocol == "graphql"
+    assert state.app_name == "ImportedGraphQL"
+    assert derived.resolver_count == 2
+    assert derived.auth_count == 1
+    assert derived.exported_sdl contains "addBook(title: String!): Book!"

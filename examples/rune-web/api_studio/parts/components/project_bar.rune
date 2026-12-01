@@ -4,8 +4,12 @@ view:
         div .wb-tabs:
             button .wb-tab {.active when active_section == 'route'} type=button click="setActiveSection('route')":
                 span .wb-tab-num "1"
-                span "Endpoints"
-                span .wb-tab-count "{route_count}"
+                if !is_graphql:
+                    span "Endpoints"
+                    span .wb-tab-count "{route_count}"
+                if is_graphql:
+                    span "Resolvers"
+                    span .wb-tab-count "{resolver_count}"
             button .wb-tab {.active when active_section == 'auth'} type=button click="setActiveSection('auth')":
                 span .wb-tab-num "2"
                 span "Authentication"
@@ -19,8 +23,14 @@ view:
                 span "Server & Limits"
             button .wb-tab .wb-tab-try {.active when active_section == 'simulator'} type=button click="setActiveSection('simulator')":
                 span .wb-try-dot ""
-                span "Try It · Live Tester"
+                if !is_graphql:
+                    span "Try It · Live Tester"
+                if is_graphql:
+                    span "Try It · GraphQL Console"
 
         div .wb-status-bar aria-live=polite:
-            span .wb-posture-summary "{protected_route_count}/{route_count} protected"
+            if !is_graphql:
+                span .wb-posture-summary "{protected_route_count}/{route_count} protected"
+            if is_graphql:
+                span .wb-posture-summary "{resolver_count} resolvers · {default_auth == 'none' ? 'public' : default_auth}"
             span .wb-status-msg "{status_message}"

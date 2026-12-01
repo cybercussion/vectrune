@@ -6,8 +6,9 @@ view:
             div .wb-brand-copy:
                 div .wb-title-row:
                     h1 .wb-title "Rune API Studio"
-                    span .wb-pill-rest "REST"
-                    span .wb-pill-next "GraphQL · Next"
+                    div .wb-proto-switch role=group aria-label="API Protocol":
+                        button .wb-proto-btn {.active when !is_graphql} type=button click="setApiProtocol('rest')" "REST"
+                        button .wb-proto-btn {.active when is_graphql} type=button click="setApiProtocol('graphql')" "GraphQL"
             span .wb-divider ""
             label .wb-app-field for=as-app-name:
                 span .wb-app-prefix "@App"
@@ -15,12 +16,15 @@ view:
             label .wb-example-picker for=as-example-select:
                 span .wb-app-prefix "Example"
                 select #as-example-select .wb-preset-select aria-label="Choose API example or saved project" change="openSavedOrPreset(this.value)":
-                    optgroup label="Built-in Examples":
+                    optgroup label="REST Examples":
                         option value=hello_world selected="{selected_preset == 'hello_world'}" "Hello World (Simple REST)"
                         option value=secure_orders selected="{selected_preset == 'secure_orders'}" "Secure Orders (JWT + OAuth2 + API Key)"
                         option value=saas_multi_auth selected="{selected_preset == 'saas_multi_auth'}" "SaaS Gateway (Basic + Key + Bearer + Cookie)"
                         option value=webhook_gateway selected="{selected_preset == 'webhook_gateway'}" "Webhook Gateway (HMAC-SHA256 + Bearer)"
                         option value=blank_rest selected="{selected_preset == 'blank_rest'}" "Minimal Auth Starter (JWT + Items)"
+                    optgroup label="GraphQL Examples":
+                        option value=book_graphql selected="{selected_preset == 'book_graphql'}" "Book Catalog (GraphQL + JWT + RBAC)"
+                        option value=starter_graphql selected="{selected_preset == 'starter_graphql'}" "Hello GraphQL (Simple Starter)"
                     if selected_preset == "":
                         option value="" selected=true disabled=true "Imported project"
                     if saved_apis.length > 0:

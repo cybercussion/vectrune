@@ -640,7 +640,7 @@ async fn build_rest_router_inner(
     Ok(final_router)
 }
 
-fn apply_route_layers(
+pub(crate) fn apply_route_layers(
     mut route: Router,
     policy: Option<auth::RouteAuthPolicy>,
     limiter: Option<auth::RateLimiter>,
@@ -701,7 +701,7 @@ fn create_handler(
     }
 }
 
-fn add_token_endpoints(
+pub(crate) fn add_token_endpoints(
     mut router: Router,
     auth_schemes: &HashMap<String, auth::AuthScheme>,
     app_limiter: Option<auth::RateLimiter>,

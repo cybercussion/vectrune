@@ -1,15 +1,16 @@
 @Logic/api_studio
 
 func api_history_keys():
-    return ["selected_preset", "project_id", "app_name", "app_version", "app_port", "swagger_enabled", "cors_mode", "cors_origins", "default_auth", "rate_limit_enabled", "rate_limit_requests", "rate_limit_window", "rate_limit_key", "auth_schemes", "schemas", "routes", "selected_auth_id", "selected_schema_id", "selected_route_id"]
+    return ["api_protocol", "selected_preset", "project_id", "app_name", "app_version", "app_port", "swagger_enabled", "cors_mode", "cors_origins", "default_auth", "rate_limit_enabled", "rate_limit_requests", "rate_limit_window", "rate_limit_key", "auth_schemes", "schemas", "routes", "resolvers", "memory_collections", "selected_auth_id", "selected_schema_id", "selected_route_id", "selected_resolver_id"]
 
-func capture_api_snapshot(pid, aname, aver, aport, aswag, acors_m, acors_o, adef, arl_on, arl_r, arl_w, arl_k, alist, slist, rlist):
-    return {"project_id": pid, "app_name": aname, "app_version": aver, "app_port": aport, "swagger_enabled": aswag, "cors_mode": acors_m, "cors_origins": acors_o, "default_auth": adef, "rate_limit_enabled": arl_on, "rate_limit_requests": arl_r, "rate_limit_window": arl_w, "rate_limit_key": arl_k, "auth_schemes": deep_clone(alist), "schemas": deep_clone(slist), "routes": deep_clone(rlist)}
+func capture_api_snapshot(proto, pid, aname, aver, aport, aswag, acors_m, acors_o, adef, arl_on, arl_r, arl_w, arl_k, alist, slist, rlist, glist, mlist):
+    return {"api_protocol": proto, "project_id": pid, "app_name": aname, "app_version": aver, "app_port": aport, "swagger_enabled": aswag, "cors_mode": acors_m, "cors_origins": acors_o, "default_auth": adef, "rate_limit_enabled": arl_on, "rate_limit_requests": arl_r, "rate_limit_window": arl_w, "rate_limit_key": arl_k, "auth_schemes": deep_clone(alist), "schemas": deep_clone(slist), "routes": deep_clone(rlist), "resolvers": deep_clone(glist), "memory_collections": deep_clone(mlist)}
 
 action pushApiUndo:
     history.checkpoint(api_history_keys(), 40)
 
 action applyApiSnapshot(snap):
+    api_protocol = snap.api_protocol == "graphql" ? "graphql" : "rest"
     project_id = snap.project_id ?? "custom_api"
     app_name = snap.app_name ?? "MyRestAPI"
     app_version = snap.app_version ?? "1.0.0"
@@ -25,9 +26,12 @@ action applyApiSnapshot(snap):
     auth_schemes = deep_clone(snap.auth_schemes ?? [])
     schemas = deep_clone(snap.schemas ?? [])
     routes = deep_clone(snap.routes ?? [])
+    resolvers = deep_clone(snap.resolvers ?? [])
+    memory_collections = deep_clone(snap.memory_collections ?? [])
     selected_auth_id = auth_schemes.length > 0 ? auth_schemes[0].id : 0
     selected_schema_id = schemas.length > 0 ? schemas[0].id : 0
     selected_route_id = routes.length > 1 ? routes[1].id : (routes.length > 0 ? routes[0].id : 0)
+    selected_resolver_id = resolvers.length > 0 ? resolvers[0].id : 0
     show_add_auth_picker = false
     call resetApiSimulation
 
@@ -38,22 +42,24 @@ action initApiStudio:
     local requested = storage.get("rune_api_studio_preset")
     if requested != null and requested != "":
         storage.set("rune_api_studio_preset", "")
-    local initial_key = (requested == "hello_world" or requested == "saas_multi_auth" or requested == "webhook_gateway" or requested == "blank_rest" or requested == "secure_orders") ? requested : "secure_orders"
-    local preset = build_api_preset(initial_key)
+    local is_gql_req = requested == "book_graphql" or requested == "starter_graphql"
+    local initial_key = (is_gql_req or requested == "hello_world" or requested == "saas_multi_auth" or requested == "webhook_gateway" or requested == "blank_rest" or requested == "secure_orders") ? requested : "secure_orders"
+    local preset = is_gql_req ? build_graphql_preset(initial_key) : build_api_preset(initial_key)
     selected_preset = initial_key
     call applyApiSnapshot preset
     status_message = "Loaded example: " + app_name
 
 action selectPreset(key):
     call pushApiUndo
-    local preset = build_api_preset(key)
+    local is_gql = key == "book_graphql" or key == "starter_graphql"
+    local preset = is_gql ? build_graphql_preset(key) : build_api_preset(key)
     selected_preset = key
     call applyApiSnapshot preset
     status_message = "Loaded example: " + app_name
 
 action openSavedOrPreset(key):
     match key:
-        "hello_world", "secure_orders", "saas_multi_auth", "webhook_gateway", "blank_rest":
+        "hello_world", "secure_orders", "saas_multi_auth", "webhook_gateway", "blank_rest", "book_graphql", "starter_graphql":
             call selectPreset key
         else:
             for entry in saved_apis:
@@ -69,7 +75,7 @@ action saveApiToStorage:
     local safe_raw = sanitize_ident(app_name, "api")
     local safe_id = "saved:" + safe_raw.toLowerCase()
     project_id = safe_id
-    local snap = capture_api_snapshot(project_id, app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
+    local snap = capture_api_snapshot(api_protocol, project_id, app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes, resolvers, memory_collections)
     storage.set("rune_api_studio_doc_" + safe_id, snap)
     local next_lib = saved_apis.filter(item => item.id != safe_id)
     local entry = {"id": safe_id, "name": app_name}
@@ -307,6 +313,7 @@ action deleteSelectedSchema:
     local removed = selected_schema.name
     schemas = schemas.filter(s => s.id != selected_schema_id)
     routes = routes.map(r => r.expect == removed ? {...r, "expect": ""} : r)
+    resolvers = resolvers.map(g => g.return_type == removed ? {...g, "return_type": "JSON"} : g)
     selected_schema_id = schemas.length > 0 ? schemas[0].id : 0
     status_message = "Deleted @Schema/" + removed
 
@@ -323,6 +330,7 @@ action renameSelectedSchema(val):
     call pushApiUndo
     schemas = schemas.map(s => s.id == selected_schema_id ? {...s, "name": new_name} : s)
     routes = routes.map(r => r.expect == old_name ? {...r, "expect": new_name} : r)
+    resolvers = resolvers.map(g => g.return_type == old_name ? {...g, "return_type": new_name} : g)
 
 action setNewFieldName(val):
     new_field_name = val
@@ -438,8 +446,11 @@ action importApiRuneCode:
     selected_preset = ""
     call applyApiSnapshot res.snapshot
     active_output_tab = "rune"
-    active_section = "auth"
-    status_message = "Imported " + app_name + " (" + auth_schemes.length + " auth, " + schemas.length + " schemas, " + routes.length + " routes)."
+    active_section = "route"
+    if api_protocol == "graphql":
+        status_message = "Imported GraphQL API " + app_name + " (" + auth_schemes.length + " auth, " + schemas.length + " schemas, " + resolvers.length + " resolvers)."
+    else:
+        status_message = "Imported " + app_name + " (" + auth_schemes.length + " auth, " + schemas.length + " schemas, " + routes.length + " routes)."
 
 action copyRuneSource:
     clipboard.copy(exported_rune)

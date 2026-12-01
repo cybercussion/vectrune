@@ -83,23 +83,35 @@ rules:
         color = {ink_primary}
         letter-spacing = -0.01em
 
-    .wb-pill-rest:
-        font-size = 0.64rem
-        font-weight = 700
-        padding = 0.14rem 0.45rem
-        border-radius = 999px
-        background = {brand_tint}
-        border = 1px solid {brand_border}
-        color = {brand}
-
-    .wb-pill-next:
-        font-size = 0.64rem
-        font-weight = 600
-        padding = 0.14rem 0.45rem
-        border-radius = 999px
+    .wb-proto-switch:
+        display = inline-flex
+        align-items = center
         background = {bg_subtle}
         border = 1px solid {border_soft}
+        border-radius = 999px
+        padding = 2px
+        gap = 2px
+
+    .wb-proto-btn:
+        border = none
+        background = transparent
         color = {ink_muted}
+        font-size = 0.68rem
+        font-weight = 700
+        padding = 0.16rem 0.52rem
+        border-radius = 999px
+        cursor = pointer
+        transition = background 120ms ease, color 120ms ease
+
+    .wb-proto-btn.active:
+        background = {brand}
+        color = #ffffff
+
+    .wb-add-group:
+        display = flex
+        align-items = center
+        gap = 0.25rem
+        flex-shrink = 0
 
     .wb-divider:
         width = 1px

@@ -60,6 +60,28 @@ func build_sim_curl(route, scheme_obj, user, pass, tok, api_key, hmac_valid, bod
         parts.push("-d '" + body_str + "'")
     return parts.join(" \\\n  ")
 
+func build_gql_curl(scheme_obj, user, pass, tok, api_key, hmac_valid, body_str, port):
+    local url = "http://127.0.0.1:" + port + "/graphql"
+    local parts = ["curl -i -X POST \"" + url + "\""]
+    if scheme_obj != null:
+        match scheme_obj.type:
+            "jwt":
+                parts.push("-H \"Authorization: Bearer <jwt-for-" + (user != "" ? user : "user") + ">\"")
+            "oauth2", "bearer":
+                parts.push("-H \"Authorization: Bearer " + (tok != "" ? tok : "<token>") + "\"")
+            "api_key":
+                parts.push("-H \"" + (scheme_obj.header != "" ? scheme_obj.header : "X-API-Key") + ": " + (api_key != "" ? api_key : "<key>") + "\"")
+            "basic":
+                parts.push("-u \"" + user + ":" + pass + "\"")
+            "hmac":
+                local sig = hmac_valid ? (scheme_obj.prefix + "<valid-hmac-sha256>") : (scheme_obj.prefix + "deadbeef_invalid")
+                parts.push("-H \"" + (scheme_obj.header != "" ? scheme_obj.header : "X-Webhook-Signature") + ": " + sig + "\"")
+            "cookie":
+                parts.push("-H \"Cookie: " + (scheme_obj.cookie_name != "" ? scheme_obj.cookie_name : "vectrune_session") + "=" + (tok != "" ? tok : "<session>") + "\"")
+    parts.push("-H \"Content-Type: application/json\"")
+    parts.push("-d '" + body_str + "'")
+    return parts.join(" \\\n  ")
+
 action resetApiSimulation:
     stop-timer
     local _r = rune.emulate_reset()
@@ -73,12 +95,23 @@ action resetApiSimulation:
     sim_last_body = ""
     sim_last_auth_json = ""
     sim_last_curl = ""
-    sim_last_reason = "Choose a route and click Send Request, or try a quick demo."
     sim_auth_mode = "none"
     sim_route_id = 0
-    if routes.length > 0:
-        local target = routes.length > 1 ? routes[1] : routes[0]
-        call selectSimRoute target.id
+    sim_resolver_id = 0
+    if api_protocol == "graphql":
+        sim_last_reason = "Choose a resolver and click Execute Query, or try a quick demo."
+        if default_auth != "" and default_auth != "none":
+            call selectSimAuthMode default_auth
+        if resolvers.length > 0:
+            call selectSimResolver resolvers[0].id
+        else:
+            sim_gql_query = "query {\n  health\n}"
+            sim_gql_vars = "{}"
+    else:
+        sim_last_reason = "Choose a route and click Send Request, or try a quick demo."
+        if routes.length > 0:
+            local target = routes.length > 1 ? routes[1] : routes[0]
+            call selectSimRoute target.id
 
 action selectSimRoute(route_id):
     sim_route_id = to_number(route_id, sim_route_id)
@@ -178,6 +211,60 @@ action burstSimRequests:
         call runSimRequest
 
 action simQuickScenario(kind):
+    if api_protocol == "graphql":
+        match kind:
+            "anon":
+                if resolvers.length > 0:
+                    call selectSimResolver resolvers[0].id
+                sim_auth_mode = "none"
+                call runSimRequest
+            "valid":
+                local picked = false
+                for g in resolvers:
+                    if !picked and g.kind == "query":
+                        call selectSimResolver g.id
+                        picked = true
+                if !picked and resolvers.length > 0:
+                    call selectSimResolver resolvers[0].id
+                if default_auth != "" and default_auth != "none":
+                    call selectSimAuthMode default_auth
+                call resetSimBuckets
+                call runSimRequest
+            "forbidden":
+                local picked = false
+                for g in resolvers:
+                    if !picked and (g.roles ?? "").trim() != "":
+                        call selectSimResolver g.id
+                        picked = true
+                if !picked:
+                    for g in resolvers:
+                        if !picked and (g.scopes ?? "").trim() != "":
+                            call selectSimResolver g.id
+                            picked = true
+                if default_auth != "" and default_auth != "none":
+                    call selectSimAuthMode default_auth
+                else if auth_schemes.length > 0:
+                    call selectSimAuthMode auth_schemes[0].name
+                local sch = auth_schemes.find(a => a.name == sim_auth_mode)
+                if sch != null and (sch.entries ?? []).length > 1:
+                    local low = sch.entries[1]
+                    if sch.type == "jwt" or sch.type == "basic":
+                        sim_username = low.k ?? ""
+                        sim_password = low.v ?? ""
+                    else if sch.type == "api_key":
+                        sim_api_key = low.k ?? ""
+                    else:
+                        sim_token = low.k ?? ""
+                call runSimRequest
+            "burst":
+                if resolvers.length > 0:
+                    call selectSimResolver resolvers[0].id
+                if default_auth != "" and default_auth != "none":
+                    call selectSimAuthMode default_auth
+                call resetSimBuckets
+                call burstSimRequests
+        stop
+
     match kind:
         "anon":
             local found = false
@@ -229,12 +316,70 @@ action simQuickScenario(kind):
             call burstSimRequests
 
 action runSimRequest:
+    local sch = auth_schemes.find(a => a.name == sim_auth_mode)
+    if api_protocol == "graphql":
+        local parsed_vars = json.try_parse(sim_gql_vars)
+        if parsed_vars == null:
+            parsed_vars = {}
+        local payload = {"query": sim_gql_query, "variables": parsed_vars}
+        local body_str = json.stringify(payload)
+        sim_last_curl = build_gql_curl(sch, sim_username, sim_password, sim_token, sim_api_key, sim_hmac_valid, body_str, app_port)
+        sim_request_count += 1
+
+        local req_headers = {"Content-Type": "application/json"}
+        local jwt_login = null
+        if sim_auth_mode != "none" and sch != null:
+            match sch.type:
+                "jwt":
+                    jwt_login = {"scheme": sch.name, "username": sim_username, "password": sim_password}
+                "oauth2", "bearer":
+                    req_headers["Authorization"] = "Bearer " + sim_token
+                "api_key":
+                    local hdr_name = (sch.header ?? "") != "" ? sch.header : "X-API-Key"
+                    req_headers[hdr_name] = sim_api_key
+                "basic":
+                    local raw_basic = sim_username + ":" + sim_password
+                    req_headers["Authorization"] = "Basic " + rune.base64(raw_basic)
+                "hmac":
+                    local sig_hdr = (sch.header ?? "") != "" ? sch.header : "X-Webhook-Signature"
+                    local prefix = sch.prefix ?? ""
+                    local sig_val = sim_hmac_valid ? rune.hmac_sha256(sch.secret ?? "", body_str, sch.encoding ?? "hex") : "deadbeef_invalid"
+                    req_headers[sig_hdr] = prefix + sig_val
+                "cookie":
+                    local cname = (sch.cookie_name ?? "") != "" ? sch.cookie_name : "vectrune_session"
+                    req_headers["Cookie"] = cname + "=" + sim_token
+
+        local emu_req = {"method": "POST", "path": "/graphql", "headers": req_headers, "body": body_str}
+        if jwt_login != null:
+            emu_req.jwt_login = jwt_login
+
+        local res = rune.emulate(exported_rune, emu_req)
+        sim_last_status = res.status ?? 500
+        sim_last_headers = res.header_lines ?? []
+        sim_last_body = res.body_text ?? ""
+        sim_last_auth_json = json.stringify(res.auth ?? {}, null, 2)
+
+        local auth_info = res.auth ?? {}
+        local gql_errs = (res.body != null and res.body.errors != null) ? res.body.errors : []
+        if sim_last_status == 401:
+            sim_last_reason = "401 Unauthorized — rejected by @Authentication middleware"
+        else if sim_last_status == 429:
+            sim_last_reason = "429 Too Many Requests — rate limit exceeded"
+        else if gql_errs.length > 0:
+            local first_msg = gql_errs[0].message ?? "GraphQL error"
+            sim_last_reason = "GraphQL error — " + first_msg
+        else if sim_last_status >= 200 and sim_last_status < 300:
+            sim_last_reason = sim_last_status + " OK — GraphQL executed by Rune emulator (" + (auth_info.authenticated == true ? (auth_info.scheme + ": " + auth_info.sub) : "public") + ")"
+        else:
+            sim_last_reason = "HTTP " + sim_last_status
+        status_message = sim_last_reason
+        stop
+
     local route = routes.find(r => r.id == sim_route_id)
     if route == null:
         status_message = "No route selected to simulate."
         stop
 
-    local sch = auth_schemes.find(a => a.name == sim_auth_mode)
     local req_method = route.method == "CRUD" ? "GET" : route.method
     local req_path = resolve_sim_path(route.path, sim_path_params)
     local send_body = (req_method == "POST" or req_method == "PUT" or req_method == "PATCH") ? sim_body : null

@@ -8,24 +8,45 @@ view:
             button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('forbidden')" "Test 403 · Missing Role"
             button .wb-scenario-pill type=button disabled="{sim_is_sending}" click="triggerQuickScenario('burst_demo')" "Test 429 · Rate Limit Burst"
 
-        div .wb-request-bar:
-            span class="wb-method wb-method-lg {sim_route_method_cls}" "{sim_route_method}"
-            select .wb-url-select aria-label="Target Route" change="selectSimRoute(this.value)":
-                for r in routes:
-                    option value="{r.id}" selected="{r.id == sim_route_id}" "{r.method} {r.path}"
-            select .wb-auth-select aria-label="Send Credentials As" change="selectSimAuthMode(this.value)":
-                option value=none selected="{sim_auth_mode == 'none'}" "No Auth (Anonymous)"
-                for a in auth_schemes:
-                    option value="{a.name}" selected="{a.name == sim_auth_mode}" "{a.name} ({a.type})"
-            button .wb-btn-primary type=button disabled="{sim_is_sending or sim_route == null}" click="sendSimRequest":
-                if sim_is_sending:
-                    "Simulating…"
-                if !sim_is_sending:
-                    "Send Request"
-            button .wb-btn-subtle type=button disabled="{sim_is_sending or sim_route == null}" click="sendBurstRequests" "Burst 5x"
-            button .wb-btn-icon type=button disabled="{sim_is_sending}" click="resetSimBuckets" "Reset"
+        if !is_graphql:
+            div .wb-request-bar:
+                span class="wb-method wb-method-lg {sim_route_method_cls}" "{sim_route_method}"
+                select .wb-url-select aria-label="Target Route" change="selectSimRoute(this.value)":
+                    for r in routes:
+                        option value="{r.id}" selected="{r.id == sim_route_id}" "{r.method} {r.path}"
+                select .wb-auth-select aria-label="Send Credentials As" change="selectSimAuthMode(this.value)":
+                    option value=none selected="{sim_auth_mode == 'none'}" "No Auth (Anonymous)"
+                    for a in auth_schemes:
+                        option value="{a.name}" selected="{a.name == sim_auth_mode}" "{a.name} ({a.type})"
+                button .wb-btn-primary type=button disabled="{sim_is_sending or sim_route == null}" click="sendSimRequest":
+                    if sim_is_sending:
+                        "Simulating…"
+                    if !sim_is_sending:
+                        "Send Request"
+                button .wb-btn-subtle type=button disabled="{sim_is_sending or sim_route == null}" click="sendBurstRequests" "Burst 5x"
+                button .wb-btn-icon type=button disabled="{sim_is_sending}" click="resetSimBuckets" "Reset"
 
-        p .wb-policy-banner "{sim_route_summary}"
+            p .wb-policy-banner "{sim_route_summary}"
+
+        if is_graphql:
+            div .wb-request-bar:
+                span .wb-method .wb-method-lg .method-patch "GQL"
+                select .wb-url-select aria-label="GraphQL Resolver" change="selectSimResolver(this.value)":
+                    for g in resolvers:
+                        option value="{g.id}" selected="{g.id == sim_resolver_id}" "{g.kind == 'mutation' ? 'MUTATION' : 'QUERY'} · {g.name}"
+                select .wb-auth-select aria-label="Send Credentials As" change="selectSimAuthMode(this.value)":
+                    option value=none selected="{sim_auth_mode == 'none'}" "No Auth (Anonymous)"
+                    for a in auth_schemes:
+                        option value="{a.name}" selected="{a.name == sim_auth_mode}" "{a.name} ({a.type})"
+                button .wb-btn-primary type=button disabled="{sim_is_sending}" click="sendSimRequest":
+                    if sim_is_sending:
+                        "Executing…"
+                    if !sim_is_sending:
+                        "Execute"
+                button .wb-btn-subtle type=button disabled="{sim_is_sending}" click="sendBurstRequests" "Burst 5x"
+                button .wb-btn-icon type=button disabled="{sim_is_sending}" click="resetSimBuckets" "Reset"
+
+            p .wb-policy-banner "POST /graphql · App Auth: {default_auth == 'none' ? 'public' : default_auth} · Rate Limit: {rate_limit_enabled ? (rate_limit_requests + ' req / ' + rate_limit_window + 's (' + rate_limit_key + ')') : 'off'}"
 
         div .wb-sim-split:
             div .wb-section-card:
@@ -52,16 +73,29 @@ view:
                     label .wb-toggle-row:
                         input type=checkbox checked="{sim_hmac_valid}" change="toggleSimHmacValid"
                         span "Valid HMAC-SHA256 body signature (uncheck to simulate tampered payload)"
-                if sim_route_has_params:
+                if !is_graphql and sim_route_has_params:
                     div .wb-form-grid:
                         for p in sim_route_param_rows:
                             label .wb-field:
                                 span .wb-label "Path Param: {p.name}"
                                 input .wb-input .wb-mono type=text value="{p.value}" data-preserve-draft=true on_input="setSimPathParam(p.name, this.value)"
-                if sim_route_has_body:
+                if !is_graphql and sim_route_has_body:
                     label .wb-field:
                         span .wb-label "JSON Body ({sim_route_method})"
                         textarea .wb-code-area rows=3 data-preserve-draft=true on_input="setSimBody(this.value)" "{sim_body}"
+                if is_graphql:
+                    if sim_gql_has_args:
+                        div .wb-form-grid:
+                            for arg in sim_gql_arg_rows:
+                                label .wb-field:
+                                    span .wb-label "Arg: {arg.name} ({arg.type})"
+                                    input id="as-sim-gql-arg-{sim_resolver_id}-{arg.name}" .wb-input .wb-mono type=text value="{arg.value}" data-preserve-draft=true on_input="setSimGqlArg(arg.name, arg.type, this.value)"
+                    label .wb-field:
+                        span .wb-label "GraphQL Operation"
+                        textarea id="as-sim-gql-query-{sim_resolver_id}" .wb-code-area rows=6 data-preserve-draft=true on_input="setSimGqlQuery(this.value)" "{sim_gql_query}"
+                    label .wb-field:
+                        span .wb-label "Variables (JSON)"
+                        textarea id="as-sim-gql-vars-{sim_resolver_id}" .wb-code-area rows=3 on_input="setSimGqlVars(this.value)" "{sim_gql_vars}"
                 if sim_last_curl != "":
                     div .wb-sub-code:
                         span .wb-sub-code-label "curl template"

@@ -322,15 +322,45 @@ func arr_to_csv(val):
         items.push("" + x)
     return items.join(", ")
 
+func parse_gql_field_sig(raw_sig):
+    local sig = (raw_sig ?? "").trim()
+    local parts = sig.split("(")
+    if parts.length < 2:
+        local simple_name = sanitize_ident(sig, "field")
+        return {"name": simple_name, "args": []}
+    local p0 = parts[0]
+    local p1 = parts[1]
+    local fname = sanitize_ident(p0, "field")
+    local inner = regex_replace(p1, "\\).*", "")
+    local args = []
+    local raw_args = inner.split(",")
+    for part in raw_args:
+        local p = part.trim()
+        if p != "":
+            local kv = p.split(":")
+            local k0 = kv[0]
+            local aname = sanitize_ident(k0, "")
+            local atype = "string"
+            if kv.length > 1:
+                local k1 = kv[1]
+                local k1_t = k1.trim()
+                local k1_l = k1_t.toLowerCase()
+                if k1_l != "":
+                    atype = k1_l
+            if aname != "":
+                args.push({"name": aname, "type": atype})
+    return {"name": fname, "args": args}
+
 func parse_api_rune(source):
     local raw = replace_all(source ?? "", "\r\n", "\n")
     if raw.trim() == "":
-        return {"error": "Paste a Vectrune REST .rune file first."}
+        return {"error": "Paste a Vectrune REST or GraphQL .rune file first."}
 
     local doc = rune.parse(raw)
     if (doc.sections ?? []).length == 0:
-        return {"error": "No @App, @Authentication, @Schema, or @Route sections found."}
+        return {"error": "No @App, @Authentication, @Schema, @Route, or @GraphQL sections found."}
 
+    local proto = "rest"
     local aname = "ImportedAPI"
     local aver = "1.0.0"
     local aport = 8080
@@ -346,19 +376,24 @@ func parse_api_rune(source):
     local parsed_auth = []
     local parsed_schemas = []
     local parsed_routes = []
+    local parsed_resolvers = []
+    local parsed_memory = []
     local aid = 1
     local sid = 1
     local rid = 1
+    local gid = 1
 
     for sec in doc.sections:
         match sec.kind:
             "App":
                 local app_type = (sec.kv.type ?? "REST").toUpperCase()
-                if app_type != "REST":
-                    return {"error": "API Studio imports REST applications."}
+                if app_type == "GRAPHQL":
+                    proto = "graphql"
+                else if app_type != "REST":
+                    return {"error": "API Studio imports REST and GraphQL applications."}
                 aname = sec.kv.name ?? aname
                 aver = "" + (sec.kv.version ?? aver)
-                aport = clamp(round(to_number(sec.kv.port, 8080)), 1, 65535)
+                aport = clamp(round(to_number(sec.kv.port, proto == "graphql" ? 4000 : 8080)), 1, 65535)
                 aswag = sec.kv.swagger != false
                 if sec.kv.cors == true or sec.kv.cors == "*":
                     acors_mode = "all"
@@ -448,11 +483,28 @@ func parse_api_rune(source):
                 local rt = make_route(rid, method, rpath, amode, aschemes, rroles, rscopes, exp, rl_mode, rl_r, rl_w, rl_k, steps_txt)
                 parsed_routes.push(rt)
                 rid += 1
+            "GraphQL":
+                proto = "graphql"
+                local gkind_raw = sec.path.length > 1 ? sec.path[1].toLowerCase() : "query"
+                local gkind = gkind_raw == "mutation" ? "mutation" : "query"
+                local gret = sec.path.length > 2 ? sec.path[2] : "JSON"
+                local groles = arr_to_csv(sec.kv.roles)
+                local gscopes = arr_to_csv(sec.kv.scopes)
+                for sig_key in keys(sec.series ?? {}):
+                    local parsed_sig = parse_gql_field_sig(sig_key)
+                    local gsteps = render_imported_steps(sec.series[sig_key] ?? [], "")
+                    local gres = make_resolver(gid, gkind, parsed_sig.name, gret, parsed_sig.args, groles, gscopes, gsteps)
+                    parsed_resolvers.push(gres)
+                    gid += 1
+            "Memory":
+                local mname = sec.name != "" ? sec.name : "items"
+                local mrecs = sec.records ?? []
+                parsed_memory.push({"name": mname, "records": mrecs})
 
-    if parsed_auth.length == 0 and parsed_schemas.length == 0 and parsed_routes.length == 0:
-        return {"error": "No REST @Authentication, @Schema, or @Route sections were recognized."}
+    if parsed_auth.length == 0 and parsed_schemas.length == 0 and parsed_routes.length == 0 and parsed_resolvers.length == 0:
+        return {"error": "No @Authentication, @Schema, @Route, or @GraphQL sections were recognized."}
 
     local pid_raw = sanitize_ident(aname, "imported")
     local pid = pid_raw.toLowerCase()
-    local snap = {"project_id": pid, "app_name": aname, "app_version": aver, "app_port": aport, "swagger_enabled": aswag, "cors_mode": acors_mode, "cors_origins": acors_orig, "default_auth": adef_auth, "rate_limit_enabled": arl_on, "rate_limit_requests": arl_req, "rate_limit_window": arl_win, "rate_limit_key": arl_key, "auth_schemes": parsed_auth, "schemas": parsed_schemas, "routes": parsed_routes}
+    local snap = {"api_protocol": proto, "project_id": pid, "app_name": aname, "app_version": aver, "app_port": aport, "swagger_enabled": aswag, "cors_mode": acors_mode, "cors_origins": acors_orig, "default_auth": adef_auth, "rate_limit_enabled": arl_on, "rate_limit_requests": arl_req, "rate_limit_window": arl_win, "rate_limit_key": arl_key, "auth_schemes": parsed_auth, "schemas": parsed_schemas, "routes": parsed_routes, "resolvers": parsed_resolvers, "memory_collections": parsed_memory}
     return {"snapshot": snap}

@@ -7,7 +7,16 @@ import { parseSections } from './parser/section-parser';
 import { handleRequest } from './engine/mock-api';
 import { executeSteps } from './engine/executor';
 import { createRequestContext } from './engine/context';
-import { EmulatorRateLimiter, hmacSha256Encoded, bytesToBase64 } from './engine/auth';
+import {
+  buildCorsHeaders,
+  EmulatorRateLimiter,
+  enforceRouteAuth,
+  hmacSha256Encoded,
+  bytesToBase64,
+  resolveRateLimitPolicy,
+  tryHandleTokenEndpoint,
+} from './engine/auth';
+import { executeGraphqlLite } from './engine/graphql_lite';
 import type { MockRequest, MockResponse } from './engine/context';
 
 export { parseSections as parse, hmacSha256Encoded, bytesToBase64 };
@@ -51,6 +60,58 @@ export function createRestApp(
       rateLimiter.reset();
     },
     request(req: MockRequest): MockResponse {
+      const cleanPath = req.path.split('?')[0].replace(/\/$/, '') || '/';
+      if (doc.graphql.fields.length > 0 && req.method.toUpperCase() === 'POST' && cleanPath === '/graphql') {
+        const corsHeaders = buildCorsHeaders(doc.app, req);
+        const syntheticRoute = { method: 'POST', path: '/graphql', run: [], meta: {} };
+        const authRes = enforceRouteAuth(syntheticRoute, doc.app, doc.authSchemes, req);
+        if (!authRes.ok) {
+          authRes.response.headers = { ...corsHeaders, ...(authRes.response.headers ?? {}) };
+          return authRes.response;
+        }
+        const rlHeaders: Record<string, string> = {};
+        const rlPolicy = resolveRateLimitPolicy(syntheticRoute, doc.app);
+        if (rlPolicy) {
+          const rlCheck = rateLimiter.check('__app__', rlPolicy, req, authRes.auth);
+          Object.assign(rlHeaders, rlCheck.headers);
+          if (!rlCheck.allowed) {
+            return {
+              status: 429,
+              headers: { ...corsHeaders, ...rlHeaders, 'Content-Type': 'application/json' },
+              body: {
+                error: 'Too Many Requests',
+                limit: rlPolicy.requests,
+                window: rlPolicy.window,
+                retry_after: Number(rlHeaders['Retry-After'] ?? rlPolicy.window),
+              },
+              auth: authRes.auth,
+              logs: [],
+            };
+          }
+        }
+        let payload: { query?: unknown; variables?: unknown; operationName?: unknown } = {};
+        try {
+          payload = JSON.parse(req.body ?? '{}');
+        } catch {
+          return {
+            status: 400,
+            headers: { ...corsHeaders, ...rlHeaders, 'Content-Type': 'application/json' },
+            body: { errors: [{ message: 'GraphQL request body must be valid JSON.' }] },
+            auth: authRes.auth,
+            logs: [],
+          };
+        }
+        const resp = executeGraphqlLite(doc, fileStore, memoryStore, authRes.auth, payload);
+        resp.headers = { ...corsHeaders, ...rlHeaders, ...(resp.headers ?? {}) };
+        return resp;
+      }
+
+      const tokenResp = tryHandleTokenEndpoint(doc.authSchemes, req);
+      if (tokenResp) {
+        tokenResp.headers = { ...buildCorsHeaders(doc.app, req), ...(tokenResp.headers ?? {}) };
+        return tokenResp;
+      }
+
       return handleRequest(
         {
           app: doc.app,

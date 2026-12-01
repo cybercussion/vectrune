@@ -1,6 +1,7 @@
 @Logic/api_studio
 
 state:
+    api_protocol = "rest"
     selected_preset = "secure_orders"
     project_id = "secure_orders"
     app_name = "SecureOrdersAPI"
@@ -19,11 +20,14 @@ state:
     auth_schemes = []
     schemas = []
     routes = []
+    resolvers = []
+    memory_collections = []
 
     active_section = "route"
     selected_auth_id = 1
     selected_schema_id = 1
     selected_route_id = 2
+    selected_resolver_id = 0
     next_id = 100
     show_code_panel = true
     show_add_auth_picker = false
@@ -31,12 +35,17 @@ state:
     new_auth_type = "jwt"
     new_field_name = ""
     new_field_type = "string"
+    new_arg_name = ""
+    new_arg_type = "string"
     new_cred_a = ""
     new_cred_b = ""
     new_cred_roles = "user"
     new_cred_scopes = "orders:read"
 
     sim_route_id = 2
+    sim_resolver_id = 0
+    sim_gql_query = ""
+    sim_gql_vars = "{}"
     sim_auth_mode = "JWTAuth"
     sim_username = "alice"
     sim_password = "alice-pass"
@@ -62,6 +71,7 @@ state:
     status_message = "Ready"
 
 computed:
+    is_graphql = api_protocol == "graphql"
     can_undo = history.can_undo
     can_redo = history.can_redo
     has_sidebar = active_section == "route" or active_section == "auth" or active_section == "schema"
@@ -69,11 +79,13 @@ computed:
     auth_count = auth_schemes.length
     schema_count = schemas.length
     route_count = routes.length
+    resolver_count = resolvers.length
     protected_route_count = count_protected_routes(routes, default_auth)
     public_route_count = routes.length - protected_route_count
     auth_rows = build_auth_rows(auth_schemes, selected_auth_id)
     schema_rows = build_schema_rows(schemas, selected_schema_id)
     route_rows = build_route_rows(routes, selected_route_id, default_auth)
+    resolver_rows = build_resolver_rows(resolvers, selected_resolver_id)
 
     selected_auth = auth_schemes.find(a => a.id == selected_auth_id)
     has_selected_auth = selected_auth != null
@@ -110,6 +122,20 @@ computed:
     sel_route_access_pill = route_access_summary(selected_route)
     sel_route_rl_pill = route_rl_summary(selected_route, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
 
+    selected_resolver = resolvers.find(r => r.id == selected_resolver_id)
+    has_selected_resolver = selected_resolver != null
+    sel_resolver_kind = selected_resolver != null ? selected_resolver.kind : "query"
+    sel_resolver_badge = sel_resolver_kind == "mutation" ? "MUTATION" : "QUERY"
+    sel_resolver_cls = sel_resolver_kind == "mutation" ? "method-patch" : "method-get"
+    sel_resolver_name = selected_resolver != null ? selected_resolver.name : ""
+    sel_resolver_return_type = selected_resolver != null ? (selected_resolver.return_type ?? "JSON") : "JSON"
+    sel_resolver_args = selected_resolver != null ? (selected_resolver.args ?? []) : []
+    sel_resolver_roles = selected_resolver != null ? (selected_resolver.roles ?? "") : ""
+    sel_resolver_scopes = selected_resolver != null ? (selected_resolver.scopes ?? "") : ""
+    sel_resolver_steps = selected_resolver != null ? (selected_resolver.steps ?? "") : ""
+    sel_resolver_ret = selected_resolver != null ? resolver_sdl_return(selected_resolver) : "JSON"
+    sel_resolver_access_pill = ((sel_resolver_roles.trim() != "" or sel_resolver_scopes.trim() != "") ? ("RBAC: " + (sel_resolver_roles.trim() != "" ? sel_resolver_roles.trim() : sel_resolver_scopes.trim())) : "Any authenticated caller")
+
     sim_route = routes.find(r => r.id == sim_route_id)
     sim_route_method = sim_route != null ? sim_route.method : "GET"
     sim_route_method_cls = "method-" + sim_route_method.toLowerCase()
@@ -117,10 +143,14 @@ computed:
     sim_route_param_rows = build_sim_param_rows(sim_route, sim_path_params)
     sim_route_has_params = sim_route_param_rows.length > 0
     sim_route_summary = describe_route_policy(sim_route, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
+    sim_resolver = resolvers.find(r => r.id == sim_resolver_id)
+    sim_gql_arg_rows = build_sim_gql_arg_rows(sim_resolver, sim_gql_vars)
+    sim_gql_has_args = sim_gql_arg_rows.length > 0
     sim_scheme_obj = auth_schemes.find(a => a.name == sim_auth_mode)
     sim_scheme_type = sim_scheme_obj != null ? sim_scheme_obj.type : "none"
     sim_status_class = sim_last_status == 429 ? "warn" : (sim_last_status >= 400 ? "err" : "ok")
 
-    exported_rune = format_api_rune(app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
-    exported_tests = format_api_tests(app_name, default_auth, routes)
+    exported_rune = is_graphql ? format_graphql_rune(app_name, app_version, app_port, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, resolvers, memory_collections) : format_api_rune(app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
+    exported_tests = is_graphql ? format_graphql_tests(app_name, default_auth, resolvers) : format_api_tests(app_name, default_auth, routes)
     exported_openapi = format_openapi_json(app_name, app_version, default_auth, rate_limit_enabled, auth_schemes, schemas, routes)
+    exported_sdl = format_graphql_sdl(schemas, resolvers)

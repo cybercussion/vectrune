@@ -279,16 +279,39 @@ export function parseSections(source: string): RuneDocument {
       if (operation !== 'Query' && operation !== 'Mutation') {
         throw new Error(`Unsupported GraphQL section: ${sectionSub}`);
       }
+      let sectionRoles: string[] = [];
+      let sectionScopes: string[] = [];
       let field: GraphqlField | null = null;
       let body: IndentedLine[] = [];
       const finish = () => {
         if (field) {
           field.run = parseRunSteps(body, body[0]?.indent ?? 4);
+          if (sectionRoles.length) field.roles = sectionRoles.slice();
+          if (sectionScopes.length) field.scopes = sectionScopes.slice();
           doc.graphql.fields.push(field);
         }
       };
       for (const token of sectionTokens) {
-        if (token.indent === 0 && token.raw.endsWith(':')) {
+        if (!field && token.indent === 0 && token.kind === 'KeyValue') {
+          const [k, v] = parseKeyValue(token.raw);
+          const parseList = (rawVal: unknown): string[] => {
+            if (Array.isArray(rawVal)) return rawVal.map(String);
+            const s = String(rawVal ?? '').trim();
+            if (!s) return [];
+            if (s.startsWith('[') && s.endsWith(']')) {
+              try {
+                const p = JSON.parse(s);
+                if (Array.isArray(p)) return p.map(String);
+              } catch {
+                // fallback
+              }
+              return s.slice(1, -1).split(',').map(x => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+            }
+            return s.split(',').map(x => x.trim().replace(/^["']|["']$/g, '')).filter(Boolean);
+          };
+          if (k === 'roles') sectionRoles = parseList(v);
+          else if (k === 'scopes') sectionScopes = parseList(v);
+        } else if (token.indent === 0 && token.raw.endsWith(':')) {
           finish();
           field = parseGraphqlField(token.raw.slice(0, -1), operation === 'Query' ? 'query' : 'mutation', type);
           body = [];

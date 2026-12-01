@@ -243,4 +243,138 @@ describe('rune-emulator REST auth, RBAC, scopes, and rate limits', () => {
     const a4 = app.request({ method: 'GET', path: '/admin/audit', headers: { Authorization: `Bearer ${aliceToken}` } });
     expect(a4.status).toBe(200);
   });
+
+  it('executes GraphQL queries and mutations with JWT auth, per-resolver roles/scopes, and rate limiting', () => {
+    const gqlSource = `#!RUNE
+@App
+name = BookGraphQL
+type = GraphQL
+cors = true
+default_auth = JWTAuth
+rate_limit = {"requests": 3, "window": 60, "key": "auth"}
+
+@Authentication/JWTAuth
+type = jwt
+algorithm = HS256
+secret = "gql-secret"
+token_endpoint = "/auth/token"
+users:
+    {"username":"alice","password":"alice-pass","roles":["admin"],"scopes":["books:read","books:write"]}
+    {"username":"bob","password":"bob-pass","roles":["viewer"],"scopes":["books:read"]}
+
+@Schema/Book
+id = number
+title = string
+owner = string
+
+@GraphQL/Query
+books:
+    books = memory.get "books"
+    return books
+
+@GraphQL/Mutation/Book
+roles = ["admin"]
+scopes = ["books:write"]
+addBook(title: string):
+    books = memory.get "books"
+    new_book = { id: 99, title: title, owner: auth.sub }
+    memory.append "books" new_book
+    return new_book
+
+@Memory/books
++ id = 1
+  title = "The Rust Book"
+  owner = "alice"
+`;
+    const doc = parse(gqlSource);
+    const app = createApp(doc);
+
+    // Unauthenticated -> 401
+    expect(
+      app.request({
+        method: 'POST',
+        path: '/graphql',
+        body: JSON.stringify({ query: '{ books { id title } }' }),
+      }).status,
+    ).toBe(401);
+
+    const aliceToken = (
+      app.request({
+        method: 'POST',
+        path: '/auth/token',
+        body: JSON.stringify({ username: 'alice', password: 'alice-pass' }),
+      }).body as { token: string }
+    ).token;
+
+    const bobToken = (
+      app.request({
+        method: 'POST',
+        path: '/auth/token',
+        body: JSON.stringify({ username: 'bob', password: 'bob-pass' }),
+      }).body as { token: string }
+    ).token;
+
+    // Query with bob -> 200 + projected fields
+    const qRes = app.request({
+      method: 'POST',
+      path: '/graphql',
+      headers: { Authorization: `Bearer ${bobToken}` },
+      body: JSON.stringify({ query: 'query { books { id title } }' }),
+    });
+    expect(qRes.status).toBe(200);
+    expect(qRes.body).toEqual({ data: { books: [{ id: 1, title: 'The Rust Book' }] } });
+
+    // Mutation with bob -> GraphQL Forbidden error
+    const mForbid = app.request({
+      method: 'POST',
+      path: '/graphql',
+      headers: { Authorization: `Bearer ${bobToken}` },
+      body: JSON.stringify({
+        query: 'mutation Add($title: String!) { addBook(title: $title) { id title owner } }',
+        variables: { title: 'Blocked' },
+      }),
+    });
+    expect(mForbid.status).toBe(200);
+    expect((mForbid.body as { errors?: Array<{ message: string }> }).errors?.[0].message).toContain('Forbidden');
+
+    // Mutation with alice -> persists to memory & injects auth.sub
+    const mOk = app.request({
+      method: 'POST',
+      path: '/graphql',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: JSON.stringify({
+        query: 'mutation Add($title: String!) { addBook(title: $title) { id title owner } }',
+        variables: { title: 'Vectrune Guide' },
+      }),
+    });
+    expect(mOk.status).toBe(200);
+    expect(mOk.body).toEqual({ data: { addBook: { id: 99, title: 'Vectrune Guide', owner: 'alice' } } });
+
+    // Re-query books with alice -> sees newly added book!
+    const qAfter = app.request({
+      method: 'POST',
+      path: '/graphql',
+      headers: { Authorization: `Bearer ${aliceToken}` },
+      body: JSON.stringify({ query: '{ books { id title owner } }' }),
+    });
+    expect((qAfter.body as { data: { books: unknown[] } }).data.books.length).toBe(2);
+
+    // Rate limit (3 req/60s for alice: 2 used, 3rd ok, 4th -> 429)
+    expect(
+      app.request({
+        method: 'POST',
+        path: '/graphql',
+        headers: { Authorization: `Bearer ${aliceToken}` },
+        body: JSON.stringify({ query: '{ health }' }),
+      }).status,
+    ).toBe(200);
+    expect(
+      app.request({
+        method: 'POST',
+        path: '/graphql',
+        headers: { Authorization: `Bearer ${aliceToken}` },
+        body: JSON.stringify({ query: '{ health }' }),
+      }).status,
+    ).toBe(429);
+  });
 });

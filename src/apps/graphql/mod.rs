@@ -1,4 +1,5 @@
-use crate::core::{execute_steps, AppState};
+use crate::apps::rest::{add_token_endpoints, apply_route_layers, auth};
+use crate::core::{execute_steps, execute_steps_with_auth, AppState};
 use crate::rune_ast::Value as RuneValue;
 use crate::util::{log, LogLevel};
 use async_graphql::dynamic::{
@@ -6,8 +7,41 @@ use async_graphql::dynamic::{
 };
 use async_graphql::http::{playground_source, GraphQLPlaygroundConfig};
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
-use axum::{response::IntoResponse, routing::get, Router};
+use axum::{response::IntoResponse, routing::{get, post}, Extension, Router};
 use std::collections::HashMap;
+use tower_http::cors::{Any, CorsLayer};
+
+fn check_resolver_auth(
+    auth_ctx: Option<&auth::AuthContext>,
+    required_roles: &[String],
+    required_scopes: &[String],
+) -> Result<(), async_graphql::Error> {
+    if required_roles.is_empty() && required_scopes.is_empty() {
+        return Ok(());
+    }
+    let Some(ctx) = auth_ctx.filter(|c| c.authenticated) else {
+        return Err(async_graphql::Error::new("Unauthorized"));
+    };
+    if !required_roles.is_empty() && !required_roles.iter().any(|r| ctx.roles.contains(r)) {
+        return Err(async_graphql::Error::new(format!(
+            "Forbidden: missing required role ({})",
+            required_roles.join(" or ")
+        )));
+    }
+    if !required_scopes.is_empty() {
+        let missing: Vec<&String> = required_scopes
+            .iter()
+            .filter(|s| !ctx.scopes.contains(*s))
+            .collect();
+        if !missing.is_empty() {
+            return Err(async_graphql::Error::new(format!(
+                "Forbidden: missing required scope(s): {}",
+                missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
 
 pub async fn build_graphql_router(state: AppState) -> Router {
     // Memory initialization moved to core::initialize_memory_from_doc
@@ -100,12 +134,19 @@ pub async fn build_graphql_router(state: AppState) -> Router {
             let steps = field_value.clone();
             let state_clone = state.clone();
             let arg_defs_clone = arg_defs.clone();
+            let req_roles = auth::string_list(query_section.kv.get("roles"));
+            let req_scopes = auth::string_list(query_section.kv.get("scopes"));
 
             let mut field = Field::new(name, return_type, move |ctx| {
                 let steps = steps.clone();
                 let state_clone = state_clone.clone();
                 let arg_defs = arg_defs_clone.clone();
+                let req_roles = req_roles.clone();
+                let req_scopes = req_scopes.clone();
                 FieldFuture::new(async move {
+                    let auth_ctx = ctx.data_opt::<auth::AuthContext>().cloned();
+                    check_resolver_auth(auth_ctx.as_ref(), &req_roles, &req_scopes)?;
+                    let auth_json = auth_ctx.map(|c| c.to_json());
                     let mut path_params = HashMap::new();
                     for (arg_name, _arg_type) in &arg_defs {
                         if let Some(val) = ctx.args.get(arg_name) {
@@ -127,7 +168,7 @@ pub async fn build_graphql_router(state: AppState) -> Router {
                         &format!("Executing GraphQL Query steps: {:?}", steps),
                     );
                     let (_code, resp) =
-                        execute_steps(state_clone, steps, None, Some(path_params)).await;
+                        execute_steps_with_auth(state_clone, steps, None, Some(path_params), auth_json).await;
                     log(LogLevel::Debug, &format!("GraphQL Query Resp: {}", resp));
                     let json_res: serde_json::Value =
                         serde_json::from_str(&resp).unwrap_or(serde_json::Value::String(resp));
@@ -176,12 +217,19 @@ pub async fn build_graphql_router(state: AppState) -> Router {
             let steps = field_value.clone();
             let state_clone = state.clone();
             let arg_defs_clone = arg_defs.clone();
+            let req_roles = auth::string_list(mutation_section.kv.get("roles"));
+            let req_scopes = auth::string_list(mutation_section.kv.get("scopes"));
 
             let mut field = Field::new(name, return_type, move |ctx| {
                 let steps = steps.clone();
                 let state_clone = state_clone.clone();
                 let arg_defs = arg_defs_clone.clone();
+                let req_roles = req_roles.clone();
+                let req_scopes = req_scopes.clone();
                 FieldFuture::new(async move {
+                    let auth_ctx = ctx.data_opt::<auth::AuthContext>().cloned();
+                    check_resolver_auth(auth_ctx.as_ref(), &req_roles, &req_scopes)?;
+                    let auth_json = auth_ctx.map(|c| c.to_json());
                     let mut path_params = HashMap::new();
                     for (arg_name, _arg_type) in &arg_defs {
                         if let Some(val) = ctx.args.get(arg_name) {
@@ -203,7 +251,7 @@ pub async fn build_graphql_router(state: AppState) -> Router {
                         &format!("Executing GraphQL Mutation steps: {:?}", steps),
                     );
                     let (_code, resp) =
-                        execute_steps(state_clone, steps, None, Some(path_params)).await;
+                        execute_steps_with_auth(state_clone, steps, None, Some(path_params), auth_json).await;
                     log(LogLevel::Debug, &format!("GraphQL Mutation Resp: {}", resp));
                     let json_res: serde_json::Value =
                         serde_json::from_str(&resp).unwrap_or(serde_json::Value::String(resp));
@@ -270,12 +318,97 @@ pub async fn build_graphql_router(state: AppState) -> Router {
             .unwrap()
     };
 
-    let graphql_handler = move |req: GraphQLRequest| {
+    let graphql_handler = move |auth_ext: Option<Extension<auth::AuthContext>>, req: GraphQLRequest| {
         let schema = schema.clone();
-        async move { GraphQLResponse::from(schema.execute(req.into_inner()).await) }
+        async move {
+            let mut inner = req.into_inner();
+            if let Some(Extension(auth_ctx)) = auth_ext {
+                inner = inner.data(auth_ctx);
+            }
+            GraphQLResponse::from(schema.execute(inner).await)
+        }
     };
 
-    Router::new().route("/graphql", get(graphql_playground).post(graphql_handler))
+    let auth_schemes = auth::extract_auth_schemes(&state.doc);
+    let app_section = state
+        .doc
+        .sections
+        .iter()
+        .find(|s| s.path.first().map(String::as_str) == Some("App"));
+
+    let default_auth_names = app_section
+        .and_then(|s| s.kv.get("default_auth"))
+        .map(|v| auth::string_list(Some(v)))
+        .unwrap_or_default();
+
+    let graphql_auth_policy = if !default_auth_names.is_empty()
+        && !(default_auth_names.len() == 1 && default_auth_names[0].eq_ignore_ascii_case("none"))
+    {
+        let schemes: Vec<auth::AuthScheme> = default_auth_names
+            .iter()
+            .filter_map(|n| auth_schemes.get(n).cloned())
+            .collect();
+        if schemes.is_empty() {
+            None
+        } else {
+            Some(auth::RouteAuthPolicy {
+                schemes,
+                required_roles: Vec::new(),
+                required_scopes: Vec::new(),
+            })
+        }
+    } else {
+        None
+    };
+
+    let app_limiter =
+        auth::parse_rate_limit(app_section.and_then(|s| s.kv.get("rate_limit")))
+            .map(auth::RateLimiter::new);
+
+    let post_graphql = apply_route_layers(
+        Router::new().route("/graphql", post(graphql_handler)),
+        graphql_auth_policy,
+        app_limiter.clone(),
+    );
+
+    let mut router = Router::new()
+        .route("/graphql", get(graphql_playground))
+        .merge(post_graphql);
+
+    router = add_token_endpoints(router, &auth_schemes, app_limiter);
+
+    if let Some(cors_val) = app_section.and_then(|s| s.kv.get("cors")) {
+        let cors = match cors_val {
+            RuneValue::Bool(true) => Some(
+                CorsLayer::new()
+                    .allow_origin(Any)
+                    .allow_methods(Any)
+                    .allow_headers(Any),
+            ),
+            RuneValue::Bool(false) => None,
+            other => {
+                let origins: Vec<axum::http::HeaderValue> = auth::string_list(Some(other))
+                    .into_iter()
+                    .filter_map(|o| axum::http::HeaderValue::from_str(&o).ok())
+                    .collect();
+                if origins.is_empty() {
+                    None
+                } else {
+                    Some(
+                        CorsLayer::new()
+                            .allow_origin(origins)
+                            .allow_methods(Any)
+                            .allow_headers(Any),
+                    )
+                }
+            }
+        };
+        if let Some(layer) = cors {
+            router = router.layer(layer);
+        }
+    }
+
+    router
 }
 
 async fn graphql_playground() -> impl IntoResponse {

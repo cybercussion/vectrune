@@ -32,6 +32,8 @@ export interface GraphqlField {
   name: string;
   args: Record<string, string>;
   returnType: string;
+  roles?: string[];
+  scopes?: string[];
   run: RunStep[];
 }
 

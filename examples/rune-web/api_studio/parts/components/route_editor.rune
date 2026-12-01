@@ -120,4 +120,4 @@ view:
                             button .wb-btn-chip type=button click="applyRouteSnippet('auth_echo')" "Echo Caller"
                             button .wb-btn-chip type=button click="applyRouteSnippet('create_echo')" "Create Resource"
                             button .wb-btn-chip type=button click="applyRouteSnippet('patch_echo')" "Patch Resource"
-                    textarea .wb-code-area rows=4 data-preserve-draft=true on_input="updateRouteField(['steps', this.value])" "{sel_route_steps}"
+                    textarea id="as-route-steps-{selected_route_id}" .wb-code-area rows=4 data-preserve-draft=true on_input="updateRouteField(['steps', this.value])" "{sel_route_steps}"

@@ -2,19 +2,37 @@
 view:
     aside .wb-list-pane aria-label="Section items":
         if active_section == 'route':
-            div .wb-list-head:
-                div:
-                    h2 .wb-list-title "Endpoints"
-                    p .wb-list-sub "Click an endpoint to configure security & response."
-                button .wb-btn-add type=button click="addRoute" "+ Endpoint"
-            div .wb-list-items:
-                for row in route_rows:
-                    button .wb-item-card {.selected when row.selected} type=button click="selectRoute(row.id)":
-                        div .wb-item-top:
-                            span class="wb-method {row.method_cls}" "{row.method}"
-                            span .wb-item-path "{row.path}"
-                        div .wb-item-foot:
-                            span .wb-lock-pill {.public when row.is_public} "{row.lock}"
+            if !is_graphql:
+                div .wb-list-head:
+                    div:
+                        h2 .wb-list-title "Endpoints"
+                        p .wb-list-sub "Click an endpoint to configure security & response."
+                    button .wb-btn-add type=button click="addRoute" "+ Endpoint"
+                div .wb-list-items:
+                    for row in route_rows:
+                        button .wb-item-card {.selected when row.selected} type=button click="selectRoute(row.id)":
+                            div .wb-item-top:
+                                span class="wb-method {row.method_cls}" "{row.method}"
+                                span .wb-item-path "{row.path}"
+                            div .wb-item-foot:
+                                span .wb-lock-pill {.public when row.is_public} "{row.lock}"
+            if is_graphql:
+                div .wb-list-head:
+                    div:
+                        h2 .wb-list-title "Resolvers"
+                        p .wb-list-sub "Queries & Mutations on /graphql."
+                    div .wb-add-group:
+                        button .wb-btn-add type=button click="addResolver('query')" "+ Query"
+                        button .wb-btn-add type=button click="addResolver('mutation')" "+ Mut"
+                div .wb-list-items:
+                    for row in resolver_rows:
+                        button .wb-item-card {.selected when row.selected} type=button click="selectResolver(row.id)":
+                            div .wb-item-top:
+                                span class="wb-method {row.cls}" "{row.badge}"
+                                span .wb-item-path "{row.name}"
+                            div .wb-item-foot:
+                                span .wb-item-meta ": {row.ret}"
+                                span .wb-lock-pill "{row.lock}"
 
         if active_section == 'auth':
             div .wb-list-head:

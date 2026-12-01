@@ -2,7 +2,10 @@
 view:
     section .wb-stage aria-label="Main editor workspace":
         if active_section == 'route':
-            ApiRouteEditor
+            if !is_graphql:
+                ApiRouteEditor
+            if is_graphql:
+                ApiResolverEditor
 
         if active_section == 'auth':
             ApiAuthEditor
@@ -72,9 +75,10 @@ view:
                                     option value=none selected="{default_auth == 'none'}" "None (endpoints are public unless set)"
                                     for a in auth_schemes:
                                         option value="{a.name}" selected="{default_auth == a.name}" "{a.name} ({a.type})"
-                        label .wb-toggle-row:
-                            input type=checkbox checked="{swagger_enabled}" change="toggleSwagger"
-                            span "Expose OpenAPI 3.0 JSON (/openapi.json) and Swagger UI (/swagger-ui)"
+                        if !is_graphql:
+                            label .wb-toggle-row:
+                                input type=checkbox checked="{swagger_enabled}" change="toggleSwagger"
+                                span "Expose OpenAPI 3.0 JSON (/openapi.json) and Swagger UI (/swagger-ui)"
 
                     div .wb-section-card:
                         h3 .wb-card-title "CORS (Cross-Origin Requests)"

@@ -62,6 +62,16 @@ run:
 - `scopes` requires every listed scope (`403 Forbidden` otherwise).
 - Every handler receives `auth` in context: `auth.authenticated`, `auth.scheme`, `auth.type`, `auth.sub`, `auth.roles`, `auth.scopes`, and `auth.claims`.
 
+## GraphQL Authentication, RBAC & Rate Limiting
+
+`@App` with `type = GraphQL` shares the same `@Authentication/*` schemes, `default_auth`, `cors`, `rate_limit`, and JWT `token_endpoint` middleware on `POST /graphql`:
+
+- `@App default_auth = JWTAuth` protects `/graphql` at the HTTP layer (`401 Unauthorized` when missing/invalid credentials) and injects `auth.*` (`auth.sub`, `auth.roles`, `auth.scopes`, `auth.scheme`) into every `@GraphQL/Query` and `@GraphQL/Mutation` resolver.
+- Individual `@GraphQL/Query` and `@GraphQL/Mutation` sections accept `roles = [...]` and `scopes = [...]`. Unauthorized callers receive a GraphQL `"Forbidden"` error without executing the resolver steps.
+- `@App rate_limit` enforces rate limiting and `X-RateLimit-*` / `Retry-After` headers on `/graphql` (returning `429 Too Many Requests` when exceeded).
+- `@vectrune/rune-emulator` (`runtime/rune-emulator/src/engine/graphql_lite.ts`) and **Rune API Studio** (via the **REST | GraphQL** switcher in the top bar) support GraphQL resolvers, SDL export, `@Memory` collections, and live GraphQL Console testing in the browser.
+- See `tests/graphql_auth_and_rate_limit.rs` and `examples/rune-web/api_studio/api_studio.logic.test.rune` for executable verification.
+
 ## OpenAPI 3.0 & Visual Builder
 
 - `/openapi.json` automatically emits `components.securitySchemes` for all configured `@Authentication` blocks, per-route `security`, `PATCH` request bodies, and `401` / `403` / `429` responses.

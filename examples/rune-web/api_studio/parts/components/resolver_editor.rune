@@ -1,0 +1,96 @@
+@Component/ApiResolverEditor
+view:
+    div .wb-view:
+        if !has_selected_resolver:
+            div .wb-empty-state:
+                h2 "No GraphQL resolver selected"
+                p "Select a Query or Mutation from the left list, or create a new GraphQL resolver."
+                div .wb-head-actions:
+                    button .wb-btn-primary type=button click="addResolver('query')" "+ Query"
+                    button .wb-btn-subtle type=button click="addResolver('mutation')" "+ Mutation"
+
+        if has_selected_resolver:
+            div .wb-view-head:
+                div .wb-route-headline:
+                    span class="wb-method wb-method-lg {sel_resolver_cls}" "{sel_resolver_badge}"
+                    h2 .wb-view-title "{sel_resolver_name}"
+                div .wb-head-actions:
+                    button .wb-btn-try type=button click="openResolverInSimulator(selected_resolver_id)" "▶ Try in GraphQL Console"
+                    button .wb-btn-danger type=button click="deleteSelectedResolver" "Delete"
+
+            div .wb-pipeline aria-label="GraphQL resolver pipeline":
+                div .wb-pipe-step:
+                    span .wb-pipe-label "1. Endpoint"
+                    span .wb-pipe-val "POST /graphql"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "2. Auth"
+                    span .wb-pipe-val "{default_auth}"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "3. Access"
+                    span .wb-pipe-val "{sel_resolver_access_pill}"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "4. Returns"
+                    span .wb-pipe-val "{sel_resolver_ret}"
+
+            div .wb-section-card:
+                h3 .wb-card-title "Resolver Signature"
+                div .wb-form-grid-3:
+                    label .wb-field:
+                        span .wb-label "Operation Kind"
+                        select .wb-select change="updateResolverField(['kind', this.value])":
+                            option value=query selected="{sel_resolver_kind == 'query'}" "Query (read)"
+                            option value=mutation selected="{sel_resolver_kind == 'mutation'}" "Mutation (write)"
+                    label .wb-field:
+                        span .wb-label "Field Name"
+                        input .wb-input .wb-mono type=text value="{sel_resolver_name}" data-preserve-draft=true on_input="updateResolverField(['name', this.value])"
+                    label .wb-field:
+                        span .wb-label "Return Type (@Schema)"
+                        select .wb-select change="updateResolverField(['return_type', this.value])":
+                            option value=JSON selected="{sel_resolver_return_type == 'JSON' or sel_resolver_return_type == ''}" "JSON (dynamic)"
+                            for s in schemas:
+                                option value="{s.name}" selected="{sel_resolver_return_type == s.name}" "{s.name}"
+
+            div .wb-section-card:
+                div .wb-card-header:
+                    h3 .wb-card-title "Arguments ({sel_resolver_args.length})"
+                    span .wb-card-hint "Bound directly as variables inside the resolver steps"
+                div .wb-table-list:
+                    for a in sel_resolver_args:
+                        div .wb-table-row:
+                            span .wb-mono-bold "{a.name}"
+                            span .wb-type-pill "{a.type}"
+                            button .wb-btn-ghost-danger type=button click="removeResolverArg(a.name)" "Remove"
+                div .wb-inline-form:
+                    input .wb-input type=text placeholder="arg name (e.g. title)" value="{new_arg_name}" data-preserve-draft=true on_input="setNewArgName(this.value)"
+                    select .wb-select-sm change="setNewArgType(this.value)":
+                        option value=string selected="{new_arg_type == 'string'}" "string"
+                        option value=number selected="{new_arg_type == 'number'}" "number"
+                        option value=bool selected="{new_arg_type == 'bool'}" "bool"
+                    button .wb-btn-primary type=button click="addResolverArg" "+ Add Arg"
+
+            div .wb-section-card:
+                div .wb-card-header:
+                    div:
+                        h3 .wb-card-title "Resolver Authorization (RBAC & Scopes)"
+                        p .wb-card-hint "Enforced per resolver after @App default_auth authenticates POST /graphql."
+                div .wb-form-grid:
+                    label .wb-field:
+                        span .wb-label "Allowed Roles (any match → Forbidden)"
+                        input .wb-input type=text placeholder="e.g. admin" value="{sel_resolver_roles}" data-preserve-draft=true on_input="updateResolverField(['roles', this.value])"
+                    label .wb-field:
+                        span .wb-label "Required Scopes (all required → Forbidden)"
+                        input .wb-input type=text placeholder="e.g. books:write" value="{sel_resolver_scopes}" data-preserve-draft=true on_input="updateResolverField(['scopes', this.value])"
+
+            div .wb-section-card:
+                div .wb-card-header:
+                    div:
+                        h3 .wb-card-title "Resolver Steps"
+                        p .wb-card-hint "Use memory.get, memory.append, auth.sub, and arguments directly."
+                    div .wb-snippet-bar:
+                        button .wb-btn-chip type=button click="applyResolverSnippet('mem_list')" "Memory List"
+                        button .wb-btn-chip type=button click="applyResolverSnippet('mem_find')" "Memory Find"
+                        button .wb-btn-chip type=button click="applyResolverSnippet('auth_echo')" "Echo Auth"
+                textarea id="as-resolver-steps-{selected_resolver_id}" .wb-code-area rows=5 data-preserve-draft=true on_input="updateResolverField(['steps', this.value])" "{sel_resolver_steps}"
