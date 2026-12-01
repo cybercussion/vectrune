@@ -15,7 +15,7 @@ func build_api_preset(key):
         "hello_world":
             local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "respond 200 \"OK\"")
             local r2 = make_route(2, "GET", "/hello/{name}", "none", [], "", "", "", "inherit", 60, 60, "ip", "return {\"message\": \"Hello from Vectrune\", \"name\": name}")
-            local r3 = make_route(3, "POST", "/echo", "none", [], "", "", "", "inherit", 60, 60, "ip", "return {\"echo\": body}")
+            local r3 = make_route(3, "POST", "/echo", "none", [], "", "", "", "inherit", 60, 60, "ip", "respond 201 {\"echo\": body}")
             return {"project_id": "hello_world", "app_name": "ExampleAPI", "app_version": "1.0.0", "app_port": 3000, "swagger_enabled": true, "cors_mode": "all", "cors_origins": "", "default_auth": "none", "rate_limit_enabled": false, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [], "schemas": [], "routes": [r1, r2, r3]}
 
         "saas_multi_auth":
@@ -55,7 +55,7 @@ func build_api_preset(key):
             local s2 = make_schema(2, "OrderPatch", [{"name": "status", "type": "string"}, {"name": "notes", "type": "string"}])
             local r1 = make_route(1, "GET", "/health", "none", [], "", "", "", "none", 60, 60, "ip", "return {\"status\": \"healthy\", \"auth\": auth.authenticated}")
             local r2 = make_route(2, "GET", "/orders", "custom", ["JWTAuth", "OAuth2IdP", "PartnerKey"], "", "orders:read", "", "inherit", 60, 60, "ip", "return {\"caller\": auth.sub, \"scheme\": auth.scheme, \"roles\": auth.roles, \"orders\": []}")
-            local r3 = make_route(3, "POST", "/orders", "custom", ["JWTAuth", "OAuth2IdP"], "", "orders:write", "Order", "custom", 3, 60, "auth", "return {\"created\": true, \"owner\": auth.sub, \"order\": body}")
+            local r3 = make_route(3, "POST", "/orders", "custom", ["JWTAuth", "OAuth2IdP"], "", "orders:write", "Order", "custom", 3, 60, "auth", "respond 201 {\"created\": true, \"owner\": auth.sub, \"order\": body}")
             local r4 = make_route(4, "PATCH", "/orders/{id}", "inherit", [], "admin, editor", "orders:write", "OrderPatch", "inherit", 60, 60, "ip", "return {\"updated\": id, \"actor\": auth.sub, \"patch\": body}")
             local r5 = make_route(5, "GET", "/admin/audit", "inherit", [], "admin", "admin:audit", "", "custom", 2, 60, "auth", "return {\"auditor\": auth.sub, \"scheme\": auth.scheme, \"events\": 14}")
             return {"project_id": "secure_orders", "app_name": "SecureOrdersAPI", "app_version": "1.0.0", "app_port": 8080, "swagger_enabled": true, "cors_mode": "origins", "cors_origins": "https://app.example.com, http://localhost:3000", "default_auth": "JWTAuth", "rate_limit_enabled": true, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [a1, a2, a3], "schemas": [s1, s2], "routes": [r1, r2, r3, r4, r5]}

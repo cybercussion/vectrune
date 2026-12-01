@@ -25,7 +25,7 @@ view:
                     div .wb-section-card:
                         label .wb-field:
                             span .wb-label "Model Name"
-                            input .wb-input type=text value="{sel_schema_name}" data-preserve-draft=true on_input="renameSelectedSchema(this.value)"
+                            input .wb-input type=text value="{sel_schema_name}" data-preserve-draft=true change="renameSelectedSchema(this.value)"
 
                     div .wb-section-card:
                         div .wb-card-header:

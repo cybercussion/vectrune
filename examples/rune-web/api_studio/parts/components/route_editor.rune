@@ -55,6 +55,9 @@ view:
                             for s in schemas:
                                 option value="{s.name}" selected="{sel_route_expect == s.name}" "{s.name}"
 
+                if sel_route_method == "CRUD":
+                    p .wb-helper "To run CRUD, add a @DataSource and bind it with data_source in the exported .rune file."
+
             div .wb-section-card:
                 div .wb-card-header:
                     div:
@@ -65,6 +68,8 @@ view:
                     button .wb-seg-btn {.active when sel_route_auth_mode == 'none'} type=button click="updateRouteField(['auth_mode', 'none'])" "Public (No Auth)"
                     button .wb-seg-btn {.active when sel_route_auth_mode == 'custom'} type=button click="updateRouteField(['auth_mode', 'custom'])" "Choose Schemes"
                 if sel_route_auth_mode == 'custom':
+                    if sel_route_auth_schemes.length == 0:
+                        p .wb-helper "Select a scheme to protect this endpoint. With no schemes selected, the endpoint is public."
                     div .wb-chip-picker:
                         for st in sel_route_scheme_toggles:
                             button .wb-check-chip {.active when st.active} type=button click="toggleRouteAuthScheme(st.name)":

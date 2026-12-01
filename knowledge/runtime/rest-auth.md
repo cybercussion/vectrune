@@ -30,7 +30,7 @@ rate_limit = {"requests": 60, "window": 60, "key": "ip"}
 
 - `default_auth`: Applies to every `@Route` that does not explicitly specify `auth`.
 - `cors`: `true` allows any origin; a string array restricts allowed origins.
-- `rate_limit`: Fixed-window limiter keyed by `ip`, `auth` (authenticated `auth.sub`, falling back to IP), `global`, or `header:<HeaderName>`. Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Window`, and `429 Too Many Requests` + `Retry-After` when exceeded.
+- `rate_limit`: Fixed-window limiter keyed by `ip`, `auth` (authenticated `auth.sub`, falling back to IP), `global`, or `header:<HeaderName>`. Emits `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, and `429 Too Many Requests` + `Retry-After` when exceeded.
 
 ## `@Route` Security Overrides & Injected `auth` Context
 
@@ -67,3 +67,23 @@ run:
 - `/openapi.json` automatically emits `components.securitySchemes` for all configured `@Authentication` blocks, per-route `security`, `PATCH` request bodies, and `401` / `403` / `429` responses.
 - **Rune API Studio** (`examples/rune-web/api_studio/api_studio.rune`, hosted at `/api-studio/`) provides a pure-`.rune` visual editor and live Auth & Rate-Limit simulator for designing, testing, importing, and exporting REST APIs.
 - See `tests/rest_auth_and_rate_limit.rs` and `examples/rune-web/api_studio/api_studio.logic.test.rune` for executable verification.
+
+### Try the Secure Orders example
+
+Run `vectrune examples/rune-web/api_studio/api_studio.rune` and open
+`http://localhost:3003/`. Select **Secure Orders** and open **Try It · Live Tester**.
+The quick demos show anonymous rejection (401), a successful request (200), a
+missing role (403), and a burst that exceeds the route limit (429). The browser
+models auth and rate limits with example credentials and previews simple handler
+responses. Use an exported API and the native runtime to verify real credentials,
+external identity providers, and arbitrary handlers. The curl output is a
+template for making a request against a running API.
+
+Save the generated `.test.rune` alongside the exported `.rune` file, then run
+`vectrune test` in that directory. Save stores a project in the current browser.
+An endpoint set to **Choose Schemes** with an empty selection exports as explicitly
+public (`auth = none`).
+
+CRUD routes require a schema and a `data_source` binding to a `@DataSource` in
+the exported Rune app. Configure the data source in Rune and test it with the
+native runtime.

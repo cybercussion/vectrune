@@ -25,9 +25,10 @@ view:
 
         if active_output_tab == 'tests':
             div .wb-drawer-toolbar:
-                span .wb-drawer-hint "Run with: vectrune test"
+                span .wb-drawer-hint "Save next to the exported API and run vectrune test."
                 div .wb-drawer-actions:
                     button .wb-btn-code type=button click="copyTestSuite" "Copy"
+                    button .wb-btn-code .accent type=button click="downloadTestSuite" "Download"
             pre .wb-drawer-pre tabindex=0 "{exported_tests}"
 
         if active_output_tab == 'import':

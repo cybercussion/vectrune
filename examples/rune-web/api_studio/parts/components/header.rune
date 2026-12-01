@@ -21,6 +21,8 @@ view:
                         option value=saas_multi_auth selected="{selected_preset == 'saas_multi_auth'}" "SaaS Gateway (Basic + Key + Bearer + Cookie)"
                         option value=webhook_gateway selected="{selected_preset == 'webhook_gateway'}" "Webhook Gateway (HMAC-SHA256 + Bearer)"
                         option value=blank_rest selected="{selected_preset == 'blank_rest'}" "Minimal Auth Starter (JWT + Items)"
+                    if selected_preset == "":
+                        option value="" selected=true disabled=true "Imported project"
                     if saved_apis.length > 0:
                         optgroup label="Saved in Browser":
                             for entry in saved_apis:

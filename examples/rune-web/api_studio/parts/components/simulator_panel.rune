@@ -17,13 +17,12 @@ view:
                 option value=none selected="{sim_auth_mode == 'none'}" "No Auth (Anonymous)"
                 for a in auth_schemes:
                     option value="{a.name}" selected="{a.name == sim_auth_mode}" "{a.name} ({a.type})"
-            button .wb-btn-primary type=button disabled="{sim_is_sending}" click="sendSimRequest":
+            button .wb-btn-primary type=button disabled="{sim_is_sending or sim_route == null}" click="sendSimRequest":
                 if sim_is_sending:
-                    span .wb-spinner ""
-                    span "Sending…"
+                    "Simulating…"
                 if !sim_is_sending:
                     "Send Request"
-            button .wb-btn-subtle type=button disabled="{sim_is_sending}" click="sendBurstRequests" "Burst 5x"
+            button .wb-btn-subtle type=button disabled="{sim_is_sending or sim_route == null}" click="sendBurstRequests" "Burst 5x"
             button .wb-btn-icon type=button disabled="{sim_is_sending}" click="resetSimBuckets" "Reset"
 
         p .wb-policy-banner "{sim_route_summary}"
@@ -59,25 +58,17 @@ view:
                         textarea .wb-code-area rows=3 data-preserve-draft=true on_input="setSimBody(this.value)" "{sim_body}"
                 if sim_last_curl != "":
                     div .wb-sub-code:
-                        span .wb-sub-code-label "Equivalent curl"
+                        span .wb-sub-code-label "curl template"
                         pre .wb-dark-pre "{sim_last_curl}"
 
             div .wb-section-card .wb-resp-card {.is-sending when sim_is_sending}:
                 div .wb-resp-head:
-                    div .wb-resp-title-row:
-                        h3 .wb-card-title "Response"
-                        if sim_last_latency_ms > 0 and !sim_is_sending:
-                            span .wb-latency-pill "{sim_last_latency_ms} ms"
+                    h3 .wb-card-title "Response"
                     div .wb-resp-status:
                         if sim_is_sending:
-                            span .wb-http-badge .badge-sending .visible "Sending…"
-                        if !sim_is_sending:
-                            span .wb-http-badge .badge-ok {.visible when sim_status_class == 'ok'} "{sim_last_status} OK"
-                            span .wb-http-badge .badge-warn {.visible when sim_status_class == 'warn'} "{sim_last_status} Rate Limited"
-                            span .wb-http-badge .badge-err {.visible when sim_status_class == 'err'} "{sim_last_status} Rejected"
-                if sim_is_sending:
-                    div .wb-progress-track:
-                        div .wb-progress-bar ""
+                            span .wb-http-badge .badge-sending .visible "Simulating…"
+                        if !sim_is_sending and sim_last_status > 0:
+                            span class="wb-http-badge badge-{sim_status_class} visible" "{sim_last_status}"
                 p .wb-resp-reason "{sim_last_reason}"
                 if sim_last_headers.length > 0:
                     div .wb-hdr-box:

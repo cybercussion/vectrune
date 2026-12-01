@@ -639,20 +639,6 @@ rules:
         align-items = center
         gap = 0.5rem
 
-    .wb-resp-title-row:
-        display = flex
-        align-items = center
-        gap = 0.5rem
-
-    .wb-latency-pill:
-        font-size = 0.68rem
-        font-weight = 600
-        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
-        color = {ink_muted}
-        background = {bg_subtle}
-        padding = 0.12rem 0.45rem
-        border-radius = 999px
-
     .wb-resp-card:
         transition = opacity 0.16s ease, border-color 0.16s ease
 
@@ -660,43 +646,10 @@ rules:
         border-color = {brand}
         opacity = 0.88
 
-    .wb-spinner:
-        width = 12px
-        height = 12px
-        border = 2px solid rgba(255, 255, 255, 0.35)
-        border-top-color = #ffffff
-        border-radius = 999px
-        display = inline-block
-        animation = wb-spin 0.65s linear infinite
-
-    .wb-progress-track:
-        height = 4px
-        width = 100%
-        border-radius = 999px
-        background = {bg_subtle}
-        overflow = hidden
-
-    .wb-progress-bar:
-        height = 100%
-        width = 45%
-        border-radius = 999px
-        background = {brand}
-        animation = wb-slide 0.7s ease-in-out infinite
-
     .badge-sending:
         background = {brand_tint}
         border = 1px solid {brand_border}
         color = {brand_dark}
-
-    @keyframes wb-spin:
-        to:
-            transform = rotate(360deg)
-
-    @keyframes wb-slide:
-        0%:
-            transform = translateX(-100%)
-        100%:
-            transform = translateX(260%)
 
     .wb-http-badge:
         display = none
@@ -855,7 +808,8 @@ rules:
         line-height = 1.45
         resize = vertical
 
-    @media (max-width: 1020px):
+responsive:
+    (max-width: 1020px):
         .wb-3col:
             grid-template-columns = 220px minmax(0, 1fr)
 
@@ -870,31 +824,46 @@ rules:
         .wb-drawer-pre:
             max-height = 320px
 
-    @media (max-width: 760px):
+    (max-width: 760px):
+        .wb-status-bar:
+            max-width = 100%
+
+        .wb-status-msg:
+            min-width = 0
+
+        .wb-posture-summary:
+            flex-shrink = 0
+
+        .wb-field, .wb-code-drawer, .wb-url-select, .wb-auth-select:
+            min-width = 0
+
+        .wb-view-title, .wb-hdr-item, .wb-policy-banner:
+            overflow-wrap = anywhere
+
         .wb-3col:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-2col-list:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-list-pane:
             border-right = none
             border-bottom = 1px solid {border_soft}
 
         .wb-form-grid:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-form-grid-3:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-two-col:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-sim-split:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-cred-form:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)
 
         .wb-inline-form:
-            grid-template-columns = 1fr
+            grid-template-columns = minmax(0, 1fr)

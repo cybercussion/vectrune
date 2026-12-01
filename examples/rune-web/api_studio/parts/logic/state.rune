@@ -54,9 +54,6 @@ state:
     sim_request_count = 0
     sim_is_sending = false
     sim_pending_mode = ""
-    sim_sent_at = 0
-    sim_last_latency_ms = 0
-    sim_pulse_tick = 0
 
     active_output_tab = "rune"
     import_code = ""
@@ -107,7 +104,8 @@ computed:
     sel_route_rl_key = selected_route != null ? (selected_route.rl_key ?? "ip") : "ip"
     sel_route_steps = selected_route != null ? (selected_route.steps ?? "") : ""
     sel_route_auth_pill = route_auth_summary(selected_route, default_auth)
-    sel_route_is_public = effective_route_auth_names(selected_route, default_auth).length == 0
+    sel_route_effective_auth = effective_route_auth_names(selected_route, default_auth)
+    sel_route_is_public = sel_route_effective_auth.length == 0
     sel_route_access_pill = route_access_summary(selected_route)
     sel_route_rl_pill = route_rl_summary(selected_route, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
 
@@ -118,8 +116,8 @@ computed:
     sim_route_summary = describe_route_policy(sim_route, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
     sim_scheme_obj = auth_schemes.find(a => a.name == sim_auth_mode)
     sim_scheme_type = sim_scheme_obj != null ? sim_scheme_obj.type : "none"
-    sim_status_class = sim_last_status >= 200 and sim_last_status < 300 ? "ok" : (sim_last_status == 429 ? "warn" : (sim_last_status >= 400 ? "err" : "idle"))
+    sim_status_class = sim_last_status == 429 ? "warn" : (sim_last_status >= 400 ? "err" : "ok")
 
     exported_rune = format_api_rune(app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
-    exported_tests = format_api_tests(app_name, default_auth, rate_limit_enabled, auth_schemes, routes)
+    exported_tests = format_api_tests(app_name, default_auth, routes)
     exported_openapi = format_openapi_json(app_name, app_version, default_auth, rate_limit_enabled, auth_schemes, schemas, routes)

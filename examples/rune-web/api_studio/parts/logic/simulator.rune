@@ -11,7 +11,7 @@ func sample_param_value(pname):
 
 func build_sim_curl(route, scheme_obj, user, pass, tok, api_key, hmac_valid, body_str, port):
     local method = route.method == "CRUD" ? "GET" : route.method
-    local resolved_path = route.path
+    local resolved_path = normalize_api_path(route.path)
     for seg in route.path.split("/"):
         if seg.startsWith("{") and seg.endsWith("}"):
             local pname = seg.slice(1, seg.length - 1)
@@ -86,7 +86,7 @@ func eval_sim_expr(raw_expr, route, auth_ctx, parsed_body, raw_body):
     return {"is_json": false, "text": subbed}
 
 func eval_route_handler(route, auth_ctx, body_str):
-    local default_status = route.method == "POST" ? 201 : 200
+    local default_status = 200
     local parsed_body = json.try_parse(body_str)
     local raw_steps = (route.steps ?? "").trim()
     if raw_steps == "":
@@ -178,6 +178,24 @@ func evaluate_scheme_cred(scheme_obj, user, pass, tok, api_key, hmac_valid):
         else:
             return {"ok": false, "reason": "Unsupported auth scheme."}
 
+action resetApiSimulation:
+    stop-timer
+    sim_is_sending = false
+    sim_pending_mode = ""
+    sim_buckets = {}
+    sim_request_count = 0
+    sim_last_status = 0
+    sim_last_headers = []
+    sim_last_body = ""
+    sim_last_auth_json = ""
+    sim_last_curl = ""
+    sim_last_reason = "Choose a route and click Send Request, or try a quick demo."
+    sim_auth_mode = "none"
+    sim_route_id = 0
+    if routes.length > 0:
+        local target = routes.length > 1 ? routes[1] : routes[0]
+        call selectSimRoute target.id
+
 action selectSimRoute(route_id):
     sim_route_id = to_number(route_id, sim_route_id)
     local route = routes.find(r => r.id == sim_route_id)
@@ -233,7 +251,6 @@ action sendSimRequest:
         stop
     sim_is_sending = true
     sim_pending_mode = "single"
-    sim_sent_at = now()
     sim_last_reason = "Sending request…"
     start-timer finishSimRequest 220ms
 
@@ -242,7 +259,6 @@ action sendBurstRequests:
         stop
     sim_is_sending = true
     sim_pending_mode = "burst"
-    sim_sent_at = now()
     sim_last_reason = "Sending 5x burst…"
     start-timer finishSimRequest 260ms
 
@@ -251,7 +267,6 @@ action triggerQuickScenario(kind):
         stop
     sim_is_sending = true
     sim_pending_mode = kind
-    sim_sent_at = now()
     sim_last_reason = "Running scenario…"
     start-timer finishSimRequest 220ms
 
@@ -260,9 +275,6 @@ action finishSimRequest:
     local mode = sim_pending_mode
     sim_is_sending = false
     sim_pending_mode = ""
-    local elapsed = max(12, now() - sim_sent_at)
-    sim_last_latency_ms = elapsed
-    sim_pulse_tick += 1
     match mode:
         "single":
             call runSimRequest
@@ -420,22 +432,29 @@ action runSimRequest:
         rl_active = true
 
     if rl_active:
-        local key_id = rl_k == "auth" ? (auth_ctx.sub != "" ? auth_ctx.sub : "anon") : (rl_k == "global" ? "global" : "127.0.0.1")
-        local bkey = route.id + "::" + key_id
+        local key_id = rl_k == "auth" and auth_ctx.sub != "" ? (auth_ctx.scheme + ":" + auth_ctx.sub) : (rl_k == "global" ? "global" : "127.0.0.1")
+        local bucket_scope = route.rl_mode == "custom" ? ("route:" + route.id) : "app"
+        local bkey = bucket_scope + "::" + key_id
         local next_buckets = json.parse(json.stringify(sim_buckets))
-        local used = (next_buckets[bkey] ?? 0) + 1
-        next_buckets[bkey] = used
+        local time = now()
+        local bucket = next_buckets[bkey]
+        if bucket == null or time >= bucket.expires:
+            bucket = {"used": 0, "expires": time + rl_win * 1000}
+        bucket.used += 1
+        next_buckets[bkey] = bucket
+        local used = bucket.used
+        local retry_after = max(1, ceil((bucket.expires - time) / 1000))
         sim_buckets = next_buckets
         local rem = used > rl_lim ? 0 : (rl_lim - used)
         headers.push("X-RateLimit-Limit: " + rl_lim)
         headers.push("X-RateLimit-Remaining: " + rem)
-        headers.push("X-RateLimit-Window: " + rl_win)
+        headers.push("X-RateLimit-Reset: " + retry_after)
         if used > rl_lim:
-            headers.push("Retry-After: " + rl_win)
+            headers.push("Retry-After: " + retry_after)
             sim_last_status = 429
             sim_last_reason = "429 Too Many Requests — exceeded " + rl_lim + " req/" + rl_win + "s bucket (" + key_id + ")"
             sim_last_headers = headers
-            sim_last_body = json.stringify({"error": "Too Many Requests", "limit": rl_lim, "window": rl_win, "retry_after": rl_win}, null, 2)
+            sim_last_body = json.stringify({"error": "Too Many Requests", "limit": rl_lim, "window": rl_win, "retry_after": retry_after}, null, 2)
             sim_last_auth_json = json.stringify(auth_ctx, null, 2)
             status_message = sim_last_reason
             stop
@@ -450,7 +469,7 @@ action runSimRequest:
     local handled = eval_route_handler(route, auth_ctx, sim_body)
     headers.push(handled.is_json ? "Content-Type: application/json" : "Content-Type: text/plain; charset=utf-8")
     sim_last_status = handled.status
-    sim_last_reason = sim_last_status + " OK — " + (auth_ctx.authenticated ? ("authenticated via " + auth_ctx.scheme + " (" + auth_ctx.sub + ")") : "public route")
+    sim_last_reason = sim_last_status + " · Handler response — " + (auth_ctx.authenticated ? ("authenticated via " + auth_ctx.scheme + " (" + auth_ctx.sub + ")") : "public route")
     sim_last_headers = headers
     sim_last_body = handled.text
     sim_last_auth_json = json.stringify(auth_ctx, null, 2)

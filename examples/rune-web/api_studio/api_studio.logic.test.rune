@@ -24,6 +24,9 @@ run:
     assert derived.exported_openapi contains "\"OAuth2IdP\""
     assert derived.exported_openapi contains "\"429\""
     assert derived.exported_tests contains "res = test-request req"
+    assert derived.exported_tests contains "/orders/demo-1"
+    invoke downloadTestSuite
+    assert mock.downloads[0].filename == "secureordersapi.test.rune"
     assert derived.exported_tests contains "assert res.status == 401"
 
 @Test/ApiStudioLogic/AllSevenAuthSchemesAndUndo
@@ -135,3 +138,88 @@ run:
     assert derived.auth_count == 1
     assert derived.schema_count == 1
     assert derived.route_count == 1
+
+@Test/ApiStudioLogic/RouteEditsStayConsistentAcrossExports
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke selectRoute 2
+    invoke updateRouteField [["auth_mode", "custom"]]
+    assert derived.sel_route_auth_mode == "custom"
+    assert derived.sel_route_auth_schemes.length == 3
+    invoke toggleRouteAuthScheme "JWTAuth"
+    assert derived.sel_route_auth_schemes.length == 2
+    invoke toggleRouteAuthScheme "OAuth2IdP"
+    assert derived.sel_route_auth_schemes.length == 1
+    invoke toggleRouteAuthScheme "PartnerKey"
+    assert derived.sel_route_auth_schemes.length == 0
+    assert derived.sel_route_is_public == true
+    assert derived.exported_rune contains "@Route/GET/orders\nauth = none"
+    invoke undoApiEdit
+    assert derived.sel_route_is_public == false
+    assert derived.exported_rune contains "@Route/GET/orders\nauth = PartnerKey"
+    invoke redoApiEdit
+    assert derived.sel_route_is_public == true
+
+    invoke selectSchema 1
+    invoke renameSelectedSchema "NewOrder"
+    assert derived.exported_rune contains "expect = NewOrder"
+    assert derived.exported_openapi contains "#/components/schemas/NewOrder"
+    invoke deleteSelectedSchema
+    invoke selectRoute 3
+    assert derived.sel_route_expect == ""
+
+@Test/ApiStudioLogic/ImportPreservesNestedHandlerAndRestSettings
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke setImportCode "#!RUNE\n@App\nname = Imported\ntype = REST\nswagger = false\n@Route/GET/things/{id}\nrun:\n    if id == \"demo-1\":\n        respond 202 \"Accepted\"\n    respond 200 \"OK\"\n"
+    invoke importApiRuneCode
+    assert state.app_name == "Imported"
+    assert state.swagger_enabled == false
+    assert derived.exported_rune contains "swagger = false"
+    assert derived.exported_rune contains "if id == \"demo-1\":\n        respond 202"
+    assert derived.exported_openapi contains "\"in\": \"path\""
+    assert derived.exported_tests contains "import \"imported.rune\""
+    invoke setImportCode "#!RUNE\n@App\nname = Graph\ntype = GraphQL\n@Route/GET/things\nrun:\n    respond 200 \"OK\"\n"
+    invoke importApiRuneCode
+    assert state.app_name == "Imported"
+    assert state.status_message contains "imports REST"
+
+@Test/ApiStudioLogic/InheritedLimitsShareApplicationBucket
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke setRateLimitRequests 1
+    invoke selectSimRoute 2
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    invoke selectSimRoute 4
+    invoke runSimRequest
+    assert state.sim_last_status == 429
+    invoke selectSimRoute 5
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+
+@Test/ApiStudioLogic/SaveKeepsProjectsSeparateFromExamples
+type = logic
+page = api_studio
+setup:
+    invoke initApiStudio
+run:
+    invoke setAppName "hello_world"
+    invoke saveApiToStorage
+    assert state.selected_preset == "saved:hello_world"
+    assert state.saved_apis[0].id == "saved:hello_world"
+    invoke initApiStudio
+    assert state.saved_apis[0].id == "saved:hello_world"
+    invoke openSavedOrPreset "saved:hello_world"
+    assert state.app_name == "hello_world"
+    invoke openSavedOrPreset "hello_world"
+    assert state.app_name == "ExampleAPI"

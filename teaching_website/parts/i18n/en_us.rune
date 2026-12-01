@@ -544,7 +544,7 @@ ApiStudio {
     feature_rbac_title = "Multi-Scheme OR, RBAC, Scopes & Rate Limits"
     feature_rbac_desc = "Set @App default_auth, override routes with auth = none or [SchemeA, SchemeB], enforce roles/scopes (403 Forbidden), and configure global or per-route rate_limit policies (429 + Retry-After)."
     feature_sim_title = "Interactive Auth & Rate-Limit Simulator"
-    feature_sim_desc = "Test any route in-browser with real credentials, inspect the exact injected auth.* context and generated curl command, and click Burst 5x to watch rate-limit headers trigger 429."
+    feature_sim_desc = "Simulate requests with example credentials, inspect the resulting auth.* context and curl template, and run the Secure Orders burst demo to see a 429 response."
     feature_export_title = "Compilable .rune, @Test Suite & OpenAPI 3.0"
     feature_export_desc = "Export formatted .rune ready for vectrune check and vectrune run, auto-generated @Test blocks, and live OpenAPI 3.0 JSON with components.securitySchemes — or paste existing .rune files to import."
     instructions_title = "How to Use"

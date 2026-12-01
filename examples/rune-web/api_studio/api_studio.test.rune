@@ -13,3 +13,4 @@ run:
     assert page.text contains "Data Models"
     assert page.text contains "Try It · Live Tester"
     assert page.text contains "OpenAPI 3.0"
+    assert page.text contains "@media (max-width: 760px) {"
