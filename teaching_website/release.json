@@ -90,9 +90,9 @@
     {
       "tag": "v0.3.14",
       "catalog_links": true,
-      "tagged_on": null,
-      "github_tag": false,
-      "published_on": null,
+      "tagged_on": "2026-12-01",
+      "github_tag": true,
+      "published_on": "2026-12-01",
       "summary": "Vectrune adds a package catalog, native extension support, and new ways to run background work.",
       "highlights": [
         {
