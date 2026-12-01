@@ -1,12 +1,126 @@
 @Logic/model_studio
 
+func unique_clip_id(clps, raw, ignore_idx):
+    local base = slugify_id(raw, "clip")
+    local base_taken = false
+    for c, idx in clps:
+        if idx != ignore_idx and c.id == base:
+            base_taken = true
+    if !base_taken:
+        return base
+    for n in [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]:
+        local candidate = base + "_" + n
+        local taken = false
+        for c, idx in clps:
+            if idx != ignore_idx and c.id == candidate:
+                taken = true
+        if !taken:
+            return candidate
+    return base + "_alt"
+
+action selectClip(idx):
+    is_playing = false
+    call syncPlaybackTimer
+    active_clip_index = clamp(floor(to_number(idx, 0)), 0, max(0, clips.length - 1))
+    active_frame_index = 0
+    call bindActiveClip
+    local cname = clips[active_clip_index].name
+    status_message = "Clip '" + cname + "' (" + frames.length + " frame" + (frames.length == 1 ? "" : "s") + ")"
+    call syncStudio
+
+action addClip:
+    if clips.length >= 16:
+        status_message = "Reached 16 animation clips per model."
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local label = "Clip " + (clips.length + 1)
+    local cid = unique_clip_id(clips, "clip_" + (clips.length + 1), -1)
+    local cur = frames.length > 0 ? deep_clone(frames[active_frame_index]) : make_frame(1, "Pose 1", [box_prim(1, "Block 1", palette[0].symbol, [-2, -2, 0], [4, 4, 4])], 0, 0, 0, 0, 0, 1, 0)
+    local starter = make_frame(1, "Pose 1", cur.primitives, 0, 0, 0, 0, 0, 1, 0)
+    local next_clip = make_clip(cid, label, fps, "loop", true, [starter])
+    clips = [...clips, next_clip]
+    active_clip_index = clips.length - 1
+    active_frame_index = 0
+    call bindActiveClip
+    status_message = "Added clip '" + label + "' starting from current pose"
+    call syncStudio
+
+action duplicateCurrentClip:
+    if clips.length >= 16:
+        status_message = "Reached 16 animation clips per model."
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local cur = deep_clone(clips[active_clip_index])
+    local label = (cur.name + " Copy").slice(0, 24)
+    local cid = unique_clip_id(clips, cur.id + "_copy", -1)
+    local dup = make_clip(cid, label, cur.fps, cur.mode, cur.interpolate, cur.frames)
+    clips = insert_at(clips, active_clip_index + 1, dup)
+    active_clip_index = active_clip_index + 1
+    active_frame_index = 0
+    call bindActiveClip
+    status_message = "Duplicated clip '" + cur.name + "' → '" + label + "'"
+    call syncStudio
+
+action renameCurrentClip(name):
+    local clean = name.trim().slice(0, 24)
+    if clean == "" or clips.length == 0:
+        stop
+    clips[active_clip_index].name = clean
+    clips[active_clip_index].id = unique_clip_id(clips, clean, active_clip_index)
+    status_message = "Renamed clip to '" + clean + "' (@Animation/" + slugify_id(model_id, "custom_model") + "/" + clips[active_clip_index].id + ")"
+    call syncStudio
+
+action deleteCurrentClip:
+    if clips.length <= 1:
+        status_message = "Keep at least one animation clip on the model."
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local removed_name = clips[active_clip_index].name
+    clips = remove_at(clips, active_clip_index)
+    active_clip_index = min(active_clip_index, clips.length - 1)
+    active_frame_index = 0
+    call bindActiveClip
+    status_message = "Deleted clip '" + removed_name + "'"
+    call syncStudio
+
+action copyCurrentPose:
+    if frames.length == 0:
+        stop
+    copied_pose = deep_clone(frames[active_frame_index])
+    status_message = "Copied pose '" + copied_pose.label + "' — switch clips and click Paste Pose to reuse it"
+
+action pasteCopiedPose:
+    if copied_pose == null:
+        status_message = "Copy a pose first to paste it into this clip."
+        stop
+    if frames.length >= 24:
+        status_message = "Reached 24 frame limit for this clip."
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local fid = next_frame_id(frames)
+    local p = deep_clone(copied_pose)
+    local next_f = make_frame(fid, p.label, p.primitives, p.x, p.y, p.z, p.angle, p.pitch, p.scale, p.dissolve)
+    frames = insert_at(frames, active_frame_index + 1, next_f)
+    clips[active_clip_index].frames = frames
+    active_frame_index = active_frame_index + 1
+    status_message = "Pasted pose '" + p.label + "' into '" + active_clip_name + "'"
+    call syncStudio
+
 action playAnimation:
     if frame_count <= 1:
         status_message = "Add a second frame to preview animation playback."
         stop
     is_playing = true
     play_start_ms = now()
-    status_message = "Playing " + frame_count + " frames at " + fps + " FPS (" + playback_mode + ")"
+    status_message = "Playing '" + active_clip_name + "' (" + frame_count + " frames at " + fps + " FPS, " + playback_mode + ")"
     call syncPlaybackTimer
 
 action pauseAnimation:
@@ -18,20 +132,20 @@ action pauseAnimation:
     call syncPlaybackTimer
     active_frame_index = sampled.frame_index
     call syncStudio
-    status_message = "Paused animation on frame " + frame_number + " / " + frame_count
+    status_message = "Paused '" + active_clip_name + "' on frame " + frame_number + " / " + frame_count
 
 action stopAnimation:
     is_playing = false
     call syncPlaybackTimer
     active_frame_index = 0
     call syncStudio
-    status_message = "Stopped animation · returned to frame 1"
+    status_message = "Stopped '" + active_clip_name + "' · returned to frame 1"
 
 action selectFrame(idx):
     is_playing = false
     call syncPlaybackTimer
     active_frame_index = clamp(floor(to_number(idx, 0)), 0, max(0, frames.length - 1))
-    status_message = "Frame " + (active_frame_index + 1) + ": " + frames[active_frame_index].label
+    status_message = active_clip_name + " · Frame " + (active_frame_index + 1) + ": " + frames[active_frame_index].label
     call syncStudio
 
 action stepFrame(delta):
@@ -39,7 +153,7 @@ action stepFrame(delta):
     call syncPlaybackTimer
     local next = (active_frame_index + round(to_number(delta, 1)) + frames.length) % frames.length
     active_frame_index = next
-    status_message = "Frame " + (next + 1) + ": " + frames[next].label
+    status_message = active_clip_name + " · Frame " + (next + 1) + ": " + frames[next].label
     call syncStudio
 
 action addBlankFrame:
@@ -54,8 +168,9 @@ action addBlankFrame:
     local starter = box_prim(1, "Block 1", col, [-2, -2, 0], [4, 4, 4])
     local next_f = make_frame(fid, "Pose " + (frames.length + 1), [starter], 0, 0, 0, 0, 0, 1, 0)
     frames = insert_at(frames, active_frame_index + 1, next_f)
+    clips[active_clip_index].frames = frames
     active_frame_index = active_frame_index + 1
-    status_message = "Added blank frame " + (active_frame_index + 1)
+    status_message = "Added blank frame " + (active_frame_index + 1) + " to '" + active_clip_name + "'"
     call syncStudio
 
 action duplicateCurrentFrame:
@@ -69,19 +184,21 @@ action duplicateCurrentFrame:
     local cur = deep_clone(frames[active_frame_index])
     local next_f = make_frame(fid, "Pose " + (frames.length + 1), cur.primitives, cur.x, cur.y, cur.z, cur.angle, cur.pitch, cur.scale, cur.dissolve)
     frames = insert_at(frames, active_frame_index + 1, next_f)
+    clips[active_clip_index].frames = frames
     active_frame_index = active_frame_index + 1
     status_message = "Duplicated frame " + active_frame_index + " → " + (active_frame_index + 1)
     call syncStudio
 
 action deleteCurrentFrame:
     if frames.length <= 1:
-        status_message = "Keep at least one frame in the model."
+        status_message = "Keep at least one frame in the clip."
         stop
     is_playing = false
     call syncPlaybackTimer
     call pushUndo
     local deleted_num = active_frame_index + 1
     frames = remove_at(frames, active_frame_index)
+    clips[active_clip_index].frames = frames
     active_frame_index = min(active_frame_index, frames.length - 1)
     status_message = "Deleted frame " + deleted_num
     call syncStudio
@@ -96,6 +213,7 @@ action moveCurrentFrame(delta):
     local item = frames[active_frame_index]
     local trimmed = remove_at(frames, active_frame_index)
     frames = insert_at(trimmed, target, item)
+    clips[active_clip_index].frames = frames
     active_frame_index = target
     status_message = "Moved frame to slot " + (target + 1)
     call syncStudio
@@ -109,20 +227,23 @@ action renameCurrentFrame(label):
 
 action changeFps(delta):
     fps = clamp(fps + round(to_number(delta, 0)), 1, 24)
+    clips[active_clip_index].fps = fps
     if is_playing:
         play_start_ms = now()
-    status_message = "Animation rate: " + fps + " FPS"
+    status_message = active_clip_name + " rate: " + fps + " FPS"
     call syncStudio
 
 action setPlaybackMode(mode):
     playback_mode = mode
+    clips[active_clip_index].mode = mode
     if is_playing:
         play_start_ms = now()
-    status_message = "Playback mode: " + mode
+    status_message = active_clip_name + " playback mode: " + mode
     call syncStudio
 
 action toggleInterpolate:
     interpolate_transforms = !interpolate_transforms
+    clips[active_clip_index].interpolate = interpolate_transforms
     status_message = interpolate_transforms ? "Smooth transform interpolation enabled" : "Stepped transform playback enabled"
 
 action setFrameTransform(field, val):

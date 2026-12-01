@@ -1,6 +1,20 @@
 @Component/ModelTimelinePanel
 view:
-    section .ms-timeline-panel aria-label="Animation timeline and frame transforms":
+    section .ms-timeline-panel aria-label="Animation clips, timeline, and frame transforms":
+        div .ms-clips-bar:
+            div .ms-clips-list:
+                span .ms-label "Clips"
+                for c in clip_items:
+                    button .ms-clip-tab {.active when c.is_active} type=button click="selectClip(c.index)":
+                        span .ms-clip-name "{c.name}"
+                        span .ms-clip-meta "{c.frame_count}f"
+            div .ms-clip-controls:
+                input #ms-clip-name .ms-input-sm .ms-clip-input type=text maxlength=24 value="{active_clip_name}" data-preserve-draft=true on_input="renameCurrentClip(this.value)" aria-label="Active clip name" title="Rename active animation clip"
+                span .ms-clip-path title="Exported @Animation path" "@Animation/{model_id}/{active_clip_id}"
+                button .ms-btn-sm .ms-btn-accent type=button click="addClip" title="Create a new animation clip from the current pose" "+ Clip"
+                button .ms-btn-sm type=button click="duplicateCurrentClip" title="Duplicate active clip" "Dup Clip"
+                button .ms-btn-sm .danger type=button click="deleteCurrentClip" title="Delete active clip" "Delete Clip"
+
         div .ms-timeline-top:
             div .ms-transport:
                 button .ms-btn-icon type=button click="stepFrame(-1)" aria-label="Previous frame" title="Previous frame" "‹"
@@ -26,6 +40,9 @@ view:
             div .ms-frame-ops:
                 button .ms-btn-sm .ms-btn-accent type=button click="duplicateCurrentFrame" "+ Duplicate Pose"
                 button .ms-btn-sm type=button click="addBlankFrame" "+ Blank Frame"
+                button .ms-btn-sm type=button click="copyCurrentPose" title="Copy pose to reuse in another clip" "Copy Pose"
+                if has_copied_pose:
+                    button .ms-btn-sm .ms-btn-accent type=button click="pasteCopiedPose" title="Insert copied pose after current frame" "Paste Pose"
                 button .ms-btn-sm type=button click="moveCurrentFrame(-1)" title="Move frame left" "←"
                 button .ms-btn-sm type=button click="moveCurrentFrame(1)" title="Move frame right" "→"
                 button .ms-btn-sm .danger type=button click="deleteCurrentFrame" "Delete"

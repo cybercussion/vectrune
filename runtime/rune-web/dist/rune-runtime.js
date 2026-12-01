@@ -21828,6 +21828,8 @@ var __RuneWeb = (() => {
   }
   function syncAttributes(fromEl, toEl) {
     const preserveCanvasDims = isPreservedCanvas(fromEl);
+    const prevValueAttr = fromEl.getAttribute("value");
+    const nextValueAttr = toEl.getAttribute("value");
     const toAttrNames = new Set(toEl.getAttributeNames());
     for (const name2 of fromEl.getAttributeNames()) {
       if (preserveCanvasDims && (name2 === "width" || name2 === "height")) continue;
@@ -21845,7 +21847,8 @@ var __RuneWeb = (() => {
       }
     }
     if (typeof HTMLInputElement !== "undefined" && fromEl instanceof HTMLInputElement && toEl instanceof HTMLInputElement) {
-      const keepDraft = fromEl.dataset.preserveDraft === "true" || isActiveEditable(fromEl) && fromEl.type !== "checkbox" && fromEl.type !== "radio" && fromEl.type !== "range" && fromEl.type !== "color";
+      const valueAttrUnchanged = prevValueAttr === nextValueAttr;
+      const keepDraft = fromEl.dataset.preserveDraft === "true" && valueAttrUnchanged || isActiveEditable(fromEl) && fromEl.type !== "checkbox" && fromEl.type !== "radio" && fromEl.type !== "range" && fromEl.type !== "color";
       if (!keepDraft && fromEl.value !== toEl.value) {
         fromEl.value = toEl.value;
       }
@@ -21854,7 +21857,7 @@ var __RuneWeb = (() => {
         fromEl.checked = nextChecked;
       }
     } else if (typeof HTMLTextAreaElement !== "undefined" && fromEl instanceof HTMLTextAreaElement && toEl instanceof HTMLTextAreaElement) {
-      const keepDraft = fromEl.dataset.preserveDraft === "true" || isActiveEditable(fromEl);
+      const keepDraft = fromEl.dataset.preserveDraft === "true" && prevValueAttr === nextValueAttr || isActiveEditable(fromEl);
       if (!keepDraft && fromEl.value !== toEl.value) {
         fromEl.value = toEl.value;
       }

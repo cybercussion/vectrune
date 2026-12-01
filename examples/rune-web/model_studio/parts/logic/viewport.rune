@@ -32,7 +32,7 @@ func sample_animation(frms, elapsed_sec, rate_fps, mode, interp):
                 idx_b = min(count - 1, lo + 1)
                 t = folded - lo
             if pos > count - 1:
-                local hi = min(count - 1, lo + 1)
+                local hi = min(count - 1, ceil(folded))
                 t = hi - folded
                 idx_a = hi
                 idx_b = max(0, hi - 1)
@@ -123,7 +123,8 @@ action renderViewport:
     local place_prev = null
     if !is_playing and tool_mode == "place":
         place_prev = {"kind": place_kind, "size": [2, 2, 2], "radius": 1.5, "height": 3, "unit": unit, "model_x": active_f.x, "model_y": active_f.y, "model_z": active_f.z, "model_angle": active_f.angle, "model_pitch": active_f.pitch, "model_scale": active_f.scale}
-    local hud_text = "Yaw " + round(camera_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + " · Frame " + (active_frame_index + 1) + "/" + frames.length
+    local clip_tag = active_clip_name != "" ? (" · " + active_clip_name) : ""
+    local hud_text = "Yaw " + round(camera_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + clip_tag + " · Frame " + (active_frame_index + 1) + "/" + frames.length
     local scene = {"width": sz.w, "height": sz.h, "camera": {"yaw": camera_yaw, "pitch": camera_pitch, "zoom": camera_zoom, "target_z": 0.85}, "grid": show_grid, "axes": show_axes, "glow": show_glow, "hud": hud_text, "gizmo": gizmo, "place_preview": place_prev, "models": models}
     pixel3d.draw("main", scene)
 
@@ -150,7 +151,8 @@ action tickPlayback:
 
     local sel_id = is_playing ? -1 : selected_primitive_id
     local main_model = build_model_spec(active_f, palette, unit, contact_shadow, sel_id, true, pose)
-    local hud_text = "Yaw " + round(cur_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + " · Frame " + (frame_idx + 1) + "/" + frames.length
+    local clip_tag = active_clip_name != "" ? (" · " + active_clip_name) : ""
+    local hud_text = "Yaw " + round(cur_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + clip_tag + " · Frame " + (frame_idx + 1) + "/" + frames.length
     local scene = {"width": sz.w, "height": sz.h, "camera": {"yaw": cur_yaw, "pitch": camera_pitch, "zoom": camera_zoom, "target_z": 0.85}, "grid": show_grid, "axes": show_axes, "glow": show_glow, "hud": hud_text, "models": [main_model]}
     pixel3d.draw("main", scene)
 

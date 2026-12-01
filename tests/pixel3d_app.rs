@@ -907,3 +907,92 @@ fn tv_profile_compiles_from_declaration_and_rejects_invalid_references() {
         assert!(error.contains(message), "{error}");
     }
 }
+
+#[test]
+fn compiles_pixel3d_model_animations_and_rejects_invalid_definitions() {
+    let source = r##"@Palette/knight
+colors = {"s":"#7f93ad","c":"#39e9ee"}
+
+@Model/knight_f1
+palette = knight
+unit = 0.1
+blocks:
+    {"from":[-2,-2,0],"size":[4,4,8],"color":"s"}
+
+@Model/knight_f2
+palette = knight
+unit = 0.1
+blocks:
+    {"from":[-2,-2,0],"size":[4,4,8],"color":"c"}
+
+@Animation/knight/idle
+fps = 4
+frames = ["knight_f1", "knight_f2"]
+
+@Animation/knight/slash
+fps = 10
+mode = "once"
+interpolate = true
+frames:
+    {"model":"knight_f1","label":"Windup","z":0.04,"angle":-18,"pitch":-4}
+    {"model":"knight_f2","label":"Strike","x":0.14,"angle":24,"pitch":6,"scale":1.04,"dissolve":0.1}
+    {"model":"knight_f1","label":"Recover"}
+"##;
+
+    let doc = parse_rune(source).unwrap();
+    let assets = pixel3d::compile_assets(&doc).unwrap();
+    let anims = assets["animations"].as_object().unwrap();
+    assert_eq!(anims.len(), 2);
+
+    let idle = &anims["knight/idle"];
+    assert_eq!(idle["fps"], 4.0);
+    assert_eq!(idle["mode"], "loop");
+    assert_eq!(idle["interpolate"], false);
+    assert_eq!(
+        idle["frames"],
+        serde_json::json!([{"model": "knight_f1"}, {"model": "knight_f2"}])
+    );
+
+    let slash = &anims["knight/slash"];
+    assert_eq!(slash["fps"], 10.0);
+    assert_eq!(slash["mode"], "once");
+    assert_eq!(slash["interpolate"], true);
+    assert_eq!(slash["frames"].as_array().unwrap().len(), 3);
+    assert_eq!(slash["frames"][0]["angle"], -18.0);
+    assert_eq!(slash["frames"][1]["x"], 0.14);
+    assert_eq!(slash["frames"][1]["scale"], 1.04);
+    assert_eq!(slash["frames"][1]["dissolve"], 0.1);
+
+    // Invalid animations must fail compilation with clear diagnostics
+    for (bad, expected) in [
+        (
+            source.replace("\"knight_f2\"", "\"missing_pose\""),
+            "unknown @Model or @Sprite",
+        ),
+        (source.replace("fps = 4", "fps = 0"), "fps"),
+        (source.replace("fps = 4", "fps = 61"), "fps"),
+        (source.replace("mode = \"once\"", "mode = \"bounce\""), "mode"),
+        (
+            source.replace("interpolate = true", "interpolate = \"yes\""),
+            "interpolate",
+        ),
+        (
+            source.replace("\"dissolve\":0.1", "\"dissolve\":1.5"),
+            "dissolve",
+        ),
+        (source.replace("\"scale\":1.04", "\"scale\":0"), "scale"),
+        (
+            source.replace("\"label\":\"Recover\"", "\"bogus\":1"),
+            "unknown animation keyframe property",
+        ),
+        (
+            source.replace("@Animation/knight/idle", "@Animation/knight_f1"),
+            "conflicts with an existing @Model or @Sprite",
+        ),
+    ] {
+        let err = pixel3d::compile_assets(&parse_rune(&bad).unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(expected), "Expected '{expected}', got: {err}");
+    }
+}

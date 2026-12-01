@@ -38,16 +38,24 @@ state:
     selected_primitive_id = 12
 
     palette = []
+    clips = []
+    active_clip_index = 0
     frames = []
+    copied_pose = null
 
     active_lower_tab = "export"
-    export_include_logic = true
+    export_include_animations = true
     import_code = ""
     status_message = "Drag the 3D viewport to orbit · Click any part to select · Play to preview animation."
 
 computed:
     can_undo = history.can_undo
     can_redo = history.can_redo
+    clip_count = clips.length
+    active_clip = clips.length > 0 ? clips[clamp(floor(active_clip_index), 0, clips.length - 1)] : null
+    active_clip_id = active_clip != null ? active_clip.id : "idle"
+    active_clip_name = active_clip != null ? active_clip.name : "Idle"
+    has_copied_pose = copied_pose != null
     frame_count = frames.length
     frame_number = frames.length > 0 ? active_frame_index + 1 : 0
     active_frame = frames.length > 0 ? frames[clamp(floor(active_frame_index), 0, frames.length - 1)] : null
@@ -79,10 +87,11 @@ computed:
     frame_scale = active_frame != null ? active_frame.scale : 1
     frame_dissolve = active_frame != null ? active_frame.dissolve : 0
     active_primitives = build_prim_rows(active_frame, palette, selected_primitive_id)
+    clip_items = build_clip_rows(clips, active_clip_index)
     frame_items = build_frame_rows(frames, active_frame_index)
-    exported_rune = frames.length > 0 ? format_rune_code(model_id, model_title, palette_name, unit, contact_shadow, fps, playback_mode, palette, frames, export_include_logic) : ""
+    exported_rune = clips.length > 0 ? format_rune_code(model_id, model_title, palette_name, unit, contact_shadow, palette, clips, export_include_animations) : ""
 
-watch frames, palette, active_frame_index, selected_primitive_id, is_playing, tool_mode, place_kind, unit, contact_shadow, show_grid, show_axes, show_glow, show_onion_skin, camera_yaw, camera_pitch, camera_zoom, viewport_resolution:
+watch clips, active_clip_index, frames, palette, active_frame_index, selected_primitive_id, is_playing, tool_mode, place_kind, unit, contact_shadow, show_grid, show_axes, show_glow, show_onion_skin, camera_yaw, camera_pitch, camera_zoom, viewport_resolution:
     call renderViewport
 
 keys:

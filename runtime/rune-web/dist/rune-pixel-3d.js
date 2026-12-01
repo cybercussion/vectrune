@@ -14193,6 +14193,161 @@ var __RunePixel3DRuntime = (() => {
     }
   };
 
+  // src/pixel3d/animation.ts
+  function normalizeFrame(frame, fallbackKind) {
+    if (typeof frame === "string") {
+      return {
+        model: fallbackKind === "sprite" ? void 0 : frame,
+        sprite: fallbackKind === "sprite" ? frame : void 0,
+        x: 0,
+        y: 0,
+        z: 0,
+        angle: 0,
+        pitch: 0,
+        scale: 1,
+        dissolve: 0
+      };
+    }
+    return {
+      model: frame.model,
+      sprite: frame.sprite,
+      x: frame.x ?? 0,
+      y: frame.y ?? 0,
+      z: frame.z ?? 0,
+      angle: frame.angle ?? 0,
+      pitch: frame.pitch ?? 0,
+      scale: frame.scale ?? 1,
+      dissolve: frame.dissolve ?? 0
+    };
+  }
+  function sampleAnimation3D(clip, elapsedSeconds, fallbackKind) {
+    const count = clip.frames.length;
+    if (count === 0) {
+      return { frameIndex: 0, x: 0, y: 0, z: 0, angle: 0, pitch: 0, scale: 1, dissolve: 0 };
+    }
+    if (count === 1) {
+      const f = normalizeFrame(clip.frames[0], fallbackKind);
+      return {
+        frameIndex: 0,
+        model: f.model,
+        sprite: f.sprite,
+        x: f.x,
+        y: f.y,
+        z: f.z,
+        angle: f.angle,
+        pitch: f.pitch,
+        scale: f.scale,
+        dissolve: f.dissolve
+      };
+    }
+    const fps = Number.isFinite(clip.fps) && clip.fps > 0 ? Math.min(60, clip.fps) : 8;
+    const raw = Math.max(0, Number.isFinite(elapsedSeconds) ? elapsedSeconds : 0) * fps;
+    const mode = clip.mode ?? "loop";
+    let idxA = 0;
+    let idxB = 0;
+    let t = 0;
+    if (mode === "once") {
+      const clamped = Math.min(raw, count - 1);
+      idxA = Math.floor(clamped);
+      idxB = Math.min(count - 1, idxA + 1);
+      t = clamped - idxA;
+    } else if (mode === "pingpong") {
+      const span = (count - 1) * 2;
+      const pos = raw % span;
+      const folded = pos <= count - 1 ? pos : span - pos;
+      const lo = Math.floor(folded);
+      if (pos <= count - 1) {
+        idxA = lo;
+        idxB = Math.min(count - 1, lo + 1);
+        t = folded - lo;
+      } else {
+        const hi = Math.min(count - 1, Math.ceil(folded));
+        t = hi - folded;
+        idxA = hi;
+        idxB = Math.max(0, hi - 1);
+      }
+    } else {
+      const wrapped = raw % count;
+      idxA = Math.floor(wrapped);
+      idxB = (idxA + 1) % count;
+      t = wrapped - idxA;
+    }
+    const a = normalizeFrame(clip.frames[idxA], fallbackKind);
+    const b = normalizeFrame(clip.frames[idxB], fallbackKind);
+    const mix2 = clip.interpolate ? t : 0;
+    return {
+      frameIndex: idxA,
+      model: a.model,
+      sprite: a.sprite,
+      x: a.x + (b.x - a.x) * mix2,
+      y: a.y + (b.y - a.y) * mix2,
+      z: a.z + (b.z - a.z) * mix2,
+      angle: a.angle + (b.angle - a.angle) * mix2,
+      pitch: a.pitch + (b.pitch - a.pitch) * mix2,
+      scale: Math.max(0.05, a.scale + (b.scale - a.scale) * mix2),
+      dissolve: Math.min(1, Math.max(0, a.dissolve + (b.dissolve - a.dissolve) * mix2))
+    };
+  }
+  function resolveAnimatedThing(thing, animations, ticks, tickRate) {
+    if (!thing || thing.visible === false) return thing;
+    let clip;
+    let fallbackKind;
+    if (typeof thing.animation === "string" && thing.animation.length > 0) {
+      clip = animations?.[thing.animation];
+      if (!clip) {
+        throw new Error(`Unknown pixel-3d animation: ${thing.animation}`);
+      }
+    } else if (typeof thing.model === "string" && animations?.[thing.model]) {
+      clip = animations[thing.model];
+      fallbackKind = "model";
+    } else if (typeof thing.sprite === "string" && animations?.[thing.sprite]) {
+      clip = animations[thing.sprite];
+      fallbackKind = "sprite";
+    } else {
+      return thing;
+    }
+    let elapsed;
+    if (thing.anim_time !== void 0) {
+      if (!Number.isFinite(thing.anim_time) || thing.anim_time < 0) {
+        throw new Error("Pixel-3d anim_time must be a non-negative finite number");
+      }
+      elapsed = thing.anim_time;
+    } else {
+      const startTick = thing.anim_start ?? 0;
+      const speed = thing.anim_speed ?? 1;
+      if (!Number.isFinite(startTick)) {
+        throw new Error("Pixel-3d anim_start must be finite");
+      }
+      if (!Number.isFinite(speed) || speed < 0) {
+        throw new Error("Pixel-3d anim_speed must be a non-negative finite number");
+      }
+      elapsed = Math.max(0, (ticks - startTick) / tickRate) * speed;
+    }
+    const pose = sampleAnimation3D(clip, elapsed, fallbackKind);
+    const baseAngle = thing.angle ?? 0;
+    const baseScale = thing.scale ?? 1;
+    const cosA = fastCos(baseAngle);
+    const sinA = fastSin(baseAngle);
+    const resolved = {
+      ...thing,
+      x: thing.x + (pose.x * cosA - pose.y * sinA) * baseScale,
+      y: thing.y + (pose.x * sinA + pose.y * cosA) * baseScale,
+      z: (thing.z ?? 0) + pose.z * baseScale,
+      angle: baseAngle + pose.angle,
+      pitch: (thing.pitch ?? 0) + pose.pitch,
+      scale: baseScale * pose.scale,
+      dissolve: Math.min(1, Math.max(thing.dissolve ?? 0, pose.dissolve))
+    };
+    if (pose.model) {
+      resolved.model = pose.model;
+      delete resolved.sprite;
+    } else if (pose.sprite) {
+      resolved.sprite = pose.sprite;
+      delete resolved.model;
+    }
+    return resolved;
+  }
+
   // src/pixel3d/camera.ts
   function sampleCamera(track, seconds) {
     const points = track.points, n = points.length;
@@ -14570,7 +14725,11 @@ var __RunePixel3DRuntime = (() => {
       if (!Array.isArray(value)) throw new Error("data-pixel-pick must reference an array");
       const stats = this.renderState();
       this.frame();
-      return this.raycaster.pickModels(stats.camera, value, x, y);
+      const animTicks = stats.title_scene ? this.presentationTicks : this.ticks;
+      const resolved = value.map(
+        (item) => resolveAnimatedThing(item, this.config.animations, animTicks, this.config.tickRate)
+      );
+      return this.raycaster.pickModels(stats.camera, resolved, x, y);
     }
     renderState() {
       const state = this.app.state;
@@ -14594,11 +14753,22 @@ var __RunePixel3DRuntime = (() => {
           if (Array.isArray(val)) {
             const local2 = radius === void 0 ? val : nearbyForRender(val, origin, radius + 2, this.modelRadius);
             for (const thing of local2) things.push(thing);
-          } else if (val && typeof val === "object" && typeof val.x === "number" && typeof val.y === "number" && (typeof val.sprite === "string" || typeof val.model === "string")) {
+          } else if (val && typeof val === "object" && typeof val.x === "number" && typeof val.y === "number" && (typeof val.sprite === "string" || typeof val.model === "string" || typeof val.animation === "string")) {
             if (radius === void 0 || Math.hypot(val.x - origin.x, val.y - origin.y, (val.z ?? 0) - origin.z) <= radius + 2 + this.modelRadius * (val.scale ?? 1)) things.push(val);
           }
         }
       }
+      const animTicks = titleScene ? this.presentationTicks : this.ticks;
+      const resolvedMap = /* @__PURE__ */ new Map();
+      const resolveOne = (thing) => {
+        const cached = resolvedMap.get(thing);
+        if (cached) return cached;
+        const out = resolveAnimatedThing(thing, this.config.animations, animTicks, this.config.tickRate);
+        resolvedMap.set(thing, out);
+        return out;
+      };
+      things = things.map(resolveOne);
+      const resolvedCamera = camera.backdrop && Array.isArray(camera.backdrop.things) ? { ...camera, backdrop: { ...camera.backdrop, things: camera.backdrop.things.map(resolveOne) } } : camera;
       for (const thing of things) {
         if (!titleScene && this.config.world && thing.sprite && thing.visible !== false) {
           throw new Error("Voxel world entities must use block models rather than billboard sprites");
@@ -14642,7 +14812,7 @@ var __RunePixel3DRuntime = (() => {
       return {
         title_scene: titleScene,
         presentation_time: presentationTime,
-        camera,
+        camera: resolvedCamera,
         things,
         tethers,
         lights: lights ? validatePointLights(state[lights]) : [],

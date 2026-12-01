@@ -31,6 +31,7 @@ import {
 import { setActiveMap, type SpatialMap } from './spatial';
 import { validatePointLights, type PointLight3D } from './lighting';
 import type { BlockModel } from './model';
+import { resolveAnimatedThing, type AnimationClip3D } from './animation';
 import { validateHud, type GameHud } from './hud';
 import { validateWorld, validatedVoxelChunks } from './voxel';
 import { sampleCamera, type CameraTrack } from './camera';
@@ -76,7 +77,7 @@ export interface Pixel3DConfig {
   textures: Record<string, Texture>;
   sprites: Record<string, Sprite>;
   models?: Record<string, BlockModel>;
-  animations?: Record<string, { frames: string[]; fps: number }>;
+  animations?: Record<string, AnimationClip3D>;
   map: MapData;
   maps?: Record<string, MapData>;
   camera: string; // state path to camera {x, y, angle}
@@ -486,7 +487,11 @@ export class Pixel3DEngine {
     if (!Array.isArray(value)) throw new Error('data-pixel-pick must reference an array');
     const stats = this.renderState();
     this.frame();
-    return this.raycaster.pickModels(stats.camera, value, x, y);
+    const animTicks = stats.title_scene ? this.presentationTicks : this.ticks;
+    const resolved = value.map(item =>
+      resolveAnimatedThing(item as Thing3D, this.config.animations, animTicks, this.config.tickRate)
+    );
+    return this.raycaster.pickModels(stats.camera, resolved, x, y);
   }
 
   renderState(): {
@@ -548,11 +553,24 @@ export class Pixel3DEngine {
           for(const thing of local)things.push(thing);
         } else if (val && typeof val === 'object' &&
           typeof val.x === 'number' && typeof val.y === 'number' &&
-          (typeof val.sprite === 'string' || typeof val.model === 'string')) {
+          (typeof val.sprite === 'string' || typeof val.model === 'string' || typeof val.animation === 'string')) {
           if(radius===undefined||Math.hypot(val.x-origin.x,val.y-origin.y,(val.z??0)-origin.z)<=radius+2+this.modelRadius*(val.scale??1))things.push(val as Thing3D);
         }
       }
     }
+    const animTicks = titleScene ? this.presentationTicks : this.ticks;
+    const resolvedMap = new Map<Thing3D, Thing3D>();
+    const resolveOne = (thing: Thing3D): Thing3D => {
+      const cached = resolvedMap.get(thing);
+      if (cached) return cached;
+      const out = resolveAnimatedThing(thing, this.config.animations, animTicks, this.config.tickRate);
+      resolvedMap.set(thing, out);
+      return out;
+    };
+    things = things.map(resolveOne);
+    const resolvedCamera: Camera3D = camera.backdrop && Array.isArray(camera.backdrop.things)
+      ? { ...camera, backdrop: { ...camera.backdrop, things: camera.backdrop.things.map(resolveOne) } }
+      : camera;
     for (const thing of things) {
       if (!titleScene && this.config.world && thing.sprite && thing.visible !== false) {
         throw new Error('Voxel world entities must use block models rather than billboard sprites');
@@ -606,7 +624,7 @@ export class Pixel3DEngine {
     return {
       title_scene: titleScene,
       presentation_time: presentationTime,
-      camera,
+      camera: resolvedCamera,
       things,
       tethers,
       lights: lights ? validatePointLights(state[lights]) : [],

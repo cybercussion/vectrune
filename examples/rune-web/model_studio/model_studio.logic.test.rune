@@ -11,12 +11,15 @@ run:
     assert state.model_id == "knight"
     assert state.model_title == "Dungeon Knight"
     assert state.viewport_resolution == "1280x800"
-    assert derived.frame_count == 4
+    assert derived.clip_count == 3
+    assert derived.active_clip_id == "idle"
+    assert derived.frame_count == 2
     assert derived.primitive_count == 12
     assert derived.exported_rune contains "@Palette/knight"
     assert derived.exported_rune contains "@Model/knight_f1"
-    assert derived.exported_rune contains "@Logic/knight_anim"
-    assert derived.exported_rune contains "anim_frames = [\n"
+    assert derived.exported_rune contains "@Animation/knight/idle"
+    assert derived.exported_rune contains "@Animation/knight/walk"
+    assert derived.exported_rune contains "@Animation/knight/slash"
     invoke setViewportResolution "768x480"
     assert state.viewport_resolution == "768x480"
 
@@ -59,15 +62,15 @@ setup:
     invoke initStudio
 run:
     invoke duplicateCurrentFrame
-    assert derived.frame_count == 5
+    assert derived.frame_count == 3
     invoke nudgeFrameTransform ["angle", 30]
     assert derived.frame_angle == 30
     invoke nudgeFrameTransform ["dissolve", 0.2]
     assert derived.frame_dissolve == 0.2
     invoke changeFps 2
-    assert state.fps == 8
-    invoke setPlaybackMode "pingpong"
-    assert state.playback_mode == "pingpong"
+    assert state.fps == 6
+    invoke setPlaybackMode "loop"
+    assert state.playback_mode == "loop"
     invoke playAnimation
     assert state.is_playing == true
     invoke pauseAnimation
@@ -75,6 +78,49 @@ run:
     invoke stopAnimation
     assert state.is_playing == false
     assert state.active_frame_index == 0
+
+@Test/ModelStudioLogic/MultiClipAndAnimationRoundTrip
+type = logic
+page = model_studio
+setup:
+    invoke initStudio
+run:
+    invoke selectClip 2
+    assert derived.active_clip_id == "slash"
+    assert state.playback_mode == "once"
+    assert derived.frame_count == 3
+    invoke addClip
+    assert derived.clip_count == 4
+    invoke renameCurrentClip "Victory Jump"
+    assert derived.active_clip_id == "victory_jump"
+    assert derived.exported_rune contains "@Animation/knight/victory_jump"
+    invoke selectClip 1
+    assert derived.active_clip_id == "walk"
+    invoke copyCurrentPose
+    assert derived.has_copied_pose == true
+    invoke selectClip 3
+    invoke pasteCopiedPose
+    assert derived.frame_count == 2
+    invoke duplicateCurrentClip
+    assert derived.clip_count == 5
+    invoke deleteCurrentClip
+    assert derived.clip_count == 4
+    invoke undoEdit
+    assert derived.clip_count == 5
+    invoke setImportCode "@Palette/gem\ncolors = {\"g\": \"#39ff14\", \"c\": \"#00e5ff\"}\n\n@Model/gem_f1\npalette = gem\nunit = 0.25\nshapes:\n    {\"type\": \"sphere\", \"center\": [0, 0, 2], \"radius\": 2, \"color\": \"g\"}\n\n@Animation/gem/idle\nfps = 5\nmode = \"pingpong\"\ninterpolate = true\nframes:\n    {\"model\": \"gem_f1\", \"label\": \"Low\"}\n    {\"model\": \"gem_f1\", \"label\": \"High\", \"z\": 0.5, \"angle\": 45, \"scale\": 1.1}\n\n@Animation/gem/burst\nfps = 12\nmode = \"once\"\ninterpolate = false\nframes = [\"gem_f1\", \"gem_f1\"]\n"
+    invoke importRuneCode
+    assert state.model_id == "gem"
+    assert derived.clip_count == 2
+    assert derived.active_clip_id == "idle"
+    assert state.fps == 5
+    assert state.playback_mode == "pingpong"
+    assert derived.frame_count == 2
+    assert derived.sel_kind == "sphere"
+    invoke selectClip 1
+    assert derived.active_clip_id == "burst"
+    assert state.fps == 12
+    assert state.playback_mode == "once"
+    assert state.interpolate_transforms == false
 
 @Test/ModelStudioLogic/SaveLoadExportImport
 type = logic
@@ -84,21 +130,27 @@ setup:
 run:
     invoke selectPreset "neon_drone"
     assert state.model_id == "neon_drone"
+    assert derived.clip_count == 3
     invoke renameModel "Custom Scout"
     invoke saveToStorage
     assert mock.storage.rune_model_studio_last == "neon_drone"
     invoke newModel
+    assert derived.clip_count == 1
     assert derived.frame_count == 1
     invoke openModel "saved:neon_drone"
     assert state.model_title == "Custom Scout"
+    assert derived.clip_count == 3
     invoke exportRune
     assert mock.downloads[0].filename == "neon_drone.rune"
     assert mock.downloads[0].content contains "@Palette/drone"
+    assert mock.downloads[0].content contains "@Animation/neon_drone/hover"
+    assert mock.downloads[0].content contains "@Animation/neon_drone/scan"
     invoke copyRuneCode
     assert mock.clipboard[0] == mock.downloads[0].content
     invoke setImportCode "@Palette/gem\ncolors = {\n    \"g\": \"#39ff14\",\n    \"c\": \"#00e5ff\"\n}\n\n@Model/gem_f1\npalette = gem\nunit = 0.25\nshapes:\n    {\"type\":\"sphere\",\"center\":[0,0,2],\"radius\":2,\"color\":\"g\"}\n\n@Logic/gem_anim\nstate:\n    anim_step_ticks = 5\n    anim_mode = \"pingpong\"\n    anim_frames = [\n        {\n            \"model\": \"gem_f1\",\n            \"label\": \"Low\",\n            \"x\": 0,\n            \"y\": 0,\n            \"z\": 0,\n            \"angle\": 0,\n            \"pitch\": 0,\n            \"scale\": 1,\n            \"dissolve\": 0\n        },\n        {\n            \"model\": \"gem_f1\",\n            \"label\": \"High\",\n            \"x\": 0,\n            \"y\": 0,\n            \"z\": 0.5,\n            \"angle\": 45,\n            \"pitch\": 0,\n            \"scale\": 1.1,\n            \"dissolve\": 0\n        }\n    ]\n"
     invoke importRuneCode
     assert state.model_id == "gem"
+    assert derived.clip_count == 1
     assert derived.frame_count == 2
     assert state.playback_mode == "pingpong"
     assert derived.sel_kind == "sphere"

@@ -12,6 +12,37 @@ func frame_geometry_sig(prims):
                 parts.push([p.kind, p.color, p.center, p.radius, p.height])
     return json.stringify(parts)
 
+func frame_has_transforms(f):
+    return f.x != 0 or f.y != 0 or f.z != 0 or f.angle != 0 or f.pitch != 0 or f.scale != 1 or f.dissolve != 0
+
+func format_keyframe_entry(m_name, f):
+    local kf = {"model": m_name}
+    if (f.label ?? "") != "":
+        kf.label = f.label
+    if f.x != 0:
+        kf.x = round_to(f.x, 3)
+    if f.y != 0:
+        kf.y = round_to(f.y, 3)
+    if f.z != 0:
+        kf.z = round_to(f.z, 3)
+    if f.angle != 0:
+        kf.angle = round_to(f.angle, 1)
+    if f.pitch != 0:
+        kf.pitch = round_to(f.pitch, 1)
+    if f.scale != 1:
+        kf.scale = round_to(f.scale, 2)
+    if f.dissolve != 0:
+        kf.dissolve = round_to(f.dissolve, 2)
+    return json.stringify(kf)
+
+func title_from_slug(raw):
+    local parts = regex_replace(raw.trim(), "[_-]+", " ").split(" ")
+    local words = []
+    for w in parts:
+        if w != "":
+            words.push(w.slice(0, 1).toUpperCase() + w.slice(1))
+    return words.length > 0 ? words.join(" ") : "Idle"
+
 func format_model_section(m_name, pal_name, m_unit, emissive_syms, m_shadow, prims):
     local lines = ["@Model/" + m_name, "palette = " + pal_name, "unit = " + round_to(clamp(to_number(m_unit, 0.125), 0.01, 1), 4)]
     if emissive_syms != "":
@@ -42,14 +73,15 @@ func format_model_section(m_name, pal_name, m_unit, emissive_syms, m_shadow, pri
 
     return lines.join("\n")
 
-func format_rune_code(m_id, m_title, p_name, m_unit, m_shadow, m_fps, m_mode, pal, frms, include_logic):
+func format_rune_code(m_id, m_title, p_name, m_unit, m_shadow, pal, clps, include_animations):
     local mid = slugify_id(m_id, "custom_model")
     local pname = slugify_id(p_name, mid)
     local used_syms = ""
-    for f in frms:
-        for p in f.primitives:
-            if !used_syms.includes(p.color):
-                used_syms += p.color
+    for c in clps:
+        for f in c.frames:
+            for p in f.primitives:
+                if !used_syms.includes(p.color):
+                    used_syms += p.color
 
     local emissive_syms = ""
     local color_pairs = []
@@ -63,56 +95,55 @@ func format_rune_code(m_id, m_title, p_name, m_unit, m_shadow, m_fps, m_mode, pa
 
     local unique_sigs = []
     local unique_models = []
-    local frame_model_names = []
-    local has_transforms = false
+    local clip_frame_models = []
 
-    for f in frms:
-        if f.x != 0 or f.y != 0 or f.z != 0 or f.angle != 0 or f.pitch != 0 or f.scale != 1 or f.dissolve != 0:
-            has_transforms = true
-        local sig = frame_geometry_sig(f.primitives)
-        local match_idx = unique_sigs.indexOf(sig)
-        if match_idx < 0:
-            local mname = unique_models.length == 0 ? mid : mid + "_f" + (unique_models.length + 1)
-            unique_sigs.push(sig)
-            unique_models.push({"name": mname, "primitives": f.primitives})
-            frame_model_names.push(mname)
-        else:
-            frame_model_names.push(unique_models[match_idx].name)
+    for c in clps:
+        local names_for_clip = []
+        for f in c.frames:
+            local sig = frame_geometry_sig(f.primitives)
+            local match_idx = unique_sigs.indexOf(sig)
+            if match_idx < 0:
+                local mname = unique_models.length == 0 ? mid : mid + "_f" + (unique_models.length + 1)
+                unique_sigs.push(sig)
+                unique_models.push({"name": mname, "primitives": f.primitives})
+                names_for_clip.push(mname)
+            else:
+                names_for_clip.push(unique_models[match_idx].name)
+        clip_frame_models.push(names_for_clip)
 
     if unique_models.length > 1:
         local first_old = unique_models[0].name
         local first_new = mid + "_f1"
         unique_models[0].name = first_new
-        frame_model_names = frame_model_names.map(fn => fn == first_old ? first_new : fn)
+        clip_frame_models = clip_frame_models.map(arr => arr.map(fn => fn == first_old ? first_new : fn))
 
     for item in unique_models:
         out.push(format_model_section(item.name, pname, m_unit, emissive_syms, m_shadow, item.primitives))
         out.push("")
 
-    if include_logic and (frms.length > 1 or has_transforms):
-        local logic_name = replace_all(mid, "/", "_") + "_anim"
-        local keyframes = []
-        for f, idx in frms:
-            keyframes.push({"model": frame_model_names[idx], "label": f.label, "x": round_to(f.x, 3), "y": round_to(f.y, 3), "z": round_to(f.z, 3), "angle": round_to(f.angle, 1), "pitch": round_to(f.pitch, 1), "scale": round_to(f.scale, 2), "dissolve": round_to(f.dissolve, 2)})
-        local first_kf = keyframes[0]
-        local ticks_per = max(1, round(30 / clamp(to_number(m_fps, 6), 1, 30)))
-        local actor_init = {"x": 0, "y": 0, "z": first_kf.z, "angle": first_kf.angle, "pitch": first_kf.pitch, "scale": first_kf.scale, "dissolve": first_kf.dissolve, "model": first_kf.model}
-        out = [...out, "# Pixel-3D animation clip (" + m_fps + " FPS, mode: " + m_mode + ")", "@Logic/" + logic_name, "state:", "    anim_tick = 0", "    anim_step_ticks = " + ticks_per, "    anim_mode = \"" + m_mode + "\"", "    anim_frames = " + json.stringify(keyframes), "    actor = " + json.stringify(actor_init), ""]
-        out = [...out, "action step_animation:", "    anim_tick = anim_tick + 1", "    local step = floor(anim_tick / anim_step_ticks)", "    local total = anim_frames.length", "    local idx = step % total"]
-        match m_mode:
-            "once":
-                out = [...out, "    if step >= total:", "        idx = total - 1"]
-            "pingpong":
-                if frms.length > 1:
-                    out = [...out, "    local span = (total - 1) * 2", "    local pos = step % span", "    idx = pos", "    if pos >= total:", "        idx = span - pos"]
-        out = [...out, "    local pose = anim_frames[idx]", "    actor.model = pose.model", "    actor.z = pose.z", "    actor.angle = pose.angle", "    actor.pitch = pose.pitch", "    actor.scale = pose.scale", "    actor.dissolve = pose.dissolve", ""]
+    if include_animations:
+        for c, c_idx in clps:
+            local has_tf = false
+            for f in c.frames:
+                if frame_has_transforms(f):
+                    has_tf = true
+            if clps.length > 1 or c.frames.length > 1 or has_tf:
+                local cid = slugify_id(c.id, "clip_" + (c_idx + 1))
+                local clip_rate = clamp(round(to_number(c.fps, 6)), 1, 60)
+                local clip_mode = (c.mode == "once" or c.mode == "pingpong") ? c.mode : "loop"
+                local clip_interp = c.interpolate != false
+                local names = clip_frame_models[c_idx]
+                out = [...out, "@Animation/" + mid + "/" + cid, "fps = " + clip_rate, "mode = \"" + clip_mode + "\"", "interpolate = " + (clip_interp ? "true" : "false"), "frames:"]
+                for f, f_idx in c.frames:
+                    out.push("    " + format_keyframe_entry(names[f_idx], f))
+                out.push("")
 
     return rune.format(out.join("\n").trim() + "\n", 100)
 
 func parse_rune_code(source):
     local raw = replace_all(source, "\r\n", "\n")
     if raw.trim() == "":
-        return {"error": "Paste @Palette and @Model Rune code first."}
+        return {"error": "Paste @Palette, @Model, and optional @Animation Rune code first."}
 
     local title_comment = ""
     for line in raw.split("\n"):
@@ -126,9 +157,10 @@ func parse_rune_code(source):
     local pal_map = {}
     local pal_first_name = ""
     local models = []
-    local anim_meta = null
-    local anim_mode = "loop"
-    local anim_fps = 6
+    local parsed_anims = []
+    local legacy_anim_meta = null
+    local legacy_anim_mode = "loop"
+    local legacy_anim_fps = 6
 
     for sec in doc.sections:
         match sec.kind:
@@ -159,6 +191,14 @@ func parse_rune_code(source):
                     nid += 1
                 if prims.length > 0:
                     models.push({"name": sec.name, "palette_name": sec.kv.palette ?? "", "unit": clamp(to_number(sec.kv.unit, 0.125), 0.01, 1), "emissive": sec.kv.emissive ?? "", "contact_shadow": clamp(to_number(sec.kv.contact_shadow, 0), 0, 4), "primitives": prims})
+            "Animation":
+                local raw_frames = sec.series.frames ?? sec.kv.frames ?? []
+                if raw_frames.length > 0:
+                    local fps_val = clamp(round(to_number(sec.kv.fps, 8)), 1, 24)
+                    local mode_raw = sec.kv.mode ?? "loop"
+                    local mode_val = (mode_raw == "once" or mode_raw == "pingpong") ? mode_raw : "loop"
+                    local interp_val = sec.kv.interpolate == true
+                    parsed_anims.push({"name": sec.name, "fps": fps_val, "mode": mode_val, "interpolate": interp_val, "frames": raw_frames})
             "Logic":
                 for st in (sec.series.state ?? []):
                     local s = st.trim()
@@ -167,15 +207,15 @@ func parse_rune_code(source):
                         if eq_f > 0:
                             local parsed_f = json.try_parse(s.slice(eq_f + 1).trim())
                             if parsed_f != null:
-                                anim_meta = parsed_f
+                                legacy_anim_meta = parsed_f
                     else if s.startsWith("anim_mode"):
                         local m_mode = regex_match(s, "\"(loop|pingpong|once)\"")
                         if m_mode != null:
-                            anim_mode = m_mode[1]
+                            legacy_anim_mode = m_mode[1]
                     else if s.startsWith("anim_step_ticks"):
                         local eq_s = s.indexOf("=")
                         if eq_s > 0:
-                            anim_fps = clamp(round(30 / max(1, to_number(s.slice(eq_s + 1).trim(), 5))), 1, 24)
+                            legacy_anim_fps = clamp(round(30 / max(1, to_number(s.slice(eq_s + 1).trim(), 5))), 1, 24)
 
     if models.length == 0:
         return {"error": "No @Model/<name> section with blocks: or shapes: was found."}
@@ -203,19 +243,45 @@ func parse_rune_code(source):
     if pal.length == 0:
         pal.push({"symbol": "a", "hex": "#68e1e8", "name": "Color A", "emissive": false})
 
-    local out_frames = []
-    if anim_meta != null and anim_meta.length > 0:
-        for meta, idx in anim_meta:
+    local out_clips = []
+    if parsed_anims.length > 0:
+        for anim, a_idx in parsed_anims:
+            if a_idx < 16:
+                local parts_a = anim.name.split("/")
+                local raw_cid = parts_a[parts_a.length - 1]
+                local cid = unique_clip_id(out_clips, raw_cid, -1)
+                local cname = title_from_slug(raw_cid)
+                local c_frames = []
+                for entry, idx in anim.frames:
+                    if idx < 24:
+                        if entry != null and entry.model != null:
+                            local found = models.find(m => m.name == entry.model) ?? first
+                            c_frames.push(make_frame(idx + 1, entry.label ?? ("Pose " + (idx + 1)), deep_clone(found.primitives), entry.x ?? 0, entry.y ?? 0, entry.z ?? 0, entry.angle ?? 0, entry.pitch ?? 0, entry.scale ?? 1, entry.dissolve ?? 0))
+                        else if entry != null:
+                            local m_str = "" + entry
+                            local found_s = models.find(m => m.name == m_str) ?? first
+                            c_frames.push(make_frame(idx + 1, "Pose " + (idx + 1), deep_clone(found_s.primitives), 0, 0, 0, 0, 0, 1, 0))
+                if c_frames.length > 0:
+                    out_clips.push(make_clip(cid, cname, anim.fps, anim.mode, anim.interpolate, c_frames))
+    else if legacy_anim_meta != null and legacy_anim_meta.length > 0:
+        local leg_frames = []
+        for meta, idx in legacy_anim_meta:
             if idx < 24:
                 local found = models.find(m => m.name == meta.model) ?? first
-                out_frames.push(make_frame(idx + 1, meta.label ?? ("Frame " + (idx + 1)), deep_clone(found.primitives), meta.x ?? 0, meta.y ?? 0, meta.z ?? 0, meta.angle ?? 0, meta.pitch ?? 0, meta.scale ?? 1, meta.dissolve ?? 0))
-    else:
+                leg_frames.push(make_frame(idx + 1, meta.label ?? ("Frame " + (idx + 1)), deep_clone(found.primitives), meta.x ?? 0, meta.y ?? 0, meta.z ?? 0, meta.angle ?? 0, meta.pitch ?? 0, meta.scale ?? 1, meta.dissolve ?? 0))
+        if leg_frames.length > 0:
+            out_clips.push(make_clip("idle", "Idle", legacy_anim_fps, legacy_anim_mode, true, leg_frames))
+
+    if out_clips.length == 0:
+        local fallback_frames = []
         for m, idx in models:
             if idx < 24:
                 local parts_n = m.name.split("/")
                 local lbl = models.length == 1 ? "Pose 1" : parts_n[parts_n.length - 1]
-                out_frames.push(make_frame(idx + 1, lbl, m.primitives, 0, 0, 0, 0, 0, 1, 0))
+                fallback_frames.push(make_frame(idx + 1, lbl, m.primitives, 0, 0, 0, 0, 0, 1, 0))
+        out_clips.push(make_clip("idle", "Idle", 6, "loop", true, fallback_frames))
 
     local base_id = regex_replace(first.name, "_f1$", "")
     local title = title_comment != "" ? title_comment : regex_replace(base_id, "[_/-]+", " ")
-    return {"error": "", "snapshot": {"model_id": base_id, "model_title": title, "palette_name": pname, "unit": first.unit, "contact_shadow": first.contact_shadow, "fps": anim_fps, "playback_mode": anim_mode, "interpolate_transforms": true, "palette": pal, "frames": out_frames, "active_frame_index": 0, "selected_primitive_id": out_frames[0].primitives[0].id, "active_color": pal[0].symbol}}
+    local first_frame = out_clips[0].frames[0]
+    return {"error": "", "snapshot": {"model_id": base_id, "model_title": title, "palette_name": pname, "unit": first.unit, "contact_shadow": first.contact_shadow, "palette": pal, "clips": out_clips, "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": first_frame.primitives[0].id, "active_color": pal[0].symbol}}

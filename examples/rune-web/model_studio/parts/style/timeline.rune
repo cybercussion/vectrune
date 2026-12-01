@@ -9,6 +9,67 @@ rules:
         display = grid
         gap = 0.55rem
 
+    .ms-clips-bar:
+        display = flex
+        align-items = center
+        justify-content = space-between
+        flex-wrap = wrap
+        gap = 0.45rem
+        padding = 0.4rem 0.5rem
+        border-radius = 7px
+        background = {chassis_bg}
+        border = 1px solid {grid_border}
+
+    .ms-clips-list, .ms-clip-controls:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.32rem
+
+    .ms-clip-tab:
+        display = inline-flex
+        align-items = center
+        gap = 0.35rem
+        padding = 0.28rem 0.62rem
+        border-radius = 6px
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        color = {text_main}
+        font-family = inherit
+        font-size = 0.74rem
+        font-weight = 700
+        cursor = pointer
+
+    .ms-clip-tab:hover:
+        border-color = #4c6aa8
+
+    .ms-clip-tab.active:
+        border-color = {neon_cyan}
+        background = #102542
+        color = {neon_cyan}
+        box-shadow = 0 0 10px #00e5ff22
+
+    .ms-clip-meta:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.65rem
+        color = {text_muted}
+
+    .ms-clip-tab.active .ms-clip-meta:
+        color = #9eefff
+
+    .ms-input-sm.ms-clip-input:
+        width = 132px
+        flex = 0 0 132px
+
+    .ms-clip-path:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.68rem
+        color = {text_muted}
+        padding = 0.2rem 0.45rem
+        border-radius = 5px
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+
     .ms-timeline-top:
         display = flex
         align-items = center

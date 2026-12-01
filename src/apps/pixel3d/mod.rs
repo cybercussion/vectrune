@@ -375,10 +375,233 @@ pub fn compile_assets(doc: &RuneDocument) -> Result<Json> {
         models.insert(section.path[1..].join("/"), model);
     }
 
+    // 4. Compile Animations (@Animation/<name> or @Animation/<model>/<clip>)
+    let mut animations = Map::new();
+    for section in &doc.sections {
+        if section.path.first().map(String::as_str) != Some("Animation") {
+            continue;
+        }
+        let label = section.path.join("/");
+        ensure!(section.path.len() >= 2, "Expected @Animation/<name>");
+        let anim_name = section.path[1..].join("/");
+        ensure!(
+            !models.contains_key(&anim_name) && !sprites.contains_key(&anim_name),
+            "{label}: animation name conflicts with an existing @Model or @Sprite"
+        );
+        let fps = section
+            .kv
+            .get("fps")
+            .map(json_value)
+            .unwrap_or(json!(8.0));
+        let fps = fps
+            .as_f64()
+            .context(format!("{label}: fps must be numeric"))?;
+        ensure!(
+            fps.is_finite() && fps > 0.0 && fps <= 60.0,
+            "{label}: fps must be greater than 0 and at most 60"
+        );
+        let mode = section
+            .kv
+            .get("mode")
+            .map(json_value)
+            .unwrap_or(json!("loop"));
+        let mode = mode
+            .as_str()
+            .context(format!("{label}: mode must be a string"))?;
+        ensure!(
+            ["loop", "pingpong", "once"].contains(&mode),
+            "{label}: mode must be loop, pingpong, or once"
+        );
+        let interpolate = section
+            .kv
+            .get("interpolate")
+            .map(json_value)
+            .unwrap_or(json!(false));
+        let interpolate = interpolate
+            .as_bool()
+            .context(format!("{label}: interpolate must be boolean"))?;
+
+        let kv_frames = section.kv.get("frames");
+        let series_frames = section.series.get("frames");
+        ensure!(
+            !(kv_frames.is_some() && series_frames.is_some()),
+            "{label}: specify either frames = [...] or frames: series, not both"
+        );
+        let raw_frames: Vec<Json> = if let Some(value) = kv_frames {
+            let parsed = json_value(value);
+            parsed
+                .as_array()
+                .context(format!("{label}: frames must be a list"))?
+                .clone()
+        } else if let Some(entries) = series_frames {
+            entries.iter().map(json_value).collect()
+        } else {
+            anyhow::bail!("{label}: missing frames");
+        };
+        ensure!(
+            !raw_frames.is_empty() && raw_frames.len() <= 128,
+            "{label}: needs 1-128 frames"
+        );
+
+        let mut compiled_frames = Vec::with_capacity(raw_frames.len());
+        let mut frame_kind: Option<&str> = None;
+        for (index, entry) in raw_frames.iter().enumerate() {
+            let mut out = Map::new();
+            if let Some(target) = entry.as_str() {
+                if models.contains_key(target) {
+                    ensure!(
+                        frame_kind.is_none_or(|k| k == "model"),
+                        "{label}: cannot mix @Model and @Sprite frames in one @Animation"
+                    );
+                    frame_kind = Some("model");
+                    out.insert("model".into(), json!(target));
+                } else if sprites.contains_key(target) {
+                    ensure!(
+                        frame_kind.is_none_or(|k| k == "sprite"),
+                        "{label}: cannot mix @Model and @Sprite frames in one @Animation"
+                    );
+                    frame_kind = Some("sprite");
+                    out.insert("sprite".into(), json!(target));
+                } else {
+                    anyhow::bail!("{label}: frame {} references unknown @Model or @Sprite {target}", index + 1);
+                }
+            } else if let Some(obj) = entry.as_object() {
+                let allowed = [
+                    "model", "sprite", "label", "x", "y", "z", "angle", "pitch", "scale",
+                    "dissolve",
+                ];
+                ensure!(
+                    obj.keys().all(|k| allowed.contains(&k.as_str())),
+                    "{label}: frame {} has unknown animation keyframe property",
+                    index + 1
+                );
+                let has_model = obj.contains_key("model");
+                let has_sprite = obj.contains_key("sprite");
+                ensure!(
+                    has_model ^ has_sprite,
+                    "{label}: frame {} needs exactly one of model or sprite",
+                    index + 1
+                );
+                if has_model {
+                    let target = obj["model"]
+                        .as_str()
+                        .context(format!("{label}: frame {} model must be a string", index + 1))?;
+                    ensure!(
+                        models.contains_key(target),
+                        "{label}: frame {} references unknown @Model {target}",
+                        index + 1
+                    );
+                    ensure!(
+                        frame_kind.is_none_or(|k| k == "model"),
+                        "{label}: cannot mix @Model and @Sprite frames in one @Animation"
+                    );
+                    frame_kind = Some("model");
+                    out.insert("model".into(), json!(target));
+                } else {
+                    let target = obj["sprite"]
+                        .as_str()
+                        .context(format!("{label}: frame {} sprite must be a string", index + 1))?;
+                    ensure!(
+                        sprites.contains_key(target),
+                        "{label}: frame {} references unknown @Sprite {target}",
+                        index + 1
+                    );
+                    ensure!(
+                        frame_kind.is_none_or(|k| k == "sprite"),
+                        "{label}: cannot mix @Model and @Sprite frames in one @Animation"
+                    );
+                    frame_kind = Some("sprite");
+                    out.insert("sprite".into(), json!(target));
+                }
+                if let Some(frame_label) = obj.get("label") {
+                    ensure!(
+                        frame_label.is_string(),
+                        "{label}: frame {} label must be a string",
+                        index + 1
+                    );
+                }
+                for axis in ["x", "y", "z"] {
+                    if let Some(v) = obj.get(axis) {
+                        let n = v
+                            .as_f64()
+                            .context(format!("{label}: frame {} {axis} must be numeric", index + 1))?;
+                        ensure!(
+                            n.is_finite() && n.abs() <= 64.0,
+                            "{label}: frame {} {axis} must be within [-64, 64]",
+                            index + 1
+                        );
+                        out.insert(axis.into(), json!(n));
+                    }
+                }
+                if let Some(v) = obj.get("angle") {
+                    let n = v
+                        .as_f64()
+                        .context(format!("{label}: frame {} angle must be numeric", index + 1))?;
+                    ensure!(
+                        n.is_finite() && n.abs() <= 720.0,
+                        "{label}: frame {} angle must be within [-720, 720]",
+                        index + 1
+                    );
+                    out.insert("angle".into(), json!(n));
+                }
+                if let Some(v) = obj.get("pitch") {
+                    let n = v
+                        .as_f64()
+                        .context(format!("{label}: frame {} pitch must be numeric", index + 1))?;
+                    ensure!(
+                        n.is_finite() && n.abs() <= 180.0,
+                        "{label}: frame {} pitch must be within [-180, 180]",
+                        index + 1
+                    );
+                    out.insert("pitch".into(), json!(n));
+                }
+                if let Some(v) = obj.get("scale") {
+                    let n = v
+                        .as_f64()
+                        .context(format!("{label}: frame {} scale must be numeric", index + 1))?;
+                    ensure!(
+                        n.is_finite() && n > 0.0 && n <= 16.0,
+                        "{label}: frame {} scale must be in (0, 16]",
+                        index + 1
+                    );
+                    out.insert("scale".into(), json!(n));
+                }
+                if let Some(v) = obj.get("dissolve") {
+                    let n = v
+                        .as_f64()
+                        .context(format!("{label}: frame {} dissolve must be numeric", index + 1))?;
+                    ensure!(
+                        n.is_finite() && (0.0..=1.0).contains(&n),
+                        "{label}: frame {} dissolve must be in [0, 1]",
+                        index + 1
+                    );
+                    out.insert("dissolve".into(), json!(n));
+                }
+            } else {
+                anyhow::bail!(
+                    "{label}: frame {} must be a model/sprite name string or keyframe object",
+                    index + 1
+                );
+            }
+            compiled_frames.push(Json::Object(out));
+        }
+
+        animations.insert(
+            anim_name,
+            json!({
+                "fps": fps,
+                "mode": mode,
+                "interpolate": interpolate,
+                "frames": compiled_frames,
+            }),
+        );
+    }
+
     Ok(json!({
         "sprites": sprites,
         "textures": textures,
         "models": models,
+        "animations": animations,
     }))
 }
 
@@ -704,6 +927,7 @@ pub fn compile(doc: &RuneDocument) -> Result<Game3D> {
         "textures": assets_json["textures"],
         "sprites": assets_json["sprites"],
         "models": assets_json["models"],
+        "animations": assets_json["animations"],
         "map": scene_map,
         "maps": maps,
         "sideMaps": side_maps,

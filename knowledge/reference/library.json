@@ -4678,6 +4678,77 @@
           "type": "number",
           "default": "0",
           "description": "Deterministic fragment discard from 0 to 1; discarded pixels do not write depth."
+        },
+        {
+          "name": "animation",
+          "type": "string",
+          "default": "—",
+          "description": "Compiled @Animation name to play on this thing (alternatively, model or sprite may directly name an @Animation)."
+        },
+        {
+          "name": "anim_start",
+          "type": "number",
+          "default": "0",
+          "description": "Starting tick number for @Animation playback; set to the current tick when triggering a once clip."
+        },
+        {
+          "name": "anim_time",
+          "type": "number",
+          "default": "—",
+          "description": "Explicit non-negative playback time in seconds, overriding tick-based @Animation elapsed time."
+        },
+        {
+          "name": "anim_speed",
+          "type": "number",
+          "default": "1",
+          "description": "Non-negative playback speed multiplier for tick-based @Animation playback."
+        }
+      ]
+    },
+    {
+      "id": "animation",
+      "category": "games",
+      "name": "@Animation",
+      "signature": "@Animation/<name>",
+      "summary": "Declare a reusable multi-frame sprite or Pixel-3D model animation clip with optional playback modes, interpolation, and per-keyframe transforms.",
+      "sources": [
+        "src/apps/pixel/mod.rs",
+        "src/apps/pixel3d/mod.rs",
+        "runtime/rune-web/src/pixel3d/animation.ts"
+      ],
+      "returns": "",
+      "errors": "Rejects unknown @Model/@Sprite frame names, mixed model and sprite frames in one clip, fps outside (0, 60], unknown modes, invalid transform bounds, or animation names colliding with existing models/sprites.",
+      "example": "@Animation/knight/slash\nfps = 10\nmode = \"once\"\ninterpolate = true\nframes:\n    {\"model\":\"knight_f1\",\"label\":\"Windup\",\"angle\":-18}\n    {\"model\":\"knight_f2\",\"label\":\"Strike\",\"x\":0.14,\"angle\":24,\"scale\":1.04}",
+      "parameters": [],
+      "aliases": [],
+      "notes": [
+        "Use hierarchical names like @Animation/<model>/<clip> to author multiple clips per model.",
+        "Bind clips on Pixel-3D scene things via thing.model = \"knight/walk\" or thing.animation = \"knight/slash\" with optional anim_start, anim_time, and anim_speed."
+      ],
+      "fields": [
+        {
+          "name": "fps",
+          "type": "number",
+          "default": "8",
+          "description": "Playback frame rate in (0, 60]."
+        },
+        {
+          "name": "mode",
+          "type": "string",
+          "default": "\"loop\"",
+          "description": "Pixel-3D playback mode: loop, pingpong, or once."
+        },
+        {
+          "name": "interpolate",
+          "type": "boolean",
+          "default": "false",
+          "description": "Smoothly tween keyframe transforms (x, y, z, angle, pitch, scale, dissolve) between adjacent frames."
+        },
+        {
+          "name": "frames",
+          "type": "list | series",
+          "default": "required",
+          "description": "1-128 frame entries: @Model/@Sprite name strings or keyframe objects with model/sprite plus optional label, x, y, z, angle, pitch, scale, and dissolve."
         }
       ]
     },

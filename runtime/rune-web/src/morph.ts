@@ -21,6 +21,8 @@ function isActiveEditable(el: Element): boolean {
 
 function syncAttributes(fromEl: Element, toEl: Element): void {
   const preserveCanvasDims = isPreservedCanvas(fromEl);
+  const prevValueAttr = fromEl.getAttribute('value');
+  const nextValueAttr = toEl.getAttribute('value');
 
   // Remove stale attributes
   const toAttrNames = new Set(toEl.getAttributeNames());
@@ -44,8 +46,9 @@ function syncAttributes(fromEl: Element, toEl: Element): void {
 
   // Sync live form control properties (HTML attributes alone don't update DOM properties)
   if (typeof HTMLInputElement !== 'undefined' && fromEl instanceof HTMLInputElement && toEl instanceof HTMLInputElement) {
+    const valueAttrUnchanged = prevValueAttr === nextValueAttr;
     const keepDraft =
-      fromEl.dataset.preserveDraft === 'true' ||
+      (fromEl.dataset.preserveDraft === 'true' && valueAttrUnchanged) ||
       (isActiveEditable(fromEl) &&
         fromEl.type !== 'checkbox' &&
         fromEl.type !== 'radio' &&
@@ -59,7 +62,9 @@ function syncAttributes(fromEl: Element, toEl: Element): void {
       fromEl.checked = nextChecked;
     }
   } else if (typeof HTMLTextAreaElement !== 'undefined' && fromEl instanceof HTMLTextAreaElement && toEl instanceof HTMLTextAreaElement) {
-    const keepDraft = fromEl.dataset.preserveDraft === 'true' || isActiveEditable(fromEl);
+    const keepDraft =
+      (fromEl.dataset.preserveDraft === 'true' && prevValueAttr === nextValueAttr) ||
+      isActiveEditable(fromEl);
     if (!keepDraft && fromEl.value !== toEl.value) {
       fromEl.value = toEl.value;
     }

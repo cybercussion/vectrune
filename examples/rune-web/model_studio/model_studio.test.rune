@@ -26,7 +26,9 @@ run:
     assert page.text contains "Marble Sentry"
     assert page.text contains "Export .rune"
     assert page.text contains "Import .rune"
+    assert page.text contains "+ Clip"
     assert page.text contains "+ Duplicate Pose"
+    assert page.text contains "Include @Animation clips"
 
 @Test/ModelStudio/HeadAndErrors
 run:

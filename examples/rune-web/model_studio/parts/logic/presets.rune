@@ -62,6 +62,15 @@ func make_frame(id, label, primitives, x, y, z, angle, pitch, scale, dissolve):
     local frame = {"id": id, "label": label, "primitives": primitives, "x": round_to(clamp(to_number(x, 0), -16, 16), 3), "y": round_to(clamp(to_number(y, 0), -16, 16), 3), "z": round_to(clamp(to_number(z, 0), -16, 16), 3), "angle": round_to(clamp(to_number(angle, 0), -360, 360), 1), "pitch": round_to(clamp(to_number(pitch, 0), -90, 90), 1), "scale": round_to(clamp(to_number(scale, 1), 0.1, 4), 2), "dissolve": round_to(clamp(to_number(dissolve, 0), 0, 1), 2)}
     return frame
 
+func make_clip(id, name, rate_fps, mode, interp, frms):
+    local clean_id = slugify_id(id, "idle")
+    local clean_mode = (mode == "once" or mode == "pingpong") ? mode : "loop"
+    local clean_name = name != "" ? name : "Idle"
+    local clean_fps = clamp(round(to_number(rate_fps, 6)), 1, 24)
+    local clean_interp = interp != false
+    local clip = {"id": clean_id, "name": clean_name, "fps": clean_fps, "mode": clean_mode, "interpolate": clean_interp, "frames": frms}
+    return clip
+
 func knight_pose(left_leg_x, right_leg_x, sword_z, sword_len, shield_y):
     local p1 = box_prim(1, "Left Boot", "d", [left_leg_x, -3, 0], [3, 2, 4])
     local p2 = box_prim(2, "Right Boot", "d", [right_leg_x, 1, 0], [3, 2, 4])
@@ -128,39 +137,70 @@ func build_preset(key):
     match key:
         "neon_drone":
             local pal = [{"symbol": "d", "hex": "#1e2b45", "name": "Chassis", "emissive": false}, {"symbol": "s", "hex": "#486085", "name": "Alloy", "emissive": false}, {"symbol": "c", "hex": "#00e5ff", "name": "Cyan Core", "emissive": true}, {"symbol": "p", "hex": "#ff2a85", "name": "Plasma Ring", "emissive": true}, {"symbol": "w", "hex": "#e8f4ff", "name": "Lens", "emissive": false}]
-            local f1 = make_frame(1, "Hover Low", drone_pose(4, 1.3), 0, 0, 0.1, -15, 4, 1, 0)
-            local f2 = make_frame(2, "Hover High", drone_pose(5, 1.6), 0, 0, 0.42, 15, -6, 1, 0)
-            local f3 = make_frame(3, "Scan Pulse", drone_pose(4.5, 1.9), 0, 0, 0.28, 45, 0, 1.05, 0.12)
-            local preset = {"model_id": "neon_drone", "model_title": "Neon Hover Drone", "palette_name": "drone", "unit": 0.125, "contact_shadow": 0.75, "fps": 8, "playback_mode": "pingpong", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3], "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "c"}
+            local h1 = make_frame(1, "Hover Low", drone_pose(4, 1.3), 0, 0, 0.1, -8, 3, 1, 0)
+            local h2 = make_frame(2, "Hover High", drone_pose(5, 1.6), 0, 0, 0.4, 8, -4, 1, 0)
+            local c_hover = make_clip("hover", "Hover", 6, "pingpong", true, [h1, h2])
+            local s1 = make_frame(1, "Sweep Left", drone_pose(4.5, 1.5), 0, 0, 0.25, -35, 0, 1, 0)
+            local s2 = make_frame(2, "Scan Pulse", drone_pose(4.5, 2.0), 0, 0, 0.28, 0, 0, 1.06, 0.08)
+            local s3 = make_frame(3, "Sweep Right", drone_pose(4.5, 1.5), 0, 0, 0.25, 35, 0, 1, 0)
+            local c_scan = make_clip("scan", "Scan", 8, "loop", true, [s1, s2, s3])
+            local b1 = make_frame(1, "Charge", drone_pose(4, 1.3), -0.08, 0, 0.18, 0, 8, 0.96, 0)
+            local b2 = make_frame(2, "Surge", drone_pose(5.5, 2.1), 0.22, 0, 0.36, 0, -14, 1.06, 0)
+            local b3 = make_frame(3, "Settle", drone_pose(4, 1.3), 0, 0, 0.14, 0, 0, 1, 0)
+            local c_boost = make_clip("boost", "Boost", 10, "once", true, [b1, b2, b3])
+            local preset = {"model_id": "neon_drone", "model_title": "Neon Hover Drone", "palette_name": "drone", "unit": 0.125, "contact_shadow": 0.75, "palette": pal, "clips": [c_hover, c_scan, c_boost], "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "c"}
             return preset
         "lagoon_clownfish":
             local pal = [{"symbol": "o", "hex": "#ff8a3d", "name": "Coral Orange", "emissive": false}, {"symbol": "w", "hex": "#f4fff7", "name": "Pearl White", "emissive": false}, {"symbol": "k", "hex": "#102039", "name": "Deep Ink", "emissive": false}, {"symbol": "c", "hex": "#39e9ee", "name": "Glow Bubble", "emissive": true}]
-            local f1 = make_frame(1, "Swim Mid", clown_pose(-1, -4, 6.2), 0, 0, 0.25, 0, 0, 1, 0)
-            local f2 = make_frame(2, "Tail Left", clown_pose(-2, -4, 7.6), 0, 0.06, 0.34, 10, -4, 1, 0)
-            local f3 = make_frame(3, "Tail Right", clown_pose(0, -3, 9.0), 0, -0.06, 0.2, -10, 4, 1, 0)
-            local preset = {"model_id": "clownfish", "model_title": "Lagoon Clownfish", "palette_name": "aqua", "unit": 0.125, "contact_shadow": 0.5, "fps": 8, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3], "active_frame_index": 0, "selected_primitive_id": 1, "active_color": "o"}
+            local sw1 = make_frame(1, "Swim Mid", clown_pose(-1, -4, 6.2), 0, 0, 0.25, 0, 0, 1, 0)
+            local sw2 = make_frame(2, "Tail Left", clown_pose(-2, -4, 7.6), 0, 0.06, 0.34, 10, -4, 1, 0)
+            local sw3 = make_frame(3, "Tail Right", clown_pose(0, -3, 9.0), 0, -0.06, 0.2, -10, 4, 1, 0)
+            local c_swim = make_clip("swim", "Swim", 8, "loop", true, [sw1, sw2, sw3])
+            local d1 = make_frame(1, "Coil", clown_pose(-2, -4, 6.2), -0.1, 0, 0.22, -14, 4, 0.96, 0)
+            local d2 = make_frame(2, "Dash", clown_pose(0, -3, 8.2), 0.26, 0, 0.32, 6, -6, 1.05, 0)
+            local d3 = make_frame(3, "Glide", clown_pose(-1, -4, 9.2), 0, 0, 0.25, 0, 0, 1, 0)
+            local c_dart = make_clip("dart", "Dart", 12, "once", true, [d1, d2, d3])
+            local preset = {"model_id": "clownfish", "model_title": "Lagoon Clownfish", "palette_name": "aqua", "unit": 0.125, "contact_shadow": 0.5, "palette": pal, "clips": [c_swim, c_dart], "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": 1, "active_color": "o"}
             return preset
         "neighborhood_pup":
             local pal = [{"symbol": "d", "hex": "#e2c799", "name": "Golden Coat", "emissive": false}, {"symbol": "w", "hex": "#f6f8f0", "name": "Cream Fur", "emissive": false}, {"symbol": "p", "hex": "#9b6b43", "name": "Floppy Ears", "emissive": false}, {"symbol": "s", "hex": "#ff4f79", "name": "Collar", "emissive": false}, {"symbol": "k", "hex": "#141e30", "name": "Nose & Eyes", "emissive": false}]
-            local f1 = make_frame(1, "Stand", pup_pose(3, -5, -1, 8), 0, 0, 0, 0, 0, 1, 0)
-            local f2 = make_frame(2, "Trot A", pup_pose(5, -6, -2, 9), 0, 0, 0.08, 4, -4, 1, 0)
-            local f3 = make_frame(3, "Trot B", pup_pose(2, -3, 0, 9), 0, 0, 0.04, -4, 3, 1, 0)
-            local f4 = make_frame(4, "Happy Hop", pup_pose(4, -5, -1, 10), 0, 0, 0.28, 0, -8, 1.02, 0)
-            local preset = {"model_id": "pup", "model_title": "Neighborhood Pup", "palette_name": "walk", "unit": 0.1, "contact_shadow": 0.7, "fps": 8, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 7, "active_color": "d"}
+            local i1 = make_frame(1, "Stand", pup_pose(3, -5, -1, 8), 0, 0, 0, 0, 0, 1, 0)
+            local i2 = make_frame(2, "Wag Left", pup_pose(3, -5, -2, 9), 0, 0, 0.02, 3, 0, 1, 0)
+            local i3 = make_frame(3, "Wag Right", pup_pose(3, -5, 0, 9), 0, 0, 0.02, -3, 0, 1, 0)
+            local c_idle = make_clip("idle", "Idle", 5, "pingpong", true, [i1, i2, i3])
+            local t1 = make_frame(1, "Trot A", pup_pose(5, -6, -2, 9), 0, 0, 0.08, 4, -4, 1, 0)
+            local t2 = make_frame(2, "Trot B", pup_pose(2, -3, 0, 9), 0, 0, 0.04, -4, 3, 1, 0)
+            local c_trot = make_clip("trot", "Trot", 8, "loop", true, [t1, t2])
+            local p1 = make_frame(1, "Stand", pup_pose(3, -5, -1, 8), 0, 0, 0, 0, 4, 0.96, 0)
+            local p2 = make_frame(2, "Happy Hop", pup_pose(4, -5, -1, 10), 0.1, 0, 0.3, 0, -9, 1.04, 0)
+            local p3 = make_frame(3, "Land", pup_pose(3, -5, -1, 8), 0, 0, 0, 0, 0, 1, 0)
+            local c_hop = make_clip("hop", "Hop", 10, "once", true, [p1, p2, p3])
+            local preset = {"model_id": "pup", "model_title": "Neighborhood Pup", "palette_name": "walk", "unit": 0.1, "contact_shadow": 0.7, "palette": pal, "clips": [c_idle, c_trot, c_hop], "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": 7, "active_color": "d"}
             return preset
         "marble_sentry":
             local pal = [{"symbol": "m", "hex": "#d59968", "name": "Copper", "emissive": false}, {"symbol": "i", "hex": "#39465c", "name": "Slate", "emissive": false}, {"symbol": "c", "hex": "#68e1e8", "name": "Beacon Cyan", "emissive": true}, {"symbol": "r", "hex": "#ff5268", "name": "Alert Red", "emissive": true}]
-            local f1 = make_frame(1, "Patrol 0°", sentry_pose("c", 3), 0, 0, 0, 0, 0, 1, 0)
-            local f2 = make_frame(2, "Sweep 90°", sentry_pose("c", 4), 0, 0, 0.08, 90, 0, 1, 0)
-            local f3 = make_frame(3, "Alert 180°", sentry_pose("r", 5), 0, 0, 0.16, 180, 0, 1.05, 0)
-            local f4 = make_frame(4, "Reset 270°", sentry_pose("c", 4), 0, 0, 0.08, 270, 0, 1, 0)
-            local preset = {"model_id": "sentry", "model_title": "Marble Sentry", "palette_name": "foundry", "unit": 0.125, "contact_shadow": 0.8, "fps": 6, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "m"}
+            local pa1 = make_frame(1, "Patrol 0°", sentry_pose("c", 3), 0, 0, 0, 0, 0, 1, 0)
+            local pa2 = make_frame(2, "Sweep 90°", sentry_pose("c", 4), 0, 0, 0.08, 90, 0, 1, 0)
+            local pa3 = make_frame(3, "Patrol 180°", sentry_pose("c", 3), 0, 0, 0, 180, 0, 1, 0)
+            local pa4 = make_frame(4, "Reset 270°", sentry_pose("c", 4), 0, 0, 0.08, 270, 0, 1, 0)
+            local c_patrol = make_clip("patrol", "Patrol", 6, "loop", true, [pa1, pa2, pa3, pa4])
+            local al1 = make_frame(1, "Lock On", sentry_pose("r", 4), 0, 0, 0.1, 0, 0, 1.02, 0)
+            local al2 = make_frame(2, "Red Pulse", sentry_pose("r", 5), 0, 0, 0.2, 0, 0, 1.08, 0)
+            local c_alert = make_clip("alert", "Alert", 10, "pingpong", true, [al1, al2])
+            local preset = {"model_id": "sentry", "model_title": "Marble Sentry", "palette_name": "foundry", "unit": 0.125, "contact_shadow": 0.8, "palette": pal, "clips": [c_patrol, c_alert], "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "m"}
             return preset
         else:
             local pal = [{"symbol": "s", "hex": "#7f93ad", "name": "Steel", "emissive": false}, {"symbol": "d", "hex": "#3d4c63", "name": "Dark Iron", "emissive": false}, {"symbol": "b", "hex": "#2878c8", "name": "Tunic Blue", "emissive": false}, {"symbol": "g", "hex": "#f5c542", "name": "Gold Trim", "emissive": false}, {"symbol": "c", "hex": "#39e9ee", "name": "Rune Blade", "emissive": true}, {"symbol": "p", "hex": "#e8c19e", "name": "Visor Skin", "emissive": false}]
-            local f1 = make_frame(1, "Idle", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0, 0, 0, 1, 0)
-            local f2 = make_frame(2, "Stride L", knight_pose(1, -3, 7, 7, -6), 0, 0, 0.06, 6, 0, 1, 0)
-            local f3 = make_frame(3, "Windup", knight_pose(-2, 1, 10, 6, -5), 0, 0, 0.04, -18, -4, 1, 0)
-            local f4 = make_frame(4, "Slash", knight_pose(2, -2, 5, 10, -6), 0.12, 0, 0, 22, 5, 1.03, 0)
-            local preset = {"model_id": "knight", "model_title": "Dungeon Knight", "palette_name": "knight", "unit": 0.1, "contact_shadow": 0.65, "fps": 6, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 12, "active_color": "c"}
+            local ki1 = make_frame(1, "Ready", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0, 0, 0, 1, 0)
+            local ki2 = make_frame(2, "Breathe", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0.04, 0, 0, 1.02, 0)
+            local c_idle = make_clip("idle", "Idle", 4, "pingpong", true, [ki1, ki2])
+            local kw1 = make_frame(1, "Stride L", knight_pose(1, -3, 7, 7, -6), 0, 0, 0.06, 6, 0, 1, 0)
+            local kw2 = make_frame(2, "Pass", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0, 0, 0, 1, 0)
+            local kw3 = make_frame(3, "Stride R", knight_pose(-3, 1, 5, 7, -6), 0, 0, 0.06, -6, 0, 1, 0)
+            local c_walk = make_clip("walk", "Walk", 8, "loop", true, [kw1, kw2, kw3])
+            local ks1 = make_frame(1, "Windup", knight_pose(-2, 1, 10, 6, -5), 0, 0, 0.04, -18, -4, 1, 0)
+            local ks2 = make_frame(2, "Strike", knight_pose(2, -2, 5, 10, -6), 0.14, 0, 0.02, 24, 6, 1.04, 0)
+            local ks3 = make_frame(3, "Recover", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0, 0, 0, 1, 0)
+            local c_slash = make_clip("slash", "Slash", 10, "once", true, [ks1, ks2, ks3])
+            local preset = {"model_id": "knight", "model_title": "Dungeon Knight", "palette_name": "knight", "unit": 0.1, "contact_shadow": 0.65, "palette": pal, "clips": [c_idle, c_walk, c_slash], "active_clip_index": 0, "active_frame_index": 0, "selected_primitive_id": 12, "active_color": "c"}
             return preset

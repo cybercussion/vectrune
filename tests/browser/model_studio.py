@@ -7,6 +7,7 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+import re
 import subprocess
 import tempfile
 from threading import Thread
@@ -36,7 +37,21 @@ def model_studio_preview():
 
 
 def assert_exported_model_compiles(code: str):
-    """Compile exported @Palette + @Model code inside a real Pixel-3D app."""
+    """Compile exported @Palette + @Model + @Animation code inside a real Pixel-3D app."""
+    pal_match = re.search(r'@Palette/(\S+)', code)
+    assert pal_match, 'Exported code missing @Palette'
+    pal_name = pal_match.group(1)
+    sym_match = re.search(r'colors\s*=\s*\{\s*"([^"])"', code)
+    assert sym_match, 'Exported code missing palette color symbol'
+    sym = sym_match.group(1)
+    anim_match = re.search(r'@Animation/(\S+)', code)
+    model_match = re.search(r'@Model/(\S+)', code)
+    assert model_match, 'Exported code missing @Model'
+    prop_binding = (
+        f'"animation": "{anim_match.group(1)}"'
+        if anim_match
+        else f'"model": "{model_match.group(1)}"'
+    )
     harness = f"""#!RUNE
 @App
 name = ExportCheck
@@ -48,10 +63,10 @@ port = 3099
 {code}
 
 @Texture/floor
-palette = {code.split('@Palette/', 1)[1].splitlines()[0].strip()}
+palette = {pal_name}
 size = [8, 8]
 pixels:
-    {{"runs":"{code.split('colors = {{"', 1)[1][0] if 'colors = {{"' in code else code.split('colors = {"', 1)[1][0]}*8","repeat":8}}
+    {{"runs":"{sym}*8","repeat":8}}
 
 @Map/arena
 floor = #202838
@@ -73,7 +88,7 @@ tick = tick
 @Logic/arena
 state:
     player = {{"x": 1.5, "y": 1.5, "angle": 0}}
-    props = [{{"x": 2.0, "y": 2.0, "model": "{code.split('@Model/', 1)[1].splitlines()[0].strip()}"}}]
+    props = [{{"x": 2.0, "y": 2.0, {prop_binding}}}]
 action start:
     player.angle = 0
 action tick(input):
@@ -147,10 +162,13 @@ def main():
         page.get_by_role('button', name='⏸ Pause').click()
         expect(page.get_by_role('button', name='▶ Play')).to_be_visible()
 
-        # Verify generated .rune code compiles cleanly in real Pixel-3D compiler.
+        # Verify generated .rune code compiles cleanly in real Pixel-3D compiler (including @Animation clips).
         exported_code = page.locator('.ms-code-preview').inner_text()
         assert '@Palette/knight' in exported_code
         assert '@Model/knight_f1' in exported_code
+        assert '@Animation/knight/idle' in exported_code
+        assert '@Animation/knight/walk' in exported_code
+        assert '@Animation/knight/slash' in exported_code
         assert_exported_model_compiles(exported_code)
 
         # Save to browser storage, reload, and restore.

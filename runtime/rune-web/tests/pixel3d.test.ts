@@ -583,3 +583,125 @@ it('wraps expanded health pips inside their slot without covering the next meter
  expect(new Set(pixels.map(([,y])=>y)).size).toBe(12);
  expect(()=>validateHud({...hud,meters:[{...hud.meters[0],max:17}]},{full})).toThrow('valid meters');
 });
+
+describe('@Animation for Pixel-3D models', () => {
+  const models: Record<string, BlockModel> = {
+    knight_f1: { blocks: [{ from: [-0.5, -0.5, 0], size: [1, 1, 1], color: 0xffcccccc }] },
+    knight_f2: { blocks: [{ from: [-0.5, -0.5, 0], size: [1, 1, 1.4], color: 0xff39e9ee }] },
+  };
+  const baseConfig: Pixel3DConfig = {
+    width: 64,
+    height: 48,
+    tickRate: 10,
+    camera: 'camera',
+    things: ['actors'],
+    textures: {},
+    sprites: {},
+    models,
+    animations: {
+      'knight/walk': {
+        fps: 2,
+        mode: 'loop',
+        interpolate: false,
+        frames: ['knight_f1', 'knight_f2'],
+      },
+      'knight/slash': {
+        fps: 2,
+        mode: 'once',
+        interpolate: true,
+        frames: [
+          { model: 'knight_f1', x: 0, z: 0, angle: 0, pitch: 0, scale: 1, dissolve: 0 },
+          { model: 'knight_f2', x: 1, z: 0.4, angle: 40, pitch: -10, scale: 1.2, dissolve: 0.4 },
+        ],
+      },
+      'knight/hover': {
+        fps: 2,
+        mode: 'pingpong',
+        interpolate: true,
+        frames: [
+          { model: 'knight_f1', z: 0 },
+          { model: 'knight_f2', z: 1 },
+          { model: 'knight_f1', z: 2 },
+        ],
+      },
+    },
+    map: { width: 8, height: 8, grid: Array(64).fill(0), floor: 0, ceiling: 0 },
+  };
+
+  it('resolves actor binding via thing.model and thing.animation with anim_start, anim_time, and anim_speed', () => {
+    const engine = new Pixel3DEngine(baseConfig, {
+      stateJson: {
+        camera: { x: 1, y: 2, angle: 0 },
+        status: 'playing',
+        actors: [
+          { x: 3, y: 2, model: 'knight/walk' },
+          { x: 4, y: 2, angle: 90, scale: 2, animation: 'knight/slash', anim_start: 5 },
+          { x: 5, y: 2, animation: 'knight/hover', anim_time: 1.5 },
+        ],
+      },
+      derivedDefinitions: {},
+      helperDefinitions: {},
+      actionDefinitions: {},
+    } as RuneWebConfig);
+
+    // Tick 0: walk is frame 0, slash hasn't started (clamped to 0), hover anim_time=1.5s => raw=3 => folded=1 (z=1)
+    let state = engine.renderState();
+    expect(state.things[0].model).toBe('knight_f1');
+    expect(state.things[1].model).toBe('knight_f1');
+    expect(state.things[1].x).toBeCloseTo(4, 5);
+    expect(state.things[2].model).toBe('knight_f2');
+    expect(state.things[2].z).toBeCloseTo(1, 5);
+
+    // Advance 5 ticks (0.5s at 10Hz): walk advances to frame 1 (knight_f2)
+    for (let i = 0; i < 5; i++) engine.step();
+    state = engine.renderState();
+    expect(state.things[0].model).toBe('knight_f2');
+
+    // Advance 3 more ticks (tick 8, elapsed for slash = 0.3s -> raw = 0.6)
+    for (let i = 0; i < 3; i++) engine.step();
+    state = engine.renderState();
+    // Slash interpolates at t=0.6 with actor angle=90° and scale=2:
+    // local x = 0.6 rotated by 90° => dx=0, dy=0.6*2=1.2; z = 0.24*2=0.48; angle = 90 + 24 = 114
+    expect(state.things[1].x).toBeCloseTo(4, 4);
+    expect(state.things[1].y).toBeCloseTo(3.2, 4);
+    expect(state.things[1].z).toBeCloseTo(0.48, 4);
+    expect(state.things[1].angle).toBeCloseTo(114, 4);
+    expect(state.things[1].pitch).toBeCloseTo(-6, 4);
+    expect(state.things[1].scale).toBeCloseTo(2 * 1.12, 4);
+    expect(state.things[1].dissolve).toBeCloseTo(0.24, 4);
+
+    // Advance well past end of "once" clip -> clamps on final frame
+    for (let i = 0; i < 20; i++) engine.step();
+    state = engine.renderState();
+    expect(state.things[1].model).toBe('knight_f2');
+    expect(state.things[1].angle).toBeCloseTo(130, 4);
+
+    // anim_speed = 2 halves duration via anim_start = 28, step 2 ticks (0.2s * 2 = 0.4s -> raw = 0.8)
+    engine.app.state.actors[1] = { x: 4, y: 2, animation: 'knight/slash', anim_start: 28, anim_speed: 2 };
+    for (let i = 0; i < 2; i++) engine.step();
+    state = engine.renderState();
+    expect(state.things[1].x).toBeCloseTo(4.8, 4);
+    expect(state.things[1].z).toBeCloseTo(0.32, 4);
+
+    // pickThing resolves animated models transparently
+    expect(engine.pickThing('actors', 32, 24)).toBe(0);
+  });
+
+  it('rejects unknown animation names and invalid timing overrides', () => {
+    const engine = new Pixel3DEngine(baseConfig, {
+      stateJson: {
+        camera: { x: 1, y: 2, angle: 0 },
+        status: 'playing',
+        actors: [{ x: 3, y: 2, animation: 'knight/missing' }],
+      },
+      derivedDefinitions: {},
+      helperDefinitions: {},
+      actionDefinitions: {},
+    } as RuneWebConfig);
+    expect(() => engine.renderState()).toThrow('Unknown pixel-3d animation');
+    engine.app.state.actors = [{ x: 3, y: 2, animation: 'knight/walk', anim_time: -1 }];
+    expect(() => engine.renderState()).toThrow('anim_time');
+    engine.app.state.actors = [{ x: 3, y: 2, animation: 'knight/walk', anim_speed: -2 }];
+    expect(() => engine.renderState()).toThrow('anim_speed');
+  });
+});

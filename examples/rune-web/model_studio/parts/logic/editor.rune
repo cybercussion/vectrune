@@ -1,10 +1,16 @@
 @Logic/model_studio
 
 func history_keys():
-    return ["model_id", "model_title", "palette_name", "unit", "contact_shadow", "fps", "playback_mode", "interpolate_transforms", "palette", "frames", "active_frame_index", "selected_primitive_id", "active_color"]
+    return ["model_id", "model_title", "palette_name", "unit", "contact_shadow", "palette", "clips", "active_clip_index", "active_frame_index", "selected_primitive_id", "active_color"]
 
-func capture_snapshot(m_id, m_title, p_name, m_unit, m_shadow, m_fps, m_mode, m_interp, pal, frms, a_idx, sel_id, a_col):
-    return {"model_id": m_id, "model_title": m_title, "palette_name": p_name, "unit": m_unit, "contact_shadow": m_shadow, "fps": m_fps, "playback_mode": m_mode, "interpolate_transforms": m_interp, "palette": deep_clone(pal), "frames": deep_clone(frms), "active_frame_index": a_idx, "selected_primitive_id": sel_id, "active_color": a_col}
+func capture_snapshot(m_id, m_title, p_name, m_unit, m_shadow, pal, clps, c_idx, a_idx, sel_id, a_col):
+    return {"model_id": m_id, "model_title": m_title, "palette_name": p_name, "unit": m_unit, "contact_shadow": m_shadow, "palette": deep_clone(pal), "clips": deep_clone(clps), "active_clip_index": c_idx, "active_frame_index": a_idx, "selected_primitive_id": sel_id, "active_color": a_col}
+
+func build_clip_rows(clps, c_idx):
+    local rows = []
+    for c, idx in clps:
+        rows.push({"id": c.id, "index": idx, "name": c.name, "frame_count": c.frames.length, "fps": c.fps, "mode": c.mode, "is_active": idx == c_idx})
+    return rows
 
 func build_prim_rows(frame, pal, sel_id):
     if frame == null:
@@ -44,29 +50,46 @@ func next_palette_symbol(pal):
             return ch
     return ""
 
+action bindActiveClip:
+    if clips.length == 0:
+        frames = []
+        stop
+    active_clip_index = clamp(floor(to_number(active_clip_index, 0)), 0, clips.length - 1)
+    local c = clips[active_clip_index]
+    frames = c.frames
+    fps = clamp(round(to_number(c.fps, 6)), 1, 24)
+    playback_mode = c.mode ?? "loop"
+    interpolate_transforms = c.interpolate != false
+    active_frame_index = clamp(floor(to_number(active_frame_index, 0)), 0, max(0, frames.length - 1))
+
 action applySnapshot(snap):
     model_id = snap.model_id
     model_title = snap.model_title
     palette_name = snap.palette_name
     unit = snap.unit
     contact_shadow = snap.contact_shadow
-    fps = snap.fps
-    playback_mode = snap.playback_mode
-    interpolate_transforms = snap.interpolate_transforms
     palette = deep_clone(snap.palette)
-    frames = deep_clone(snap.frames)
-    active_frame_index = clamp(floor(to_number(snap.active_frame_index, 0)), 0, max(0, frames.length - 1))
+    if snap.clips != null and snap.clips.length > 0:
+        clips = deep_clone(snap.clips)
+        active_clip_index = clamp(floor(to_number(snap.active_clip_index, 0)), 0, clips.length - 1)
+    else:
+        local legacy_frames = deep_clone(snap.frames ?? [])
+        local legacy_clip = make_clip("idle", "Idle", snap.fps ?? 6, snap.playback_mode ?? "loop", snap.interpolate_transforms != false, legacy_frames)
+        clips = [legacy_clip]
+        active_clip_index = 0
+    active_frame_index = to_number(snap.active_frame_index, 0)
     selected_primitive_id = to_number(snap.selected_primitive_id, -1)
     active_color = snap.active_color
+    call bindActiveClip
 
 action pushUndo:
     history.checkpoint(history_keys(), 40)
 
 action syncStudio:
-    if frames.length == 0:
+    if clips.length == 0:
         local preset = build_preset("dungeon_knight")
         call applySnapshot preset
-    active_frame_index = clamp(floor(to_number(active_frame_index, 0)), 0, frames.length - 1)
+    call bindActiveClip
     local frame = frames[active_frame_index]
     if palette.find(c => c.symbol == active_color) == null and palette.length > 0:
         active_color = palette[0].symbol
@@ -76,7 +99,7 @@ action syncStudio:
 
 action initStudio:
     call loadModelLibrary
-    if frames.length == 0:
+    if clips.length == 0:
         local preset = build_preset("dungeon_knight")
         call applySnapshot preset
     call syncStudio
@@ -91,6 +114,7 @@ action undoEdit:
     if !history.can_undo:
         stop
     history.undo()
+    call bindActiveClip
     status_message = "Undid last edit"
     call syncStudio
 
@@ -98,6 +122,7 @@ action redoEdit:
     if !history.can_redo:
         stop
     history.redo()
+    call bindActiveClip
     status_message = "Redid edit"
     call syncStudio
 
@@ -352,10 +377,11 @@ action deleteColor(sym):
     call pushUndo
     palette = remove_at(palette, idx)
     local fallback_sym = palette[0].symbol
-    for f, f_idx in frames:
-        for p, p_idx in f.primitives:
-            if p.color == sym:
-                frames[f_idx].primitives[p_idx].color = fallback_sym
+    for clip in clips:
+        for f in clip.frames:
+            for p in f.primitives:
+                if p.color == sym:
+                    p.color = fallback_sym
     if active_color == sym:
         active_color = fallback_sym
     status_message = "Removed color '" + sym + "'"
