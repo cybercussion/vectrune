@@ -1,92 +1,119 @@
 {
-  "version": "0.3.14",
+  "version": "0.3.15",
   "locales": {
     "en_us": {
-      "intro": "Install add-ons from the official catalog, build native extensions, and see what changed in the release archive.",
-      "summary": "Vectrune adds a package catalog, native extension support, and new ways to run background work.",
+      "intro": "Design and test REST and GraphQL APIs with 7 native auth schemes, build animated Pixel-3D models, and explore what changed in the release archive.",
+      "summary": "Vectrune adds Rune API Studio, 7 native REST & GraphQL auth schemes with RBAC and rate limiting, and Pixel-3D Model Studio with @Animation.",
       "highlights": [
         {
-          "title": "Package catalog",
+          "title": "REST & GraphQL auth, RBAC, and rate limiting",
           "items": [
-            "Install Health or Kafka by name and restore exact revisions with the project lockfile.",
-            "Create a Rune library with deps init and browse each add-on’s usage guide.",
-            "List available versions with deps list and see which version the catalog selects by default."
+            "Protect REST and GraphQL APIs with 7 native @Authentication schemes (JWT, OAuth2, API Key, Basic, Bearer, HMAC, and Cookie), per-route/resolver roles and scopes, and auth.* context injection.",
+            "Configure app-wide or per-route rate limits with X-RateLimit-* headers, declarative CORS, @Route/PATCH, and OpenAPI 3.0 securitySchemes."
           ]
         },
         {
-          "title": "Native extensions",
+          "title": "Rune API Studio & live emulator",
           "items": [
-            "Add native sections, commands, event sources, and Rune-Web tools with project-scoped approvals.",
-            "Use receiver jobs for queued work or Kafka events. Kafka v0.2.0 includes the live topic observer and requires a matching approved native library."
+            "Design REST and GraphQL APIs visually in Rune API Studio (/api-studio/) with live .rune, OpenAPI 3.0, GraphQL SDL, and @Test exports plus .rune round-trip import.",
+            "Test endpoints and GraphQL queries/mutations live in the browser via rune.emulate(...) with editable path parameters, GraphQL argument inputs, and 401/200/403/429 quick demos."
           ]
         },
         {
-          "title": "Runtime and games",
+          "title": "Pixel-3D Model Studio & language upgrades",
           "items": [
-            "Validate request bodies with verify and preserve Rune-Web input drafts during live updates.",
-            "Try the Yule Log idler and updated mobile fullscreen and Apple TV support."
+            "Build and animate 3D models in Pixel-3D Model Studio (/model-studio/) with declarative multi-clip @Animation keyframes and per-part render_order.",
+            "Use new Rune-Web builtins including rune.parse, rune.format, history undo/redo, clipboard.copy, download, and fullscreen.toggle."
           ]
         }
       ]
     },
     "es": {
-      "intro": "Instala complementos del catálogo oficial, crea extensiones nativas y consulta el historial de versiones.",
-      "summary": "Vectrune incorpora un catálogo de paquetes, extensiones nativas y nuevas formas de ejecutar tareas en segundo plano.",
+      "intro": "Diseña y prueba APIs REST y GraphQL con 7 esquemas de autenticación nativos, crea modelos Pixel-3D animados y consulta el historial de versiones.",
+      "summary": "Vectrune incorpora Rune API Studio, 7 esquemas de autenticación REST y GraphQL con RBAC y límites de tasa, y Pixel-3D Model Studio con @Animation.",
       "highlights": [
         {
-          "title": "Catálogo de paquetes",
+          "title": "Autenticación REST y GraphQL, RBAC y límites de tasa",
           "items": [
-            "Instala Health o Kafka por nombre y restaura revisiones exactas con el archivo de bloqueo del proyecto.",
-            "Crea una biblioteca Rune con deps init y consulta la guía de cada complemento.",
-            "Consulta las versiones disponibles y la versión predeterminada del catálogo con deps list."
+            "Protege APIs REST y GraphQL con 7 esquemas nativos @Authentication (JWT, OAuth2, API Key, Basic, Bearer, HMAC y Cookie), roles y scopes por ruta o resolver, e inyección de contexto auth.*.",
+            "Configura límites de tasa globales o por ruta con cabeceras X-RateLimit-*, CORS declarativo, @Route/PATCH y securitySchemes de OpenAPI 3.0."
           ]
         },
         {
-          "title": "Extensiones nativas",
+          "title": "Rune API Studio y emulador en vivo",
           "items": [
-            "Añade secciones, comandos, fuentes de eventos y herramientas Rune-Web nativas con aprobaciones por proyecto.",
-            "Usa tareas receptoras para colas o eventos de Kafka. Kafka v0.2.0 incluye el observador en directo y requiere la biblioteca nativa aprobada correspondiente."
+            "Diseña APIs REST y GraphQL visualmente en Rune API Studio (/api-studio/) con exportación en vivo de .rune, OpenAPI 3.0, GraphQL SDL y @Test, además de importación .rune.",
+            "Prueba endpoints y consultas o mutaciones GraphQL en el navegador con rune.emulate(...), parámetros de ruta editables, argumentos GraphQL y demos rápidas 401/200/403/429."
           ]
         },
         {
-          "title": "Entorno de ejecución y juegos",
+          "title": "Pixel-3D Model Studio y mejoras del lenguaje",
           "items": [
-            "Valida los cuerpos de las solicitudes con verify y conserva los datos de los formularios Rune-Web durante las actualizaciones.",
-            "Prueba Yule Log y las mejoras de pantalla completa en móviles y de compatibilidad con Apple TV."
+            "Crea y anima modelos 3D en Pixel-3D Model Studio (/model-studio/) con fotogramas clave declarativos @Animation multicapa y render_order por pieza.",
+            "Aprovecha nuevas funciones integradas de Rune-Web como rune.parse, rune.format, historial undo/redo, clipboard.copy, download y fullscreen.toggle."
           ]
         }
       ]
     },
     "fr": {
-      "intro": "Installez des extensions depuis le catalogue officiel, créez des extensions natives et consultez l’historique des versions.",
-      "summary": "Vectrune ajoute un catalogue de paquets, la prise en charge des extensions natives et de nouvelles tâches en arrière-plan.",
+      "intro": "Concevez et testez des API REST et GraphQL avec 7 schémas d’authentification natifs, créez des modèles Pixel-3D animés et consultez l’historique des versions.",
+      "summary": "Vectrune ajoute Rune API Studio, 7 schémas d’authentification REST et GraphQL avec RBAC et limitation de débit, ainsi que Pixel-3D Model Studio avec @Animation.",
       "highlights": [
         {
-          "title": "Catalogue de paquets",
+          "title": "Authentification REST & GraphQL, RBAC et limitation de débit",
           "items": [
-            "Installez Health ou Kafka par leur nom et restaurez les révisions exactes depuis le fichier de verrouillage.",
-            "Créez une bibliothèque Rune avec deps init et consultez le guide de chaque extension.",
-            "Consultez les versions disponibles et la version par défaut du catalogue avec deps list."
+            "Protégez vos API REST et GraphQL avec 7 schémas natifs @Authentication (JWT, OAuth2, API Key, Basic, Bearer, HMAC et Cookie), rôles et scopes par route ou résolveur, et injection du contexte auth.*.",
+            "Configurez des limites de débit globales ou par route avec en-têtes X-RateLimit-*, CORS déclaratif, @Route/PATCH et securitySchemes OpenAPI 3.0."
           ]
         },
         {
-          "title": "Extensions natives",
+          "title": "Rune API Studio et émulateur en direct",
           "items": [
-            "Ajoutez des sections, des commandes, des sources d’événements et des outils Rune-Web natifs avec une approbation par projet.",
-            "Utilisez des tâches réceptrices pour les files d’attente ou les événements Kafka. Kafka v0.2.0 inclut l’observateur en direct et nécessite la bibliothèque native approuvée correspondante."
+            "Concevez des API REST et GraphQL visuellement dans Rune API Studio (/api-studio/) avec export en direct .rune, OpenAPI 3.0, GraphQL SDL et @Test ainsi que l’import .rune.",
+            "Testez vos routes et requêtes/mutations GraphQL dans le navigateur via rune.emulate(...) avec paramètres de chemin modifiables, champs d’arguments GraphQL et démos rapides 401/200/403/429."
           ]
         },
         {
-          "title": "Exécution et jeux",
+          "title": "Pixel-3D Model Studio et évolutions du langage",
           "items": [
-            "Validez les corps des requêtes avec verify et conservez la saisie Rune-Web pendant les mises à jour.",
-            "Découvrez Yule Log et les améliorations du mode plein écran mobile et de la prise en charge d’Apple TV."
+            "Construisez et animez des modèles 3D dans Pixel-3D Model Studio (/model-studio/) avec des clips déclaratifs @Animation et render_order par pièce.",
+            "Utilisez les nouvelles primitives Rune-Web : rune.parse, rune.format, historique undo/redo, clipboard.copy, download et fullscreen.toggle."
           ]
         }
       ]
     }
   },
   "releases": [
+    {
+      "tag": "v0.3.15",
+      "tagged_on": null,
+      "github_tag": false,
+      "published_on": null,
+      "summary": "Vectrune adds Rune API Studio, 7 native REST & GraphQL auth schemes with RBAC and rate limiting, and Pixel-3D Model Studio with @Animation.",
+      "highlights": [
+        {
+          "title": "REST & GraphQL auth, RBAC, and rate limiting",
+          "items": [
+            "Protect REST and GraphQL APIs with 7 native @Authentication schemes (JWT, OAuth2, API Key, Basic, Bearer, HMAC, and Cookie), per-route/resolver roles and scopes, and auth.* context injection.",
+            "Configure app-wide or per-route rate limits with X-RateLimit-* headers, declarative CORS, @Route/PATCH, and OpenAPI 3.0 securitySchemes."
+          ]
+        },
+        {
+          "title": "Rune API Studio & live emulator",
+          "items": [
+            "Design REST and GraphQL APIs visually in Rune API Studio (/api-studio/) with live .rune, OpenAPI 3.0, GraphQL SDL, and @Test exports plus .rune round-trip import.",
+            "Test endpoints and GraphQL queries/mutations live in the browser via rune.emulate(...) with editable path parameters, GraphQL argument inputs, and 401/200/403/429 quick demos."
+          ]
+        },
+        {
+          "title": "Pixel-3D Model Studio & language upgrades",
+          "items": [
+            "Build and animate 3D models in Pixel-3D Model Studio (/model-studio/) with declarative multi-clip @Animation keyframes and per-part render_order.",
+            "Use new Rune-Web builtins including rune.parse, rune.format, history undo/redo, clipboard.copy, download, and fullscreen.toggle."
+          ]
+        }
+      ]
+    },
     {
       "tag": "v0.3.14",
       "catalog_links": true,
