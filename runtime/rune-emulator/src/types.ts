@@ -17,6 +17,8 @@ export interface RuneDocument {
   schemas: Record<string, SchemaSection>;
   /** @Route/<METHOD> <path> sections in order */
   routes: RouteSection[];
+  /** @Authentication/<name> sections keyed by scheme name */
+  authSchemes: Record<string, AuthSchemeSection>;
   /** Any other @<SectionType>/<name> sections, raw key-value data */
   rawSections: Record<string, Record<string, unknown>>;
   graphql: {
@@ -44,6 +46,15 @@ export interface AppSection {
 export interface SchemaSection {
   /** Maps field name → type string, e.g. "id" → "number" */
   fields: Record<string, string>;
+}
+
+export interface AuthSchemeSection {
+  name: string;
+  type: string;
+  kv: Record<string, unknown>;
+  users: Record<string, unknown>[];
+  keys: Record<string, unknown>[];
+  tokens: Record<string, unknown>[];
 }
 
 export interface RouteSection {

@@ -6,6 +6,7 @@ import { tokenize } from './lexer';
 import type {
   RuneDocument,
   AppSection,
+  AuthSchemeSection,
   SchemaSection,
   RouteSection,
   RunStep,
@@ -217,6 +218,7 @@ export function parseSections(source: string): RuneDocument {
     app: null,
     schemas: {},
     routes: [],
+    authSchemes: {},
     rawSections: {},
     graphql: { types: {}, fields: [] },
   };
@@ -303,6 +305,9 @@ export function parseSections(source: string): RuneDocument {
     } else if (sectionType === 'Route') {
       const route = parseRouteSection(sectionSub, sectionTokens);
       if (route) doc.routes.push(route);
+    } else if (sectionType === 'Authentication') {
+      const authName = sectionSub || 'default';
+      doc.authSchemes[authName] = parseAuthSection(authName, sectionTokens);
     } else {
       // Generic section
       const kvData: Record<string, unknown> = {};
@@ -382,7 +387,18 @@ function parseAppSection(tokens: ReturnType<typeof tokenize>): AppSection {
       if (k === 'name') app.name = String(v);
       else if (k === 'type') app.type = String(v);
       else if (k === 'version') app.version = String(v);
-      else app[k] = v;
+      else {
+        let parsed: unknown = v;
+        if (typeof v === 'string') {
+          const t = v.trim();
+          if (t === 'true') parsed = true;
+          else if (t === 'false') parsed = false;
+          else if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+            try { parsed = JSON.parse(t); } catch { /* keep string */ }
+          }
+        }
+        app[k] = parsed;
+      }
     }
   }
 
@@ -434,16 +450,84 @@ function parseSchemaSection(tokens: ReturnType<typeof tokenize>): SchemaSection 
 // Route section parser
 // ---------------------------------------------------------------------------
 
+function parseAuthSection(
+  name: string,
+  tokens: ReturnType<typeof tokenize>,
+): AuthSchemeSection {
+  const scheme: AuthSchemeSection = {
+    name,
+    type: 'jwt',
+    kv: {},
+    users: [],
+    keys: [],
+    tokens: [],
+  };
+
+  let activeSeries: 'users' | 'keys' | 'tokens' | null = null;
+  for (const tok of tokens) {
+    if (tok.kind === 'BlockHeader') {
+      const header = tok.raw.replace(/:.*/, '').trim().toLowerCase();
+      if (header === 'users' || header === 'keys' || header === 'tokens') {
+        activeSeries = header;
+      } else {
+        activeSeries = null;
+      }
+      continue;
+    }
+
+    if (activeSeries && tok.kind === 'BlockLine') {
+      const raw = tok.raw.trim();
+      if (raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            scheme[activeSeries].push(parsed as Record<string, unknown>);
+          }
+        } catch {
+          // ignore malformed entry
+        }
+      }
+      continue;
+    }
+
+    if (tok.kind === 'KeyValue') {
+      activeSeries = null;
+      const [k, v] = parseKeyValue(tok.raw);
+      let parsed: unknown = v;
+      if (typeof v === 'string') {
+        const t = v.trim();
+        if (t === 'true') parsed = true;
+        else if (t === 'false') parsed = false;
+        else if ((t.startsWith('{') && t.endsWith('}')) || (t.startsWith('[') && t.endsWith(']'))) {
+          try { parsed = JSON.parse(t); } catch { /* keep raw */ }
+        }
+      }
+      if (k === 'type') scheme.type = String(parsed).trim().toLowerCase();
+      else scheme.kv[k] = parsed;
+    }
+  }
+
+  return scheme;
+}
+
 function parseRouteSection(
   subPath: string,
   tokens: ReturnType<typeof tokenize>,
 ): RouteSection | null {
-  // subPath is like "GET /users/{id}" or "POST /users"
-  const parts = subPath.match(/^([A-Z]+)\s+(.+)$/);
-  if (!parts) return null;
-
-  const method = parts[1];
-  const path = parts[2].trim();
+  // subPath is like "GET /users/{id}", "POST /users", or "GET/orders" (from rune.format)
+  let method = '';
+  let path = '';
+  const spaceParts = subPath.match(/^([A-Za-z]+)\s+(.+)$/);
+  if (spaceParts) {
+    method = spaceParts[1].toUpperCase();
+    path = spaceParts[2].trim();
+  } else {
+    const slashParts = subPath.match(/^([A-Za-z]+)(\/.*)$/);
+    if (!slashParts) return null;
+    method = slashParts[1].toUpperCase();
+    path = slashParts[2].trim();
+  }
+  if (!path.startsWith('/')) path = '/' + path;
 
   const route: RouteSection = {
     method,

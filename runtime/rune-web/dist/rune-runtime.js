@@ -12760,6 +12760,31 @@ var __RuneWeb = (() => {
     if (!source || typeof source !== "object") throw new Error("with/all requires an object or array");
     return copy(source);
   }
+  function assignCoreTarget(target, value, scope, functions = coreFunctions) {
+    if (target.kind === "id") {
+      scope[safeKey(target.value)] = value;
+      return;
+    }
+    if (target.kind === "lookup") {
+      const source = evaluateCoreExpression(target.items[0], scope, functions);
+      if (!Array.isArray(source)) throw new Error("Lookup requires an array");
+      if (scope[target.value] === void 0) return;
+      const index2 = source.findIndex((item) => String(item?.[target.value]) === String(scope[target.value]));
+      if (index2 >= 0) {
+        source[index2] = value;
+        entitiesChanged(source);
+      }
+      return;
+    }
+    if (target.kind !== "member") throw new Error("Invalid assignment target");
+    const parent = evaluateCoreExpression(target.items[0], scope, functions);
+    if (parent == null && containsLookup(target)) return;
+    if (parent == null) throw new Error("Missing assignment receiver");
+    parent[safeKey(evaluateCoreExpression(target.items[1], scope, functions))] = value;
+  }
+  function containsLookup(e) {
+    return e.kind === "lookup" || e.kind === "member" && containsLookup(e.items[0]);
+  }
   function compileCoreExpression(source) {
     try {
       let supported2 = function(e) {
@@ -12781,6 +12806,2638 @@ var __RuneWeb = (() => {
       return null;
     }
   }
+
+  // ../rune-emulator/src/parser/lexer.ts
+  var SECTION_RE = /^@([A-Za-z][A-Za-z0-9_/-]*)(.*)$/;
+  var SHEBANG_RE = /^#!RUNE\s*$/;
+  var COMMENT_RE = /^#/;
+  var IMPORT_RE = /^import\s+"(.+)"\s*$/;
+  var KV_RE = /^([A-Za-z_][\w.-]*)\s*=\s*(.*)$/;
+  var BLOCK_HEADER_RE = /^([A-Za-z_][\w-]*):\s*(?:#.*)?$/;
+  function countLeadingSpaces(line) {
+    let i = 0;
+    while (i < line.length && line[i] === " ") i++;
+    return i;
+  }
+  function tokenize2(source) {
+    const lines = source.split(/\r?\n/);
+    const tokens2 = [];
+    for (let i = 0; i < lines.length; i++) {
+      const rawLine = lines[i];
+      const lineNum = i + 1;
+      const indent = countLeadingSpaces(rawLine);
+      const trimmed = rawLine.slice(indent);
+      if (trimmed === "") {
+        tokens2.push({ kind: "Blank", raw: rawLine, indent, line: lineNum });
+        continue;
+      }
+      if (COMMENT_RE.test(trimmed) && !SHEBANG_RE.test(trimmed)) {
+        tokens2.push({ kind: "Comment", raw: trimmed, indent, line: lineNum });
+        continue;
+      }
+      if (indent === 0) {
+        if (SHEBANG_RE.test(trimmed)) {
+          tokens2.push({ kind: "Shebang", raw: trimmed, indent: 0, line: lineNum });
+          continue;
+        }
+        const importMatch = trimmed.match(IMPORT_RE);
+        if (importMatch) {
+          tokens2.push({ kind: "Import", raw: importMatch[1], indent: 0, line: lineNum });
+          continue;
+        }
+        const sectionMatch = trimmed.match(SECTION_RE);
+        if (sectionMatch) {
+          tokens2.push({ kind: "Section", raw: trimmed, indent: 0, line: lineNum });
+          continue;
+        }
+        if (BLOCK_HEADER_RE.test(trimmed)) {
+          tokens2.push({ kind: "BlockHeader", raw: trimmed, indent: 0, line: lineNum });
+          continue;
+        }
+        if (KV_RE.test(trimmed)) {
+          tokens2.push({ kind: "KeyValue", raw: trimmed, indent: 0, line: lineNum });
+          continue;
+        }
+        tokens2.push({ kind: "BlockLine", raw: trimmed, indent: 0, line: lineNum });
+        continue;
+      }
+      if (BLOCK_HEADER_RE.test(trimmed)) {
+        tokens2.push({ kind: "BlockHeader", raw: trimmed, indent, line: lineNum });
+        continue;
+      }
+      tokens2.push({ kind: "BlockLine", raw: trimmed, indent, line: lineNum });
+    }
+    return tokens2;
+  }
+
+  // ../rune-emulator/src/parser/section-parser.ts
+  var BUILTIN_NAMES = /* @__PURE__ */ new Set([
+    "log",
+    "respond",
+    "return",
+    "parse-json",
+    "validate",
+    "csv.read",
+    "csv.write",
+    "csv.append",
+    "json.read",
+    "json.write",
+    "memory.set",
+    "memory.get",
+    "memory.clear",
+    "memory.del",
+    "set-memory",
+    "get-memory",
+    "clear-memory",
+    "del-memory",
+    "append",
+    "memory.append",
+    "load-rune",
+    "is-set",
+    "delete",
+    "ws.id",
+    "ws.send",
+    "ws.broadcast",
+    "broadcast-websocket",
+    "stop",
+    "to-number",
+    "to-string",
+    "to-bool",
+    "uuid.v4",
+    "uuid",
+    "now",
+    "summarize"
+  ]);
+  function parseRunSteps(lines, baseIndent) {
+    const steps = [];
+    let i = 0;
+    while (i < lines.length) {
+      const { text, indent } = lines[i];
+      if (indent < baseIndent) break;
+      if (indent > baseIndent) {
+        i++;
+        continue;
+      }
+      i++;
+      if (text.startsWith("if ") && text.endsWith(":")) {
+        const condition = text.slice(3, -1).trim();
+        const bodyLines = [];
+        while (i < lines.length && lines[i].indent > baseIndent) {
+          bodyLines.push(lines[i]);
+          i++;
+        }
+        const bodyIndent = bodyLines.length > 0 ? bodyLines[0].indent : baseIndent + 4;
+        const body = parseRunSteps(bodyLines, bodyIndent);
+        const step = { kind: "if", condition, body };
+        steps.push(step);
+        continue;
+      }
+      const assignMatch = text.match(/^(.+?)(?<![!<>=])=(?!=)(.*)$/);
+      if (assignMatch && !text.match(/^.+?\.push\(/)) {
+        const rawLhs = assignMatch[1].trim().replace(/^(?:local|let)\s+/, "");
+        const compound = rawLhs.match(/^(.+?)\s*([+*/-])$/);
+        const lhs = compound ? compound[1].trim() : rawLhs;
+        let rhs = assignMatch[2].trim();
+        if (compound) rhs = `(${lhs}) ${compound[2]} (${rhs})`;
+        if (/^[A-Za-z_][\w.\-[\]()]*$/.test(lhs) && !lhs.includes(" ")) {
+          const countBraces = (s) => (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
+          const countBrackets = (s) => (s.match(/\[/g) || []).length - (s.match(/\]/g) || []).length;
+          let braceBalance = countBraces(rhs);
+          let bracketBalance = countBrackets(rhs);
+          while (i < lines.length && (braceBalance > 0 || bracketBalance > 0)) {
+            const nextText = lines[i].text.trim();
+            rhs += " " + nextText;
+            braceBalance += countBraces(nextText);
+            bracketBalance += countBrackets(nextText);
+            i++;
+          }
+          const rhsFirst = rhs.split(/\s+/)[0];
+          if (BUILTIN_NAMES.has(rhsFirst)) {
+            const builtinArgs = rhs.slice(rhsFirst.length).trim();
+            const step = {
+              kind: "assignment",
+              lhs,
+              rhs: builtinArgs ? `${rhsFirst} ${builtinArgs}` : rhsFirst
+            };
+            steps.push(step);
+          } else {
+            const step = { kind: "assignment", lhs, rhs };
+            steps.push(step);
+          }
+          continue;
+        }
+      }
+      const pushMatch = text.match(/^(.+?)\.push\((.+)\)$/);
+      if (pushMatch) {
+        steps.push({ kind: "raw", text });
+        continue;
+      }
+      const firstToken = text.split(/\s+/)[0];
+      if (BUILTIN_NAMES.has(firstToken)) {
+        let rest = text.slice(firstToken.length).trim();
+        const countBraces = (s) => (s.match(/\{/g) || []).length - (s.match(/\}/g) || []).length;
+        const countBrackets = (s) => (s.match(/\[/g) || []).length - (s.match(/\]/g) || []).length;
+        let braceBalance = countBraces(rest);
+        let bracketBalance = countBrackets(rest);
+        while (i < lines.length && (braceBalance > 0 || bracketBalance > 0)) {
+          const nextText = lines[i].text.trim();
+          rest += " " + nextText;
+          braceBalance += countBraces(nextText);
+          bracketBalance += countBrackets(nextText);
+          i++;
+        }
+        const args = parseBuiltinArgs(rest);
+        const step = { kind: "builtin", name: firstToken, args };
+        steps.push(step);
+        continue;
+      }
+      steps.push({ kind: "raw", text });
+    }
+    return steps;
+  }
+  function parseBuiltinArgs(raw) {
+    if (!raw) return [];
+    const args = [];
+    let current = "";
+    let inString = false;
+    let stringChar = "";
+    let escaped = false;
+    let depth = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (inString) {
+        if (escaped) {
+          current += ch;
+          escaped = false;
+        } else if (ch === "\\") {
+          current += ch;
+          escaped = true;
+        } else if (ch === stringChar) {
+          current += ch;
+          inString = false;
+        } else {
+          current += ch;
+        }
+      } else if (ch === '"' || ch === "'") {
+        inString = true;
+        stringChar = ch;
+        current += ch;
+      } else if (ch === "{" || ch === "[" || ch === "(") {
+        depth++;
+        current += ch;
+      } else if (ch === "}" || ch === "]" || ch === ")") {
+        if (depth > 0) depth--;
+        current += ch;
+      } else if ((ch === " " || ch === "	") && depth === 0) {
+        if (current) {
+          args.push(current);
+          current = "";
+        }
+      } else {
+        current += ch;
+      }
+    }
+    if (current) args.push(current);
+    return args;
+  }
+  function parseKeyValue(raw) {
+    const eqIdx = raw.indexOf("=");
+    if (eqIdx === -1) return [raw.trim(), ""];
+    const key2 = raw.slice(0, eqIdx).trim();
+    const valStr = raw.slice(eqIdx + 1).trim();
+    if (valStr.startsWith("{") || valStr.startsWith("[")) {
+      try {
+        return [key2, JSON.parse(valStr)];
+      } catch (_) {
+      }
+    }
+    return [key2, valStr];
+  }
+  function parseSections(source) {
+    const tokens2 = tokenize2(source);
+    const doc = {
+      shebang: false,
+      imports: [],
+      app: null,
+      schemas: {},
+      routes: [],
+      authSchemes: {},
+      rawSections: {},
+      graphql: { types: {}, fields: [] }
+    };
+    const sectionBoundaries = [];
+    for (let i = 0; i < tokens2.length; i++) {
+      const tok = tokens2[i];
+      if (tok.kind === "Shebang") {
+        doc.shebang = true;
+        continue;
+      }
+      if (tok.kind === "Import") {
+        doc.imports.push(tok.raw);
+        continue;
+      }
+      if (tok.kind === "Comment" || tok.kind === "Blank") {
+        continue;
+      }
+      if (tok.kind === "Section") {
+        if (sectionBoundaries.length > 0) {
+          sectionBoundaries[sectionBoundaries.length - 1].endIdx = i;
+        }
+        sectionBoundaries.push({ sectionRaw: tok.raw, startIdx: i + 1, endIdx: tokens2.length });
+      }
+    }
+    for (const boundary of sectionBoundaries) {
+      const sectionLine = boundary.sectionRaw;
+      const sectionTokens = tokens2.slice(boundary.startIdx, boundary.endIdx).filter((t) => t.kind !== "Blank" && t.kind !== "Comment");
+      const sectionMatch = sectionLine.match(/^@([A-Za-z][A-Za-z0-9_-]*)(?:\/(.+))?$/);
+      if (!sectionMatch) continue;
+      const sectionType = sectionMatch[1];
+      const sectionSub = sectionMatch[2]?.trim() ?? "";
+      if (sectionType === "App") {
+        doc.app = parseAppSection(sectionTokens);
+      } else if (sectionType === "Schema") {
+        const schemaName = sectionSub;
+        doc.schemas[schemaName] = parseSchemaSection(sectionTokens);
+      } else if (sectionType === "Type") {
+        doc.graphql.types[sectionSub] = parseSchemaSection(sectionTokens);
+      } else if (sectionType === "GraphQL") {
+        const [operation, type] = sectionSub.split("/");
+        if (operation !== "Query" && operation !== "Mutation") {
+          throw new Error(`Unsupported GraphQL section: ${sectionSub}`);
+        }
+        let field2 = null;
+        let body = [];
+        const finish = () => {
+          if (field2) {
+            field2.run = parseRunSteps(body, body[0]?.indent ?? 4);
+            doc.graphql.fields.push(field2);
+          }
+        };
+        for (const token of sectionTokens) {
+          if (token.indent === 0 && token.raw.endsWith(":")) {
+            finish();
+            field2 = parseGraphqlField(token.raw.slice(0, -1), operation === "Query" ? "query" : "mutation", type);
+            body = [];
+          } else if (field2) {
+            body.push({ text: token.raw, indent: token.indent });
+          }
+        }
+        finish();
+      } else if (sectionType === "Query" || sectionType === "Mutation") {
+        const field2 = parseGraphqlField(sectionSub, sectionType === "Query" ? "query" : "mutation");
+        const body = sectionTokens.filter((token) => !(token.indent === 0 && token.raw === "run:"));
+        field2.run = parseRunSteps(body.map((token) => ({ text: token.raw, indent: token.indent })), body[0]?.indent ?? 4);
+        doc.graphql.fields.push(field2);
+      } else if (sectionType === "Route") {
+        const route = parseRouteSection(sectionSub, sectionTokens);
+        if (route) doc.routes.push(route);
+      } else if (sectionType === "Authentication") {
+        const authName = sectionSub || "default";
+        doc.authSchemes[authName] = parseAuthSection(authName, sectionTokens);
+      } else {
+        const kvData = {};
+        let record = null;
+        for (const tok of sectionTokens) {
+          const startsRecord = tok.raw.startsWith("+ ");
+          const raw = startsRecord ? tok.raw.slice(2).trim() : tok.raw;
+          if (startsRecord) {
+            record = {};
+            kvData.record ?? (kvData.record = []);
+            kvData.record.push(record);
+          }
+          if (raw.includes("=") && (record || tok.kind === "KeyValue")) {
+            const [key3, value] = parseKeyValue(raw);
+            let parsed = value;
+            if (typeof value === "string") {
+              try {
+                parsed = JSON.parse(value);
+              } catch (_) {
+              }
+            }
+            (record ?? kvData)[key3] = parsed;
+          }
+        }
+        const key2 = sectionSub ? `${sectionType}/${sectionSub}` : sectionType;
+        doc.rawSections[key2] = kvData;
+      }
+    }
+    return doc;
+  }
+  function parseGraphqlField(signature, kind, type) {
+    const match = signature.match(/^([_A-Za-z]\w*)(?:\((.*?)\))?\s*(?:->\s*(.+))?$/);
+    if (!match) throw new Error(`Invalid GraphQL resolver: ${signature}`);
+    const [, name2, parameters, declaredType] = match;
+    const args = {};
+    for (const parameter of parameters?.split(",") ?? []) {
+      if (!parameter.trim()) continue;
+      const argument = parameter.trim().match(/^([_A-Za-z]\w*)\s*:\s*([\w[\]!]+)$/);
+      if (!argument) throw new Error(`Invalid GraphQL argument: ${parameter}`);
+      args[argument[1]] = argument[2];
+    }
+    const singular = name2.endsWith("s") ? name2.replace(/s+$/, "") : name2;
+    const inferred = singular.charAt(0).toUpperCase() + singular.slice(1);
+    const returnType = declaredType ?? (type ? `${type}!` : kind === "mutation" ? "JSON" : name2.endsWith("s") ? `[${inferred}!]!` : `${inferred}!`);
+    return { kind, name: name2, args, returnType, run: [] };
+  }
+  function parseAppSection(tokens2) {
+    const app = {
+      name: "",
+      type: "REST",
+      run: []
+    };
+    let inRunBlock = false;
+    let runBlockIndent = -1;
+    const runLines = [];
+    for (const tok of tokens2) {
+      if (tok.kind === "BlockHeader" && tok.raw.replace(/:.*/, "") === "run") {
+        inRunBlock = true;
+        runBlockIndent = -1;
+        continue;
+      }
+      if (inRunBlock && tok.kind === "BlockLine") {
+        if (runBlockIndent === -1) runBlockIndent = tok.indent;
+        runLines.push({ text: tok.raw, indent: tok.indent });
+        continue;
+      }
+      if (tok.kind === "KeyValue" && !inRunBlock) {
+        const [k, v] = parseKeyValue(tok.raw);
+        if (k === "name") app.name = String(v);
+        else if (k === "type") app.type = String(v);
+        else if (k === "version") app.version = String(v);
+        else {
+          let parsed = v;
+          if (typeof v === "string") {
+            const t = v.trim();
+            if (t === "true") parsed = true;
+            else if (t === "false") parsed = false;
+            else if (t.startsWith("{") && t.endsWith("}") || t.startsWith("[") && t.endsWith("]")) {
+              try {
+                parsed = JSON.parse(t);
+              } catch {
+              }
+            }
+          }
+          app[k] = parsed;
+        }
+      }
+    }
+    if (runLines.length > 0) {
+      app.run = parseRunSteps(runLines, runBlockIndent === -1 ? runLines[0]?.indent ?? 4 : runBlockIndent);
+    }
+    return app;
+  }
+  function parseSchemaSection(tokens2) {
+    const schema = { fields: {} };
+    let inFieldsBlock = false;
+    for (const tok of tokens2) {
+      if (tok.kind === "BlockHeader" && tok.raw.replace(/:.*/, "") === "fields") {
+        inFieldsBlock = true;
+        continue;
+      }
+      if (inFieldsBlock && tok.kind === "BlockLine") {
+        const colonMatch = tok.raw.match(/^([A-Za-z_]\w*)\s*:\s*(.+)$/);
+        if (colonMatch) {
+          schema.fields[colonMatch[1]] = colonMatch[2].trim();
+        }
+        continue;
+      }
+      if (tok.kind === "KeyValue") {
+        const eqIdx = tok.raw.indexOf("=");
+        if (eqIdx !== -1) {
+          const fieldName = tok.raw.slice(0, eqIdx).trim();
+          const fieldType = tok.raw.slice(eqIdx + 1).trim();
+          schema.fields[fieldName] = fieldType;
+        }
+      }
+    }
+    return schema;
+  }
+  function parseAuthSection(name2, tokens2) {
+    const scheme = {
+      name: name2,
+      type: "jwt",
+      kv: {},
+      users: [],
+      keys: [],
+      tokens: []
+    };
+    let activeSeries = null;
+    for (const tok of tokens2) {
+      if (tok.kind === "BlockHeader") {
+        const header = tok.raw.replace(/:.*/, "").trim().toLowerCase();
+        if (header === "users" || header === "keys" || header === "tokens") {
+          activeSeries = header;
+        } else {
+          activeSeries = null;
+        }
+        continue;
+      }
+      if (activeSeries && tok.kind === "BlockLine") {
+        const raw = tok.raw.trim();
+        if (raw.startsWith("{")) {
+          try {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === "object") {
+              scheme[activeSeries].push(parsed);
+            }
+          } catch {
+          }
+        }
+        continue;
+      }
+      if (tok.kind === "KeyValue") {
+        activeSeries = null;
+        const [k, v] = parseKeyValue(tok.raw);
+        let parsed = v;
+        if (typeof v === "string") {
+          const t = v.trim();
+          if (t === "true") parsed = true;
+          else if (t === "false") parsed = false;
+          else if (t.startsWith("{") && t.endsWith("}") || t.startsWith("[") && t.endsWith("]")) {
+            try {
+              parsed = JSON.parse(t);
+            } catch {
+            }
+          }
+        }
+        if (k === "type") scheme.type = String(parsed).trim().toLowerCase();
+        else scheme.kv[k] = parsed;
+      }
+    }
+    return scheme;
+  }
+  function parseRouteSection(subPath, tokens2) {
+    let method = "";
+    let path = "";
+    const spaceParts = subPath.match(/^([A-Za-z]+)\s+(.+)$/);
+    if (spaceParts) {
+      method = spaceParts[1].toUpperCase();
+      path = spaceParts[2].trim();
+    } else {
+      const slashParts = subPath.match(/^([A-Za-z]+)(\/.*)$/);
+      if (!slashParts) return null;
+      method = slashParts[1].toUpperCase();
+      path = slashParts[2].trim();
+    }
+    if (!path.startsWith("/")) path = "/" + path;
+    const route = {
+      method,
+      path,
+      run: [],
+      meta: {}
+    };
+    let inRunBlock = false;
+    let runBlockIndent = -1;
+    const runLines = [];
+    for (const tok of tokens2) {
+      if (tok.kind === "BlockHeader" && tok.raw.replace(/:.*/, "") === "run") {
+        inRunBlock = true;
+        runBlockIndent = -1;
+        continue;
+      }
+      if (inRunBlock) {
+        if (tok.kind === "BlockLine" || tok.kind === "BlockHeader") {
+          if (runBlockIndent === -1) runBlockIndent = tok.indent;
+          runLines.push({ text: tok.raw, indent: tok.indent });
+          continue;
+        }
+      }
+      if (!inRunBlock && tok.kind === "KeyValue") {
+        const eqIdx = tok.raw.indexOf("=");
+        if (eqIdx !== -1) {
+          const k = tok.raw.slice(0, eqIdx).trim();
+          const v = tok.raw.slice(eqIdx + 1).trim();
+          if (k === "expect") route.expect = v;
+          else route.meta[k] = v;
+        }
+      }
+    }
+    if (runLines.length > 0) {
+      route.run = parseRunSteps(runLines, runBlockIndent === -1 ? runLines[0]?.indent ?? 4 : runBlockIndent);
+    }
+    return route;
+  }
+
+  // ../rune-emulator/src/engine/context.ts
+  function anonymousAuth() {
+    return {
+      authenticated: false,
+      scheme: "",
+      type: "anonymous",
+      sub: "",
+      roles: [],
+      scopes: [],
+      claims: {}
+    };
+  }
+  function createRequestContext(req, pathParams, schemas, fileStore, memoryStore, auth = anonymousAuth()) {
+    let parsedBody = null;
+    if (typeof req.body === "string" && req.body.trim().length > 0) {
+      const t = req.body.trim();
+      if (t.startsWith("{") || t.startsWith("[")) {
+        try {
+          parsedBody = JSON.parse(t);
+        } catch {
+          parsedBody = null;
+        }
+      }
+    }
+    return {
+      method: req.method,
+      path: req.path,
+      pathParams,
+      body: req.body ?? null,
+      parsedBody,
+      auth,
+      state: {},
+      logs: [],
+      response: null,
+      schemas,
+      fileStore,
+      memoryStore
+    };
+  }
+  function buildScopeFromContext(ctx2) {
+    return {
+      ...ctx2.state,
+      auth: ctx2.auth,
+      body: ctx2.parsedBody ?? ctx2.body,
+      path: {
+        params: ctx2.pathParams
+      },
+      // Also expose path params at the top level (e.g. {id} in the path)
+      ...ctx2.pathParams
+    };
+  }
+
+  // ../rune-emulator/src/engine/evaluate.ts
+  var MAX_DEPTH = 64;
+  var coreCache = /* @__PURE__ */ new Map();
+  function compiledCore(source) {
+    if (coreCache.has(source)) return coreCache.get(source);
+    const compiled = compileCoreExpression(source);
+    if (coreCache.size >= 512) coreCache.delete(coreCache.keys().next().value);
+    coreCache.set(source, compiled);
+    return compiled;
+  }
+  function valueToString(v) {
+    if (v === null || v === void 0) return "";
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  }
+  function normalizeLiteral(s) {
+    const t = s.trim();
+    if (t.startsWith('"') && t.endsWith('"') || t.startsWith("'") && t.endsWith("'")) {
+      try {
+        return JSON.parse(t);
+      } catch (_) {
+        return t.slice(1, -1).replace(/\\"/g, '"').replace(/\\'/g, "'").replace(/\\\\/g, "\\");
+      }
+    }
+    return t;
+  }
+  function splitTopLevel(s, delim) {
+    const results = [];
+    let depth = 0;
+    let inStr = false;
+    let strChar = "";
+    let escaped = false;
+    let start = 0;
+    const dLen = delim.length;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch === "\\") {
+          escaped = true;
+        } else if (ch === strChar) {
+          inStr = false;
+        }
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        inStr = true;
+        strChar = ch;
+        continue;
+      }
+      if (ch === "(" || ch === "[" || ch === "{") {
+        depth++;
+        continue;
+      }
+      if (ch === ")" || ch === "]" || ch === "}") {
+        depth--;
+        continue;
+      }
+      if (depth === 0 && s.slice(i, i + dLen) === delim) {
+        results.push(s.slice(start, i));
+        start = i + dLen;
+        i += dLen - 1;
+      }
+    }
+    results.push(s.slice(start));
+    return results;
+  }
+  function includesTopLevel(s, delim) {
+    return splitTopLevel(s, delim).length > 1;
+  }
+  function splitPathSegments(expr) {
+    const segs = [];
+    let i = 0;
+    let current = "";
+    while (i < expr.length) {
+      const ch = expr[i];
+      if (ch === ".") {
+        if (expr.slice(i, i + 4) === "[].(") {
+          if (current) {
+            segs.push(current);
+            current = "";
+          }
+          const close = expr.indexOf(")", i + 4);
+          if (close !== -1) {
+            segs.push(expr.slice(i + 1, close + 1));
+            i = close + 1;
+          } else {
+            i++;
+          }
+          continue;
+        }
+        if (current) {
+          segs.push(current);
+          current = "";
+        }
+        i++;
+        continue;
+      }
+      if (ch === "[") {
+        if (current) {
+          segs.push(current);
+          current = "";
+        }
+        const close = expr.indexOf("]", i + 1);
+        if (close !== -1) {
+          segs.push(expr.slice(i, close + 1));
+          i = close + 1;
+        } else {
+          i++;
+        }
+        continue;
+      }
+      current += ch;
+      i++;
+    }
+    if (current) segs.push(current);
+    return segs;
+  }
+  function resolvePath(expr, scope) {
+    const segments = splitPathSegments(expr);
+    if (!segments.length) return void 0;
+    let current = scope[segments[0]];
+    if (current === void 0) return void 0;
+    for (let i = 1; i < segments.length; i++) {
+      const segment = segments[i];
+      if (current === null || current === void 0) return void 0;
+      if (Array.isArray(current) && segment === "length") {
+        current = current.length;
+      } else if (Array.isArray(current) && segment.startsWith("[].(") && segment.endsWith(")")) {
+        const condition = segment.slice(4, -1);
+        const match = current.find((item) => {
+          const innerScope = Object.assign({}, scope, { it: item });
+          return Boolean(evaluateExpression(condition, innerScope, 0));
+        });
+        if (match !== void 0) current = match;
+        else return void 0;
+      } else if (segment.startsWith("[") && segment.endsWith("]")) {
+        const innerExpr = segment.slice(1, -1);
+        const lookup = evaluateExpression(innerExpr, scope, 0);
+        current = current[valueToString(lookup)];
+      } else {
+        current = current[segment];
+      }
+    }
+    return current;
+  }
+  function tryParseLiteral(expr) {
+    const t = expr.trim();
+    if (t === "") return void 0;
+    if (t === "true") return true;
+    if (t === "false") return false;
+    if (t === "null") return null;
+    if (!Number.isNaN(Number(t)) && /^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+    if (t.startsWith('"') && t.endsWith('"') || t.startsWith("'") && t.endsWith("'")) {
+      return normalizeLiteral(t);
+    }
+    if (t.startsWith("[") || t.startsWith("{")) {
+      try {
+        return JSON.parse(t);
+      } catch (_) {
+        return void 0;
+      }
+    }
+    return void 0;
+  }
+  function resolveValue(expr, scope) {
+    const lit = tryParseLiteral(expr);
+    if (lit !== void 0) return lit;
+    const path = resolvePath(expr, scope);
+    if (path !== void 0) return path;
+    return normalizeLiteral(expr);
+  }
+  function evaluateObjectLiteral(expr, scope, depth) {
+    const inner = expr.trim().slice(1, -1).trim();
+    if (!inner) return {};
+    const pairs = splitTopLevel(inner, ",");
+    const obj = {};
+    for (const pair of pairs) {
+      const trimmedPair = pair.trim();
+      if (!trimmedPair) continue;
+      const colonParts = splitTopLevel(trimmedPair, ":");
+      if (colonParts.length >= 2) {
+        const keyPart = colonParts[0].trim().replace(/^["']|["']$/g, "");
+        const valPart = colonParts.slice(1).join(":").trim();
+        obj[keyPart] = evaluateExpression(valPart, scope, depth + 1);
+      }
+    }
+    return obj;
+  }
+  function evaluateArrayLiteral(expr, scope, depth) {
+    const inner = expr.trim().slice(1, -1).trim();
+    if (!inner) return [];
+    const items = splitTopLevel(inner, ",");
+    const arr = [];
+    for (const item of items) {
+      const trimmed = item.trim();
+      if (!trimmed) continue;
+      arr.push(evaluateExpression(trimmed, scope, depth + 1));
+    }
+    return arr;
+  }
+  function evaluateExpression(expr, scope, depth = 0) {
+    if (depth > MAX_DEPTH) return void 0;
+    const next2 = depth + 1;
+    let t = String(expr ?? "").trim();
+    if (!t) return void 0;
+    if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(t) && !["true", "false", "null"].includes(t)) return resolveValue(t, scope);
+    const core = compiledCore(t);
+    if (core) return core(scope);
+    while (t.startsWith("(") && t.endsWith(")")) {
+      let d = 0;
+      let matched = true;
+      for (let i = 0; i < t.length - 1; i++) {
+        if (t[i] === "(") d++;
+        if (t[i] === ")") d--;
+        if (d === 0) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) break;
+      t = t.slice(1, -1).trim();
+    }
+    if (t.startsWith("!")) {
+      return !Boolean(evaluateExpression(t.slice(1).trim(), scope, next2));
+    }
+    const methodMatch = t.match(
+      /^(.+?)\.(any|filter|find|find-index|max|min|sum|mask)(?:\(([^)]*)\)|\s+(.+?))(?:\.(length))?$/
+    );
+    if (methodMatch) {
+      const [, receiver, method, parenArgs, spaceArgs, trailingProp] = methodMatch;
+      const argsStr = (parenArgs !== void 0 ? parenArgs : spaceArgs ?? "").trim();
+      const collection = evaluateExpression(receiver, scope, next2);
+      let result = void 0;
+      if (Array.isArray(collection)) {
+        if (method === "mask") {
+          const player = valueToString(evaluateExpression(argsStr, scope, next2));
+          result = collection.reduce((acc, cell, i) => {
+            return valueToString(cell) === player ? acc | 1 << i : acc;
+          }, 0);
+        } else if (method === "any" || method === "filter" || method === "find" || method === "find-index") {
+          const arrowMatch = argsStr.match(/^(\w+)\s*=>\s*(.+)$/);
+          const [paramName, predExpr] = arrowMatch ? [arrowMatch[1], arrowMatch[2]] : ["it", argsStr];
+          if (method === "any") {
+            result = collection.some((item) => {
+              return Boolean(evaluateExpression(predExpr, Object.assign({}, scope, { [paramName]: item }), next2));
+            });
+          } else if (method === "filter") {
+            result = collection.filter((item) => {
+              return Boolean(evaluateExpression(predExpr, Object.assign({}, scope, { [paramName]: item }), next2));
+            });
+          } else if (method === "find") {
+            result = collection.find((item) => {
+              return Boolean(evaluateExpression(predExpr, Object.assign({}, scope, { [paramName]: item }), next2));
+            }) ?? null;
+          } else if (method === "find-index") {
+            result = collection.findIndex((item) => {
+              return Boolean(evaluateExpression(predExpr, Object.assign({}, scope, { [paramName]: item }), next2));
+            });
+          }
+        } else if (method === "max") {
+          result = collection.reduce((max, item) => {
+            const val = evaluateExpression(argsStr, Object.assign({}, scope, { it: item }), next2);
+            return max === void 0 || val > max ? val : max;
+          }, void 0);
+        } else if (method === "min") {
+          result = collection.reduce((min, item) => {
+            const val = evaluateExpression(argsStr, Object.assign({}, scope, { it: item }), next2);
+            return min === void 0 || val < min ? val : min;
+          }, void 0);
+        } else if (method === "sum") {
+          result = collection.reduce((sum, item) => {
+            return sum + Number(evaluateExpression(argsStr, Object.assign({}, scope, { it: item }), next2) ?? 0);
+          }, 0);
+        }
+      }
+      if (trailingProp === "length" && result !== void 0 && typeof result.length !== "undefined") {
+        return result.length;
+      }
+      return result;
+    }
+    if (includesTopLevel(t, " ? ")) {
+      const parts = splitTopLevel(t, " ? ");
+      const condition = parts[0];
+      const rest = parts.slice(1).join(" ? ");
+      if (includesTopLevel(rest, " : ")) {
+        const colonParts = splitTopLevel(rest, " : ");
+        return Boolean(evaluateExpression(condition, scope, next2)) ? evaluateExpression(colonParts[0], scope, next2) : evaluateExpression(colonParts.slice(1).join(" : "), scope, next2);
+      }
+    }
+    if (includesTopLevel(t, " or ")) {
+      return splitTopLevel(t, " or ").some((p) => Boolean(evaluateExpression(p, scope, next2)));
+    }
+    if (includesTopLevel(t, " and ")) {
+      return splitTopLevel(t, " and ").every((p) => Boolean(evaluateExpression(p, scope, next2)));
+    }
+    if (includesTopLevel(t, " != ")) {
+      const [l, r] = splitTopLevel(t, " != ");
+      return valueToString(evaluateExpression(l, scope, next2)) !== valueToString(evaluateExpression(r, scope, next2));
+    }
+    if (includesTopLevel(t, " == ")) {
+      const [l, r] = splitTopLevel(t, " == ");
+      return valueToString(evaluateExpression(l, scope, next2)) === valueToString(evaluateExpression(r, scope, next2));
+    }
+    if (includesTopLevel(t, " >= ")) {
+      const [l, r] = splitTopLevel(t, " >= ");
+      return evaluateExpression(l, scope, next2) >= evaluateExpression(r, scope, next2);
+    }
+    if (includesTopLevel(t, " <= ")) {
+      const [l, r] = splitTopLevel(t, " <= ");
+      return evaluateExpression(l, scope, next2) <= evaluateExpression(r, scope, next2);
+    }
+    if (includesTopLevel(t, " > ")) {
+      const [l, r] = splitTopLevel(t, " > ");
+      return evaluateExpression(l, scope, next2) > evaluateExpression(r, scope, next2);
+    }
+    if (includesTopLevel(t, " < ")) {
+      const [l, r] = splitTopLevel(t, " < ");
+      return evaluateExpression(l, scope, next2) < evaluateExpression(r, scope, next2);
+    }
+    if (includesTopLevel(t, " + ")) {
+      return splitTopLevel(t, " + ").reduce((acc, part, idx) => {
+        const val = evaluateExpression(part, scope, next2);
+        if (idx === 0) return val;
+        if (typeof acc === "number" && typeof val === "number") return acc + val;
+        return `${valueToString(acc)}${valueToString(val)}`;
+      }, void 0);
+    }
+    if (includesTopLevel(t, " - ")) {
+      const parts = splitTopLevel(t, " - ");
+      const first = evaluateExpression(parts[0], scope, next2);
+      return parts.slice(1).reduce((acc, p) => acc - evaluateExpression(p, scope, next2), first);
+    }
+    if (includesTopLevel(t, " * ")) {
+      const parts = splitTopLevel(t, " * ");
+      return parts.reduce((acc, p, idx) => {
+        const val = evaluateExpression(p, scope, next2);
+        return idx === 0 ? val : acc * val;
+      }, 1);
+    }
+    if (includesTopLevel(t, " / ")) {
+      const parts = splitTopLevel(t, " / ");
+      const first = evaluateExpression(parts[0], scope, next2);
+      return parts.slice(1).reduce((acc, p) => acc / evaluateExpression(p, scope, next2), first);
+    }
+    if (includesTopLevel(t, " & ")) {
+      const parts = splitTopLevel(t, " & ");
+      if (parts.length === 2) {
+        return evaluateExpression(parts[0], scope, next2) & evaluateExpression(parts[1], scope, next2);
+      }
+    }
+    if (t.startsWith("full ")) {
+      const collection = evaluateExpression(t.slice(5), scope, next2);
+      return Array.isArray(collection) && collection.every((item) => valueToString(item) !== "");
+    }
+    if (t.startsWith("swap ")) {
+      const tokens2 = t.split(/\s+/);
+      const current = valueToString(evaluateExpression(tokens2[1], scope, next2));
+      const left = valueToString(evaluateExpression(tokens2[2], scope, next2));
+      const right = valueToString(evaluateExpression(tokens2[3], scope, next2));
+      return current === left ? right : left;
+    }
+    if (t.startsWith("{") && t.endsWith("}")) {
+      return evaluateObjectLiteral(t, scope, next2);
+    }
+    if (t.startsWith("[") && t.endsWith("]")) {
+      return evaluateArrayLiteral(t, scope, next2);
+    }
+    return resolveValue(t, scope);
+  }
+
+  // ../rune-emulator/src/engine/summarize.ts
+  var SUMMARIZE_USAGE = "summarize: expected <records> by <group-path> [sum|avg|min|max|median|distinct|first|last <value-path>]";
+  function validPath(path) {
+    return Boolean(path) && path.split(".").every(Boolean);
+  }
+  function field(row, path) {
+    let value = row;
+    for (const key2 of path.split(".")) {
+      if (value === null || typeof value !== "object" || Array.isArray(value) || !Object.prototype.hasOwnProperty.call(value, key2)) return void 0;
+      value = value[key2];
+    }
+    return value;
+  }
+  function numeric(value) {
+    if (value === null || value === void 0 || typeof value === "string" && !value.trim()) return null;
+    if (typeof value === "string" && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(value.trim())) value = Number(value);
+    if (typeof value !== "number" || !Number.isFinite(value)) throw new Error("invalid number");
+    return value;
+  }
+  function summarize(records, groupPath, operation, valuePath) {
+    if (!validPath(groupPath) || operation !== void 0 && (!["sum", "avg", "min", "max", "median", "distinct", "first", "last"].includes(operation) || !validPath(valuePath ?? ""))) {
+      throw new Error(SUMMARIZE_USAGE);
+    }
+    if (!Array.isArray(records)) throw new Error("summarize: source must be a list of records");
+    const groups2 = /* @__PURE__ */ new Map();
+    records.forEach((row, index2) => {
+      if (row === null || typeof row !== "object" || Array.isArray(row)) {
+        throw new Error(`summarize: row ${index2 + 1} must be a record`);
+      }
+      const key2 = field(row, groupPath) ?? null;
+      if (key2 !== null && !["string", "number", "boolean"].includes(typeof key2) || typeof key2 === "number" && !Number.isFinite(key2)) {
+        throw new Error(`summarize: row ${index2 + 1} group field '${groupPath}' must be a scalar`);
+      }
+      let group = groups2.get(key2);
+      if (!group) {
+        group = { group: key2, count: 0, numericCount: 0, total: 0, min: null, max: null, numbers: [], distinct: /* @__PURE__ */ new Set(), selected: null };
+        groups2.set(key2, group);
+      }
+      group.count++;
+      if (operation !== void 0) {
+        const cell = field(row, valuePath) ?? null;
+        if (operation === "first" || operation === "last") {
+          if (operation === "last" || group.count === 1) {
+            group.selected = JSON.parse(JSON.stringify(cell, (_key, value) => {
+              if (typeof value === "number" && !Number.isFinite(value)) {
+                throw new Error(`summarize: row ${index2 + 1} field '${valuePath}' must contain only finite JSON numbers`);
+              }
+              return value;
+            }));
+          }
+          return;
+        }
+        if (operation === "distinct") {
+          if (cell !== null) {
+            if (!["string", "number", "boolean"].includes(typeof cell) || typeof cell === "number" && !Number.isFinite(cell)) {
+              throw new Error(`summarize: row ${index2 + 1} field '${valuePath}' must be a scalar for distinct`);
+            }
+            group.distinct.add(cell);
+          }
+          return;
+        }
+        let number;
+        try {
+          number = numeric(cell);
+        } catch (_) {
+          throw new Error(`summarize: row ${index2 + 1} field '${valuePath}' must be a finite number or numeric string`);
+        }
+        if (number !== null) {
+          group.numericCount++;
+          if (operation === "median") group.numbers.push(number);
+          group.min = group.min === null ? number : Math.min(group.min, number);
+          group.max = group.max === null ? number : Math.max(group.max, number);
+          if (operation === "sum" || operation === "avg") {
+            group.total += number;
+            if (!Number.isFinite(group.total)) throw new Error(`summarize: ${operation} overflow for field '${valuePath}'`);
+          }
+        }
+      }
+    });
+    return [...groups2.values()].map((group) => {
+      const result = { group: group.group, count: group.count };
+      if (operation !== void 0) {
+        switch (operation) {
+          case "sum":
+            result.sum = group.total;
+            break;
+          case "avg":
+            result.avg = group.numericCount ? group.total / group.numericCount : null;
+            break;
+          case "min":
+            result.min = group.min;
+            break;
+          case "max":
+            result.max = group.max;
+            break;
+          case "distinct":
+            result.distinct = group.distinct.size;
+            break;
+          case "first":
+          case "last":
+            result[operation] = group.selected;
+            break;
+          case "median": {
+            group.numbers.sort((a, b) => a < b ? -1 : a > b ? 1 : 0);
+            const middle = Math.floor(group.numbers.length / 2);
+            if (!group.numbers.length) result.median = null;
+            else if (group.numbers.length % 2) result.median = group.numbers[middle];
+            else {
+              const lower = group.numbers[middle - 1], upper = group.numbers[middle];
+              result.median = lower < 0 === upper < 0 ? lower + (upper - lower) / 2 : (lower + upper) / 2;
+            }
+            break;
+          }
+        }
+      }
+      return result;
+    });
+  }
+
+  // ../rune-emulator/src/engine/builtins.ts
+  var RESPONDED = Symbol("RESPONDED");
+  function expandPlaceholders(template, scope) {
+    return template.replace(/\{([^}]+)\}/g, (_match, expr) => {
+      const val = evaluateExpression(expr.trim(), scope);
+      return val !== void 0 ? valueToString(val) : `{${expr}}`;
+    });
+  }
+  function interpolateResponse(template, scope) {
+    return template.replace(/\\[{}]|\{([^{}]+)\}/g, (whole, expression) => {
+      if (expression === void 0) return whole.slice(1);
+      const expr = expression.trim();
+      const pretty = /^pretty (.+)$/.exec(expr);
+      const path = pretty ? pretty[1].trim() : expr;
+      const value = path === "null" ? null : tryParseLiteral(path) ?? resolvePath(path, scope);
+      if (value === void 0) return whole;
+      if (pretty) return JSON.stringify(value, null, 2);
+      return value === null ? "null" : valueToString(value);
+    });
+  }
+  function validate(args, ctx2) {
+    if (!args.length) return;
+    const firstArg = args[0];
+    const scope = buildScopeFromContext(ctx2);
+    const schemaRef = args.find((a) => a.startsWith("#"));
+    if (schemaRef) {
+      const schemaName = schemaRef.slice(1);
+      const schema = ctx2.schemas[schemaName];
+      const dataExpr = args.filter((a) => !a.startsWith("#")).join(" ");
+      const data = evaluateExpression(dataExpr || firstArg, scope);
+      if (!schema || !data || typeof data !== "object") {
+        ctx2.response = {
+          status: 400,
+          body: schema ? `Invalid data for schema ${schemaName}` : `Unknown schema: ${schemaName}`,
+          logs: ctx2.logs
+        };
+        return;
+      }
+      for (const [field2, fieldType] of Object.entries(schema.fields)) {
+        if (!(field2 in data)) {
+          ctx2.response = {
+            status: 400,
+            body: `Missing required field: ${field2}`,
+            logs: ctx2.logs
+          };
+          return;
+        }
+        const val = data[field2];
+        if (fieldType === "number" && typeof val !== "number" && isNaN(Number(val))) {
+          ctx2.response = {
+            status: 400,
+            body: `Field ${field2} must be a number`,
+            logs: ctx2.logs
+          };
+          return;
+        }
+      }
+      return;
+    }
+    const msgArg = args.find((a) => a.startsWith('"') || a.startsWith("'"));
+    const conditionParts = args.filter((a) => a !== msgArg);
+    const condition = conditionParts.join(" ");
+    const message = msgArg ? msgArg.slice(1, -1) : "Validation failed";
+    if (!Boolean(evaluateExpression(condition, scope))) {
+      ctx2.response = {
+        status: 400,
+        body: message,
+        logs: ctx2.logs
+      };
+    }
+  }
+  function parseCsvKey(arg) {
+    return arg.replace(/^["']|["']$/g, "");
+  }
+  function executeBuiltin(name2, args, ctx2, assignTarget) {
+    const scope = buildScopeFromContext(ctx2);
+    if (name2 === "log") {
+      const raw = args.map((a) => a.replace(/^["']|["']$/g, "")).join(" ");
+      const expanded = expandPlaceholders(raw, scope);
+      ctx2.logs.push(expanded);
+      return void 0;
+    }
+    if (name2 === "respond" || name2 === "return") {
+      let status = 200;
+      let bodyExpr;
+      if (args.length >= 2 && /^\d{3}$/.test(args[0])) {
+        status = Number(args[0]);
+        bodyExpr = args.slice(1).join(" ");
+      } else {
+        bodyExpr = args.join(" ");
+      }
+      const evaluated = evaluateExpression(bodyExpr, scope);
+      const quoted = bodyExpr.startsWith('"') && bodyExpr.endsWith('"');
+      const isMessage = quoted || resolvePath(bodyExpr, scope) === void 0;
+      const body = name2 === "respond" && isMessage && typeof evaluated === "string" ? interpolateResponse(evaluated, scope) : evaluated;
+      ctx2.response = { status, body, logs: ctx2.logs };
+      return RESPONDED;
+    }
+    if (name2 === "parse-json") {
+      const sourceExpr = args[0];
+      let rawStr;
+      if (sourceExpr) {
+        const val = evaluateExpression(sourceExpr, scope);
+        rawStr = typeof val === "string" ? val : JSON.stringify(val);
+      } else {
+        rawStr = ctx2.body ?? "";
+      }
+      let parsed;
+      try {
+        parsed = JSON.parse(rawStr);
+      } catch (_) {
+        try {
+          parsed = JSON.parse(rawStr.replace(/\\"/g, '"'));
+        } catch (_2) {
+          parsed = rawStr;
+        }
+      }
+      if (assignTarget) {
+        ctx2.state[assignTarget] = parsed;
+      } else {
+        ctx2.parsedBody = parsed;
+        ctx2.state["body"] = parsed;
+      }
+      return parsed;
+    }
+    if (name2 === "validate") {
+      validate(args, ctx2);
+      if (ctx2.response) return RESPONDED;
+      return void 0;
+    }
+    if (name2 === "csv.read") {
+      const filename = parseCsvKey(args[0] ?? "");
+      const data = ctx2.fileStore[filename] ?? [];
+      if (assignTarget) ctx2.state[assignTarget] = data;
+      return data;
+    }
+    if (name2 === "csv.write") {
+      const filename = parseCsvKey(args[0] ?? "");
+      const dataExpr = args[1] ?? "";
+      const data = evaluateExpression(dataExpr, scope);
+      ctx2.fileStore[filename] = Array.isArray(data) ? data : [];
+      return void 0;
+    }
+    if (name2 === "csv.append") {
+      const filename = parseCsvKey(args[0] ?? "");
+      const dataExpr = args.slice(1).join(" ");
+      const row = evaluateExpression(dataExpr, scope);
+      if (!ctx2.fileStore[filename]) ctx2.fileStore[filename] = [];
+      ctx2.fileStore[filename].push(row);
+      return void 0;
+    }
+    if (name2 === "json.read") {
+      const filename = parseCsvKey(args[0] ?? "");
+      const data = ctx2.fileStore[filename] ?? null;
+      if (assignTarget) ctx2.state[assignTarget] = data;
+      return data;
+    }
+    if (name2 === "memory.set" || name2 === "set-memory") {
+      if (args.length >= 2) {
+        const key2 = parseCsvKey(args[0]);
+        const val = evaluateExpression(args.slice(1).join(" "), scope);
+        ctx2.memoryStore[key2] = val;
+      } else if (args.length === 1) {
+        const key2 = args[0];
+        const val = ctx2.state[key2];
+        ctx2.memoryStore[key2] = val;
+      }
+      return void 0;
+    }
+    if (name2 === "memory.get" || name2 === "get-memory") {
+      const key2 = parseCsvKey(args[0]);
+      const val = ctx2.memoryStore[key2];
+      if (assignTarget) ctx2.state[assignTarget] = val;
+      return val;
+    }
+    if (name2 === "memory.del" || name2 === "del-memory") {
+      const key2 = parseCsvKey(args[0]);
+      delete ctx2.memoryStore[key2];
+      return void 0;
+    }
+    if (name2 === "memory.clear" || name2 === "clear-memory") {
+      for (const k of Object.keys(ctx2.memoryStore)) {
+        delete ctx2.memoryStore[k];
+      }
+      return void 0;
+    }
+    if (name2 === "memory.append") {
+      const key2 = parseCsvKey(args[0]);
+      const target = ctx2.memoryStore[key2] ?? (ctx2.memoryStore[key2] = []);
+      if (!Array.isArray(target)) throw new Error(`Memory '${key2}' is not a list`);
+      target.push(evaluateExpression(args.slice(1).join(" "), scope));
+      return void 0;
+    }
+    if (name2 === "append") {
+      const targetExpr = args[0];
+      const val = evaluateExpression(args.slice(1).join(" "), scope);
+      const target = resolvePath(targetExpr, { ...ctx2.state, ...ctx2.pathParams });
+      if (Array.isArray(target)) {
+        target.push(val);
+      }
+      return void 0;
+    }
+    if (name2 === "is-set") {
+      const pathExpr = args.join(" ").trim();
+      const val = resolvePath(pathExpr, scope);
+      const result = val !== void 0 && val !== null;
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "delete") {
+      const segments = splitPathSegments(args.join(" "));
+      if (segments.length === 1) {
+        delete ctx2.state[segments[0]];
+      } else {
+        const parentExpr = segments.slice(0, -1).join(".");
+        const parent = resolvePath(parentExpr, scope);
+        if (parent && typeof parent === "object") {
+          const finalKey = segments[segments.length - 1];
+          if (Array.isArray(parent) && !isNaN(Number(finalKey))) {
+            parent.splice(Number(finalKey), 1);
+          } else {
+            delete parent[finalKey];
+          }
+        }
+      }
+      return void 0;
+    }
+    if (name2 === "stop") {
+      ctx2.response = { status: 200, body: null, logs: ctx2.logs };
+      return RESPONDED;
+    }
+    if (name2 === "load-rune") {
+      if (assignTarget) ctx2.state[assignTarget] = null;
+      return null;
+    }
+    if (name2 === "to-number") {
+      const raw = args.join(" ").trim();
+      const val = evaluateExpression(raw, scope);
+      const num = Number(val);
+      const result = isNaN(num) ? null : num;
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "to-string") {
+      const raw = args.join(" ").trim();
+      const val = evaluateExpression(raw, scope);
+      const result = val !== null && val !== void 0 ? String(val) : "";
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "to-bool") {
+      const raw = args.join(" ").trim();
+      const val = evaluateExpression(raw, scope);
+      const result = typeof val === "string" ? val.toLowerCase() === "true" || val === "1" : Boolean(val);
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "uuid.v4" || name2 === "uuid") {
+      const result = "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+        const r = Math.random() * 16 | 0;
+        const v = c === "x" ? r : r & 3 | 8;
+        return v.toString(16);
+      });
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "now") {
+      const fmt = (args[0] ?? "").replace(/["']/g, "").toLowerCase();
+      const now = /* @__PURE__ */ new Date();
+      const result = fmt === "millis" ? now.getTime() : fmt === "unix" || fmt === "seconds" ? Math.floor(now.getTime() / 1e3) : now.toISOString();
+      if (assignTarget) ctx2.state[assignTarget] = result;
+      return result;
+    }
+    if (name2 === "summarize") {
+      const tokens2 = args.map((arg) => arg.startsWith('"') && arg.endsWith('"') ? arg.slice(1, -1) : arg);
+      try {
+        if (![3, 5].includes(tokens2.length) || tokens2[1] !== "by") throw new Error(SUMMARIZE_USAGE);
+        const records = resolvePath(tokens2[0], scope);
+        if (records === void 0) throw new Error(`summarize: source '${tokens2[0]}' was not found`);
+        const result = summarize(records, tokens2[2], tokens2[3], tokens2[4]);
+        if (assignTarget) ctx2.state[assignTarget] = result;
+        ctx2.state.___last_exec_result___ = result;
+        return result;
+      } catch (error) {
+        ctx2.response = { status: 500, body: error.message, logs: ctx2.logs };
+        return RESPONDED;
+      }
+    }
+    ctx2.logs.push(`[emulator] Unknown builtin: ${name2}`);
+    return void 0;
+  }
+  var KNOWN_BUILTINS = /* @__PURE__ */ new Set([
+    "log",
+    "respond",
+    "return",
+    "parse-json",
+    "validate",
+    "csv.read",
+    "csv.write",
+    "csv.append",
+    "json.read",
+    "json.write",
+    "memory.set",
+    "memory.get",
+    "memory.clear",
+    "memory.del",
+    "set-memory",
+    "get-memory",
+    "clear-memory",
+    "del-memory",
+    "append",
+    "memory.append",
+    "load-rune",
+    "is-set",
+    "delete",
+    "stop",
+    "to-number",
+    "to-string",
+    "to-bool",
+    "uuid.v4",
+    "uuid",
+    "now",
+    "summarize"
+  ]);
+  function isBuiltin(name2) {
+    return KNOWN_BUILTINS.has(name2);
+  }
+
+  // ../rune-emulator/src/engine/executor.ts
+  function assignPath(pathExpr, value, ctx2) {
+    const scope = buildScopeFromContext(ctx2);
+    if (pathExpr.includes("[]")) {
+      assignCoreTarget(parseCoreExpression(pathExpr), value, scope);
+      return;
+    }
+    const segments = splitPathSegments(pathExpr);
+    if (!segments.length) return;
+    const baseKey = segments[0];
+    if (segments.length === 1) {
+      ctx2.state[baseKey] = value;
+      return;
+    }
+    if (ctx2.state[baseKey] === void 0) ctx2.state[baseKey] = {};
+    let current = ctx2.state[baseKey];
+    for (let i = 1; i < segments.length - 1; i++) {
+      const seg = segments[i];
+      if (seg.startsWith("[") && seg.endsWith("]")) {
+        const lookup = evaluateExpression(seg.slice(1, -1), scope);
+        const key2 = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+        if (current[key2] === void 0) {
+          current[key2] = {};
+        }
+        current = current[key2];
+      } else {
+        if (current[seg] === void 0) {
+          current[seg] = {};
+        }
+        current = current[seg];
+      }
+    }
+    const finalKey = segments[segments.length - 1];
+    if (finalKey.startsWith("[") && finalKey.endsWith("]")) {
+      const lookup = evaluateExpression(finalKey.slice(1, -1), scope);
+      const key2 = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+      current[key2] = value;
+    } else {
+      current[finalKey] = value;
+    }
+  }
+  function executeAssignment(step, ctx2) {
+    const rhs = step.rhs;
+    const firstToken = rhs.split(/\s+/)[0];
+    if (isBuiltin(firstToken)) {
+      const restStr = rhs.slice(firstToken.length).trim();
+      const args = parseBuiltinArgs(restStr);
+      const result = executeBuiltin(firstToken, args, ctx2, step.lhs);
+      if (result === RESPONDED) return false;
+      if (result !== void 0) {
+        ctx2.state[step.lhs] = result;
+      }
+      return true;
+    }
+    const pushMatch = rhs.match(/^(.+?)\.push\((.+)\)$/);
+    if (pushMatch) {
+      const scope2 = buildScopeFromContext(ctx2);
+      const collectionPath = pushMatch[1].trim();
+      const argExpr = pushMatch[2].trim();
+      const collection = resolvePath(collectionPath, { ...ctx2.state, ...ctx2.pathParams });
+      if (Array.isArray(collection)) {
+        const val = evaluateExpression(argExpr, scope2);
+        collection.push(val);
+        assignPath(collectionPath, collection, ctx2);
+      }
+      return true;
+    }
+    const scope = buildScopeFromContext(ctx2);
+    const value = evaluateExpression(rhs, scope);
+    assignPath(step.lhs, value, ctx2);
+    return true;
+  }
+  function executeBuiltinStep(step, ctx2) {
+    const result = executeBuiltin(step.name, step.args, ctx2);
+    return result !== RESPONDED;
+  }
+  function executeIfStep(step, ctx2) {
+    const scope = buildScopeFromContext(ctx2);
+    const condResult = evaluateExpression(step.condition, scope);
+    if (Boolean(condResult)) {
+      return executeSteps(step.body, ctx2);
+    }
+    return true;
+  }
+  function executeRawStep(text, ctx2) {
+    const pushMatch = text.match(/^(.+?)\.push\((.+)\)$/);
+    if (pushMatch) {
+      const scope = buildScopeFromContext(ctx2);
+      const collectionPath = pushMatch[1].trim();
+      const argExpr = pushMatch[2].trim();
+      const collection = evaluateExpression(collectionPath, scope);
+      if (Array.isArray(collection)) {
+        const val = evaluateExpression(argExpr, scope);
+        collection.push(val);
+        assignPath(collectionPath, collection, ctx2);
+      }
+      return true;
+    }
+    const firstToken = text.split(/\s+/)[0];
+    if (isBuiltin(firstToken)) {
+      const restStr = text.slice(firstToken.length).trim();
+      const args = parseBuiltinArgs(restStr);
+      const result = executeBuiltin(firstToken, args, ctx2);
+      return result !== RESPONDED;
+    }
+    return true;
+  }
+  function executeSteps(steps, ctx2) {
+    for (const step of steps) {
+      if (ctx2.response) return false;
+      switch (step.kind) {
+        case "assignment":
+          if (!executeAssignment(step, ctx2)) return false;
+          break;
+        case "builtin":
+          if (!executeBuiltinStep(step, ctx2)) return false;
+          break;
+        case "if":
+          if (!executeIfStep(step, ctx2)) return false;
+          break;
+        case "raw":
+          if (!executeRawStep(step.text, ctx2)) return false;
+          break;
+      }
+    }
+    return true;
+  }
+
+  // ../rune-emulator/src/engine/auth.ts
+  var K256 = new Uint32Array([
+    1116352408,
+    1899447441,
+    3049323471,
+    3921009573,
+    961987163,
+    1508970993,
+    2453635748,
+    2870763221,
+    3624381080,
+    310598401,
+    607225278,
+    1426881987,
+    1925078388,
+    2162078206,
+    2614888103,
+    3248222580,
+    3835390401,
+    4022224774,
+    264347078,
+    604807628,
+    770255983,
+    1249150122,
+    1555081692,
+    1996064986,
+    2554220882,
+    2821834349,
+    2952996808,
+    3210313671,
+    3336571891,
+    3584528711,
+    113926993,
+    338241895,
+    666307205,
+    773529912,
+    1294757372,
+    1396182291,
+    1695183700,
+    1986661051,
+    2177026350,
+    2456956037,
+    2730485921,
+    2820302411,
+    3259730800,
+    3345764771,
+    3516065817,
+    3600352804,
+    4094571909,
+    275423344,
+    430227734,
+    506948616,
+    659060556,
+    883997877,
+    958139571,
+    1322822218,
+    1537002063,
+    1747873779,
+    1955562222,
+    2024104815,
+    2227730452,
+    2361852424,
+    2428436474,
+    2756734187,
+    3204031479,
+    3329325298
+  ]);
+  function utf8Bytes(str) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(str);
+    const out = [];
+    for (let i = 0; i < str.length; i++) {
+      let c = str.charCodeAt(i);
+      if (c < 128) out.push(c);
+      else if (c < 2048) out.push(192 | c >> 6, 128 | c & 63);
+      else out.push(224 | c >> 12, 128 | c >> 6 & 63, 128 | c & 63);
+    }
+    return new Uint8Array(out);
+  }
+  function sha256Bytes(data) {
+    const bitLen = data.length * 8;
+    const paddedLen = Math.ceil((data.length + 9) / 64) * 64;
+    const buf = new Uint8Array(paddedLen);
+    buf.set(data);
+    buf[data.length] = 128;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(paddedLen - 8, Math.floor(bitLen / 4294967296), false);
+    dv.setUint32(paddedLen - 4, bitLen >>> 0, false);
+    let h0 = 1779033703, h1 = 3144134277, h2 = 1013904242, h3 = 2773480762;
+    let h4 = 1359893119, h5 = 2600822924, h6 = 528734635, h7 = 1541459225;
+    const w = new Uint32Array(64);
+    for (let off = 0; off < paddedLen; off += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4, false);
+      for (let i = 16; i < 64; i++) {
+        const s0 = (w[i - 15] >>> 7 | w[i - 15] << 25) ^ (w[i - 15] >>> 18 | w[i - 15] << 14) ^ w[i - 15] >>> 3;
+        const s1 = (w[i - 2] >>> 17 | w[i - 2] << 15) ^ (w[i - 2] >>> 19 | w[i - 2] << 13) ^ w[i - 2] >>> 10;
+        w[i] = w[i - 16] + s0 + w[i - 7] + s1 >>> 0;
+      }
+      let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+      for (let i = 0; i < 64; i++) {
+        const S1 = (e >>> 6 | e << 26) ^ (e >>> 11 | e << 21) ^ (e >>> 25 | e << 7);
+        const ch = e & f ^ ~e & g;
+        const t1 = h + S1 + ch + K256[i] + w[i] >>> 0;
+        const S0 = (a >>> 2 | a << 30) ^ (a >>> 13 | a << 19) ^ (a >>> 22 | a << 10);
+        const maj = a & b ^ a & c ^ b & c;
+        const t2 = S0 + maj >>> 0;
+        h = g;
+        g = f;
+        f = e;
+        e = d + t1 >>> 0;
+        d = c;
+        c = b;
+        b = a;
+        a = t1 + t2 >>> 0;
+      }
+      h0 = h0 + a >>> 0;
+      h1 = h1 + b >>> 0;
+      h2 = h2 + c >>> 0;
+      h3 = h3 + d >>> 0;
+      h4 = h4 + e >>> 0;
+      h5 = h5 + f >>> 0;
+      h6 = h6 + g >>> 0;
+      h7 = h7 + h >>> 0;
+    }
+    const out = new Uint8Array(32);
+    const odv = new DataView(out.buffer);
+    [h0, h1, h2, h3, h4, h5, h6, h7].forEach((val, idx) => odv.setUint32(idx * 4, val, false));
+    return out;
+  }
+  function hmacSha256Bytes(keyStr, msgStr) {
+    let key2 = utf8Bytes(keyStr);
+    if (key2.length > 64) key2 = sha256Bytes(key2);
+    const block = new Uint8Array(64);
+    block.set(key2);
+    const ipad = new Uint8Array(64);
+    const opad = new Uint8Array(64);
+    for (let i = 0; i < 64; i++) {
+      ipad[i] = block[i] ^ 54;
+      opad[i] = block[i] ^ 92;
+    }
+    const msg = utf8Bytes(msgStr);
+    const inner = new Uint8Array(64 + msg.length);
+    inner.set(ipad);
+    inner.set(msg, 64);
+    const innerHash = sha256Bytes(inner);
+    const outer = new Uint8Array(96);
+    outer.set(opad);
+    outer.set(innerHash, 64);
+    return sha256Bytes(outer);
+  }
+  function bytesToHex(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) out += bytes[i].toString(16).padStart(2, "0");
+    return out;
+  }
+  var B64_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  function bytesToBase64(bytes) {
+    let out = "";
+    for (let i = 0; i < bytes.length; i += 3) {
+      const a = bytes[i];
+      const b = i + 1 < bytes.length ? bytes[i + 1] : 0;
+      const c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+      const n = a << 16 | b << 8 | c;
+      out += B64_CHARS[n >>> 18 & 63];
+      out += B64_CHARS[n >>> 12 & 63];
+      out += i + 1 < bytes.length ? B64_CHARS[n >>> 6 & 63] : "=";
+      out += i + 2 < bytes.length ? B64_CHARS[n & 63] : "=";
+    }
+    return out;
+  }
+  function base64ToString(b64) {
+    const clean = b64.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+    const pad = clean.length % 4 === 0 ? "" : "=".repeat(4 - clean.length % 4);
+    const full = clean + pad;
+    const bytes = [];
+    for (let i = 0; i < full.length; i += 4) {
+      const c1 = B64_CHARS.indexOf(full[i]);
+      const c2 = B64_CHARS.indexOf(full[i + 1]);
+      const c3 = full[i + 2] === "=" ? -1 : B64_CHARS.indexOf(full[i + 2]);
+      const c4 = full[i + 3] === "=" ? -1 : B64_CHARS.indexOf(full[i + 3]);
+      if (c1 < 0 || c2 < 0) break;
+      bytes.push(c1 << 2 | c2 >> 4);
+      if (c3 >= 0) bytes.push((c2 & 15) << 4 | c3 >> 2);
+      if (c4 >= 0) bytes.push((c3 & 3) << 6 | c4);
+    }
+    if (typeof TextDecoder !== "undefined") return new TextDecoder().decode(new Uint8Array(bytes));
+    return String.fromCharCode(...bytes);
+  }
+  function base64UrlEncode(bytes) {
+    return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  }
+  function hmacSha256Encoded(secret, body, encoding) {
+    const digest = hmacSha256Bytes(secret, body);
+    return encoding.toLowerCase() === "base64" ? bytesToBase64(digest) : bytesToHex(digest);
+  }
+  function constantTimeEq(a, b) {
+    if (a.length !== b.length) return false;
+    let diff = 0;
+    for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+    return diff === 0;
+  }
+  function verifyPassword(supplied, configured) {
+    if (configured.startsWith("sha256:")) {
+      const expected = configured.slice("sha256:".length).trim().toLowerCase();
+      const actual = bytesToHex(sha256Bytes(utf8Bytes(supplied)));
+      return constantTimeEq(actual, expected);
+    }
+    return constantTimeEq(supplied, configured);
+  }
+  function parseStringList(raw) {
+    if (raw == null) return [];
+    if (Array.isArray(raw)) {
+      return raw.map((v) => String(v).trim()).filter(Boolean);
+    }
+    const s = String(raw).trim();
+    if (!s) return [];
+    if (s.startsWith("[") && s.endsWith("]")) {
+      try {
+        const parsed = JSON.parse(s);
+        if (Array.isArray(parsed)) return parsed.map((v) => String(v).trim()).filter(Boolean);
+      } catch {
+      }
+      return s.slice(1, -1).split(",").map((v) => v.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+    }
+    return s.split(",").map((v) => v.trim().replace(/^["']|["']$/g, "")).filter(Boolean);
+  }
+  function headerLookup(headers, name2) {
+    if (!headers) return null;
+    const target = name2.toLowerCase();
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === target) return v;
+    }
+    return null;
+  }
+  function queryLookup(path, name2) {
+    const qIdx = path.indexOf("?");
+    if (qIdx < 0) return null;
+    const qs = path.slice(qIdx + 1);
+    for (const pair of qs.split("&")) {
+      const eq = pair.indexOf("=");
+      const k = eq >= 0 ? decodeURIComponent(pair.slice(0, eq)) : decodeURIComponent(pair);
+      if (k === name2) return eq >= 0 ? decodeURIComponent(pair.slice(eq + 1)) : "";
+    }
+    return null;
+  }
+  function strVal(v, fallback = "") {
+    if (v == null) return fallback;
+    return String(v).trim().replace(/^["']|["']$/g, "");
+  }
+  function numVal(v, fallback) {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  }
+  function signHs256Jwt(payload, secret) {
+    const header = base64UrlEncode(utf8Bytes(JSON.stringify({ alg: "HS256", typ: "JWT" })));
+    const body = base64UrlEncode(utf8Bytes(JSON.stringify(payload)));
+    const sig = base64UrlEncode(hmacSha256Bytes(secret, `${header}.${body}`));
+    return `${header}.${body}.${sig}`;
+  }
+  function verifyJwtToken(scheme, token) {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const [hdrB64, payB64, sigB64] = parts;
+    const secret = strVal(scheme.kv.secret);
+    if (secret) {
+      const expectedSig = base64UrlEncode(hmacSha256Bytes(secret, `${hdrB64}.${payB64}`));
+      if (!constantTimeEq(sigB64, expectedSig)) return null;
+    }
+    let claims;
+    try {
+      claims = JSON.parse(base64ToString(payB64));
+    } catch {
+      return null;
+    }
+    const nowSec = Math.floor(Date.now() / 1e3);
+    const leeway = numVal(scheme.kv.leeway, 60);
+    if (typeof claims.exp === "number" && nowSec > claims.exp + leeway) return null;
+    const iss = strVal(scheme.kv.issuer);
+    if (iss && claims.iss !== iss) return null;
+    const aud = strVal(scheme.kv.audience);
+    if (aud) {
+      const okAud = Array.isArray(claims.aud) ? claims.aud.includes(aud) : claims.aud === aud;
+      if (!okAud) return null;
+    }
+    const rolesClaim = strVal(scheme.kv.roles_claim, "roles");
+    const scopesClaim = strVal(scheme.kv.scopes_claim, "scope");
+    const rawRoles = claims[rolesClaim];
+    const rawScopes = claims[scopesClaim] ?? claims.scopes;
+    const roles = Array.isArray(rawRoles) ? rawRoles.map(String) : parseStringList(rawRoles);
+    const scopes = Array.isArray(rawScopes) ? rawScopes.map(String) : typeof rawScopes === "string" ? rawScopes.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean) : [];
+    return {
+      authenticated: true,
+      scheme: scheme.name,
+      type: "jwt",
+      sub: String(claims.sub ?? ""),
+      roles,
+      scopes,
+      claims
+    };
+  }
+  function tryHandleTokenEndpoint(authSchemes, req) {
+    if (req.method.toUpperCase() !== "POST") return null;
+    const cleanPath = req.path.split("?")[0].replace(/\/$/, "") || "/";
+    for (const scheme of Object.values(authSchemes)) {
+      if (scheme.type !== "jwt") continue;
+      const ep = strVal(scheme.kv.token_endpoint).replace(/\/$/, "");
+      if (!ep || ep !== cleanPath) continue;
+      let username = "";
+      let password = "";
+      const authHdr = headerLookup(req.headers, "authorization");
+      if (authHdr && authHdr.toLowerCase().startsWith("basic ")) {
+        const decoded = base64ToString(authHdr.slice(6).trim());
+        const colon = decoded.indexOf(":");
+        if (colon >= 0) {
+          username = decoded.slice(0, colon);
+          password = decoded.slice(colon + 1);
+        }
+      } else if (req.body) {
+        try {
+          const parsed = JSON.parse(req.body);
+          username = String(parsed.username ?? "");
+          password = String(parsed.password ?? "");
+        } catch {
+        }
+      }
+      const users = scheme.users.slice();
+      if (users.length === 0 && scheme.kv.username) {
+        users.push({
+          username: strVal(scheme.kv.username),
+          password: strVal(scheme.kv.password),
+          roles: parseStringList(scheme.kv.roles),
+          scopes: parseStringList(scheme.kv.scopes)
+        });
+      }
+      const matched = users.find(
+        (u) => strVal(u.username) === username && verifyPassword(password, strVal(u.password))
+      );
+      if (!matched) {
+        return {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "WWW-Authenticate": `Basic realm="${scheme.name}"`
+          },
+          body: { error: "Invalid credentials" },
+          auth: anonymousAuth(),
+          logs: []
+        };
+      }
+      const expSec = numVal(scheme.kv.expiration ?? scheme.kv.token_expiry, 3600);
+      const nowSec = Math.floor(Date.now() / 1e3);
+      const roles = parseStringList(matched.roles);
+      const scopes = parseStringList(matched.scopes);
+      const payload = {
+        sub: username,
+        iat: nowSec,
+        exp: nowSec + expSec,
+        roles,
+        scope: scopes.join(" "),
+        scopes
+      };
+      const iss = strVal(scheme.kv.issuer);
+      const aud = strVal(scheme.kv.audience);
+      if (iss) payload.iss = iss;
+      if (aud) payload.aud = aud;
+      const secret = strVal(scheme.kv.secret, "vectrune-emulator-secret");
+      const token = signHs256Jwt(payload, secret);
+      return {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+        body: { token, token_type: "Bearer", expires_in: expSec, sub: username, roles, scopes },
+        auth: {
+          authenticated: true,
+          scheme: scheme.name,
+          type: "jwt",
+          sub: username,
+          roles,
+          scopes,
+          claims: payload
+        },
+        logs: []
+      };
+    }
+    return null;
+  }
+  function authenticateWithScheme(scheme, req) {
+    const stype = scheme.type.toLowerCase().replace("-", "_");
+    if (stype === "jwt") {
+      const hdr = headerLookup(req.headers, "authorization");
+      if (!hdr || !hdr.toLowerCase().startsWith("bearer ")) return null;
+      return verifyJwtToken(scheme, hdr.slice(7).trim());
+    }
+    if (stype === "oauth2" || stype === "oauth" || stype === "oidc") {
+      const hdr = headerLookup(req.headers, "authorization");
+      if (!hdr || !hdr.toLowerCase().startsWith("bearer ")) return null;
+      const tok = hdr.slice(7).trim();
+      const matched = scheme.tokens.find((t) => constantTimeEq(tok, strVal(t.token)));
+      if (matched) {
+        const sub = strVal(matched.sub, "oauth2-client");
+        const roles = parseStringList(matched.roles);
+        const scopes = parseStringList(matched.scopes);
+        return {
+          authenticated: true,
+          scheme: scheme.name,
+          type: "oauth2",
+          sub,
+          roles,
+          scopes,
+          claims: { active: true, sub }
+        };
+      }
+      if (strVal(scheme.kv.secret)) {
+        const jwtRes = verifyJwtToken(scheme, tok);
+        if (jwtRes) return { ...jwtRes, type: "oauth2" };
+      }
+      return null;
+    }
+    if (stype === "api_key" || stype === "apikey") {
+      const hdrName = strVal(scheme.kv.header, "X-API-Key");
+      const queryName = strVal(scheme.kv.query);
+      const supplied = headerLookup(req.headers, hdrName) ?? (queryName ? queryLookup(req.path, queryName) : null);
+      if (!supplied) return null;
+      const keys = scheme.keys.slice();
+      if (keys.length === 0 && scheme.kv.key) {
+        keys.push({
+          key: strVal(scheme.kv.key),
+          sub: strVal(scheme.kv.sub, "api-key"),
+          roles: parseStringList(scheme.kv.roles),
+          scopes: parseStringList(scheme.kv.scopes)
+        });
+      }
+      const matched = keys.find((k) => constantTimeEq(supplied, strVal(k.key)));
+      if (!matched) return null;
+      return {
+        authenticated: true,
+        scheme: scheme.name,
+        type: "api_key",
+        sub: strVal(matched.sub, "api-key"),
+        roles: parseStringList(matched.roles),
+        scopes: parseStringList(matched.scopes),
+        claims: { header: hdrName }
+      };
+    }
+    if (stype === "basic") {
+      const hdr = headerLookup(req.headers, "authorization");
+      if (!hdr || !hdr.toLowerCase().startsWith("basic ")) return null;
+      const decoded = base64ToString(hdr.slice(6).trim());
+      const colon = decoded.indexOf(":");
+      if (colon < 0) return null;
+      const user = decoded.slice(0, colon);
+      const pass = decoded.slice(colon + 1);
+      const users = scheme.users.slice();
+      if (users.length === 0 && scheme.kv.username) {
+        users.push({
+          username: strVal(scheme.kv.username),
+          password: strVal(scheme.kv.password),
+          roles: parseStringList(scheme.kv.roles),
+          scopes: parseStringList(scheme.kv.scopes)
+        });
+      }
+      const matched = users.find(
+        (u) => strVal(u.username) === user && verifyPassword(pass, strVal(u.password))
+      );
+      if (!matched) return null;
+      return {
+        authenticated: true,
+        scheme: scheme.name,
+        type: "basic",
+        sub: user,
+        roles: parseStringList(matched.roles),
+        scopes: parseStringList(matched.scopes),
+        claims: { username: user }
+      };
+    }
+    if (stype === "bearer") {
+      const hdr = headerLookup(req.headers, "authorization");
+      if (!hdr || !hdr.toLowerCase().startsWith("bearer ")) return null;
+      const tok = hdr.slice(7).trim();
+      const tokens2 = scheme.tokens.slice();
+      if (tokens2.length === 0 && scheme.kv.token) {
+        tokens2.push({
+          token: strVal(scheme.kv.token),
+          sub: strVal(scheme.kv.sub, "bearer-client"),
+          roles: parseStringList(scheme.kv.roles),
+          scopes: parseStringList(scheme.kv.scopes)
+        });
+      }
+      const matched = tokens2.find((t) => constantTimeEq(tok, strVal(t.token)));
+      if (!matched) return null;
+      const sub = strVal(matched.sub, "bearer-client");
+      return {
+        authenticated: true,
+        scheme: scheme.name,
+        type: "bearer",
+        sub,
+        roles: parseStringList(matched.roles),
+        scopes: parseStringList(matched.scopes),
+        claims: { sub }
+      };
+    }
+    if (stype === "hmac" || stype === "webhook") {
+      const hdrName = strVal(scheme.kv.header, "X-Webhook-Signature");
+      const supplied = headerLookup(req.headers, hdrName);
+      if (!supplied) return null;
+      const secret = strVal(scheme.kv.secret);
+      if (!secret) return null;
+      const prefix = strVal(scheme.kv.prefix);
+      const encoding = strVal(scheme.kv.encoding, "hex");
+      const sigVal = prefix && supplied.startsWith(prefix) ? supplied.slice(prefix.length) : supplied;
+      const expected = hmacSha256Encoded(secret, req.body ?? "", encoding);
+      if (!constantTimeEq(sigVal.toLowerCase(), expected.toLowerCase()) && !constantTimeEq(sigVal, expected)) {
+        return null;
+      }
+      const sub = strVal(scheme.kv.sub, "webhook-sender");
+      return {
+        authenticated: true,
+        scheme: scheme.name,
+        type: "hmac",
+        sub,
+        roles: parseStringList(scheme.kv.roles),
+        scopes: parseStringList(scheme.kv.scopes),
+        claims: { verified: true, encoding }
+      };
+    }
+    if (stype === "cookie" || stype === "session") {
+      const cookieName = strVal(scheme.kv.cookie_name, "vectrune_session");
+      const cookieHdr = headerLookup(req.headers, "cookie");
+      if (!cookieHdr) return null;
+      let cookieVal = null;
+      for (const part of cookieHdr.split(";")) {
+        const eq = part.indexOf("=");
+        if (eq < 0) continue;
+        if (part.slice(0, eq).trim() === cookieName) {
+          cookieVal = part.slice(eq + 1).trim();
+          break;
+        }
+      }
+      if (!cookieVal) return null;
+      const matched = scheme.tokens.find((t) => constantTimeEq(cookieVal, strVal(t.token)));
+      if (matched) {
+        const sub = strVal(matched.sub, "session-user");
+        return {
+          authenticated: true,
+          scheme: scheme.name,
+          type: "cookie",
+          sub,
+          roles: parseStringList(matched.roles),
+          scopes: parseStringList(matched.scopes),
+          claims: { cookie: cookieName }
+        };
+      }
+      const secret = strVal(scheme.kv.secret);
+      if (secret && cookieVal.includes(".")) {
+        const dot = cookieVal.lastIndexOf(".");
+        const payloadB64 = cookieVal.slice(0, dot);
+        const sig = cookieVal.slice(dot + 1);
+        const expected = base64UrlEncode(hmacSha256Bytes(secret, payloadB64));
+        if (constantTimeEq(sig, expected)) {
+          try {
+            const payload = JSON.parse(base64ToString(payloadB64));
+            return {
+              authenticated: true,
+              scheme: scheme.name,
+              type: "cookie",
+              sub: String(payload.sub ?? "session-user"),
+              roles: parseStringList(payload.roles),
+              scopes: parseStringList(payload.scopes),
+              claims: payload
+            };
+          } catch {
+            return null;
+          }
+        }
+      }
+      return null;
+    }
+    return null;
+  }
+  function resolveRouteAuthNames(route, app) {
+    if (route.meta.auth !== void 0) {
+      const list = parseStringList(route.meta.auth);
+      if (list.length === 1 && list[0].toLowerCase() === "none") return [];
+      return list;
+    }
+    if (app && app.default_auth !== void 0) {
+      const list = parseStringList(app.default_auth);
+      if (list.length === 1 && list[0].toLowerCase() === "none") return [];
+      return list;
+    }
+    return [];
+  }
+  function parseRateLimit(raw) {
+    if (raw == null) return null;
+    if (raw === false) return "none";
+    if (typeof raw === "string") {
+      const t = raw.trim();
+      if (!t || t.toLowerCase() === "none" || t.toLowerCase() === "false") return "none";
+      try {
+        const parsed = JSON.parse(t);
+        return parseRateLimit(parsed);
+      } catch {
+        return null;
+      }
+    }
+    if (typeof raw === "object") {
+      const obj = raw;
+      return {
+        requests: Math.max(1, Math.round(numVal(obj.requests, 60))),
+        window: Math.max(1, Math.round(numVal(obj.window, 60))),
+        key: strVal(obj.key, "ip")
+      };
+    }
+    return null;
+  }
+  function resolveRateLimitPolicy(route, app) {
+    if (route.meta.rate_limit !== void 0) {
+      const parsed = parseRateLimit(route.meta.rate_limit);
+      return parsed === "none" ? null : parsed;
+    }
+    if (app && app.rate_limit !== void 0) {
+      const parsed = parseRateLimit(app.rate_limit);
+      return parsed === "none" ? null : parsed;
+    }
+    return null;
+  }
+  var EmulatorRateLimiter = class {
+    constructor() {
+      this.buckets = /* @__PURE__ */ new Map();
+    }
+    reset() {
+      this.buckets.clear();
+    }
+    check(routeKey, policy, req, auth) {
+      const now = Date.now();
+      const winMs = policy.window * 1e3;
+      let subjectKey = req.clientIp ?? "127.0.0.1";
+      if (policy.key === "global") subjectKey = "global";
+      else if (policy.key === "auth") subjectKey = auth.authenticated && auth.sub ? auth.sub : subjectKey;
+      else if (policy.key.startsWith("header:")) {
+        const hdr = policy.key.slice("header:".length).trim();
+        subjectKey = headerLookup(req.headers, hdr) ?? subjectKey;
+      }
+      const bucketId = `${routeKey}::${subjectKey}`;
+      let entry = this.buckets.get(bucketId);
+      if (!entry || now - entry.windowStart >= winMs) {
+        entry = { count: 0, windowStart: now };
+        this.buckets.set(bucketId, entry);
+      }
+      entry.count += 1;
+      const remaining = Math.max(0, policy.requests - entry.count);
+      const headers = {
+        "X-RateLimit-Limit": String(policy.requests),
+        "X-RateLimit-Remaining": String(remaining),
+        "X-RateLimit-Window": String(policy.window)
+      };
+      if (entry.count > policy.requests) {
+        const retryAfter = Math.max(1, Math.ceil((entry.windowStart + winMs - now) / 1e3));
+        headers["Retry-After"] = String(retryAfter);
+        return { allowed: false, headers };
+      }
+      return { allowed: true, headers };
+    }
+  };
+  function buildCorsHeaders(app, req) {
+    if (!app || app.cors === void 0 || app.cors === false) return {};
+    const raw = app.cors;
+    if (raw === true || raw === "*" || raw === "true") {
+      return { "Access-Control-Allow-Origin": "*" };
+    }
+    const origins = parseStringList(raw);
+    if (origins.length === 0) return {};
+    const reqOrigin = headerLookup(req.headers, "origin");
+    const chosen = reqOrigin && origins.includes(reqOrigin) ? reqOrigin : origins[0];
+    return { "Access-Control-Allow-Origin": chosen };
+  }
+  function enforceRouteAuth(route, app, authSchemes, req) {
+    const allowedNames = resolveRouteAuthNames(route, app);
+    if (allowedNames.length === 0) {
+      return { ok: true, auth: anonymousAuth() };
+    }
+    let resolved = null;
+    let challenge = `Bearer realm="${app?.name || "Vectrune API"}"`;
+    for (const name2 of allowedNames) {
+      const scheme = authSchemes[name2];
+      if (!scheme) continue;
+      if (scheme.type.toLowerCase() === "basic") {
+        challenge = `Basic realm="${strVal(scheme.kv.realm, "Vectrune API")}"`;
+      }
+      const ctx2 = authenticateWithScheme(scheme, req);
+      if (ctx2) {
+        resolved = ctx2;
+        break;
+      }
+    }
+    if (!resolved) {
+      return {
+        ok: false,
+        response: {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "WWW-Authenticate": challenge
+          },
+          body: { error: "Unauthorized", schemes: allowedNames },
+          auth: anonymousAuth(),
+          logs: []
+        }
+      };
+    }
+    const reqRoles = parseStringList(route.meta.roles);
+    if (reqRoles.length > 0 && !reqRoles.some((r) => resolved.roles.includes(r))) {
+      return {
+        ok: false,
+        response: {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+          body: { error: "Forbidden", required_roles: reqRoles, caller_roles: resolved.roles },
+          auth: resolved,
+          logs: []
+        }
+      };
+    }
+    const reqScopes = parseStringList(route.meta.scopes);
+    if (reqScopes.length > 0) {
+      const missing = reqScopes.filter((s) => !resolved.scopes.includes(s));
+      if (missing.length > 0) {
+        return {
+          ok: false,
+          response: {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+            body: { error: "Forbidden", missing_scopes: missing, caller_scopes: resolved.scopes },
+            auth: resolved,
+            logs: []
+          }
+        };
+      }
+    }
+    return { ok: true, auth: resolved };
+  }
+
+  // ../rune-emulator/src/engine/mock-api.ts
+  function matchPath(pattern, requestPath) {
+    const normPattern = pattern.replace(/\/$/, "") || "/";
+    const normRequest = requestPath.split("?")[0].replace(/\/$/, "") || "/";
+    const patternParts = normPattern.split("/");
+    const requestParts = normRequest.split("/");
+    if (patternParts.length !== requestParts.length) return null;
+    const params = {};
+    for (let i = 0; i < patternParts.length; i++) {
+      const pat = patternParts[i];
+      const req = requestParts[i];
+      if (pat.startsWith("{") && pat.endsWith("}")) {
+        const paramName = pat.slice(1, -1);
+        params[paramName] = req;
+      } else if (pat.toLowerCase() !== req.toLowerCase()) {
+        return null;
+      }
+    }
+    return params;
+  }
+  function findMatchingRoute(routes, req) {
+    const method = req.method.toUpperCase();
+    for (const route of routes) {
+      const rMethod = route.method.toUpperCase();
+      if (rMethod === "CRUD") {
+        const base = route.path.replace(/\/$/, "") || "/";
+        const colParams = matchPath(base, req.path);
+        if (colParams !== null && (method === "GET" || method === "POST")) {
+          return { route, params: colParams, crudAction: method === "GET" ? "list" : "create" };
+        }
+        const itemParams = matchPath(`${base}/{id}`, req.path);
+        if (itemParams !== null && (method === "GET" || method === "PUT" || method === "PATCH" || method === "DELETE")) {
+          return { route, params: itemParams, crudAction: method.toLowerCase() };
+        }
+        continue;
+      }
+      if (rMethod !== method) continue;
+      const params = matchPath(route.path, req.path);
+      if (params !== null) {
+        return { route, params };
+      }
+    }
+    return null;
+  }
+  function executeRoute(route, pathParams, req, schemas, fileStore, memoryStore, auth = anonymousAuth()) {
+    const ctx2 = createRequestContext(req, pathParams, schemas, fileStore, memoryStore, auth);
+    executeSteps(route.run, ctx2);
+    return ctx2.response ?? { status: 200, body: null, auth, logs: ctx2.logs };
+  }
+  function executeCrudRoute(route, action, params, req, memoryStore, auth) {
+    const key2 = `__crud_${route.path}`;
+    if (!Array.isArray(memoryStore[key2])) memoryStore[key2] = [];
+    const items = memoryStore[key2];
+    if (action === "list") {
+      return { status: 200, body: items, auth, logs: [] };
+    }
+    if (action === "create") {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(req.body ?? "{}");
+      } catch {
+        parsed = {};
+      }
+      if (!parsed.id) parsed.id = String(items.length + 1);
+      items.push(parsed);
+      return { status: 201, body: parsed, auth, logs: [] };
+    }
+    const id = params.id;
+    const idx = items.findIndex((item) => String(item.id) === String(id));
+    if (action === "get") {
+      return idx >= 0 ? { status: 200, body: items[idx], auth, logs: [] } : { status: 404, body: { error: "Not found", id }, auth, logs: [] };
+    }
+    if (action === "put" || action === "patch") {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(req.body ?? "{}");
+      } catch {
+        parsed = {};
+      }
+      if (idx < 0) return { status: 404, body: { error: "Not found", id }, auth, logs: [] };
+      items[idx] = { ...items[idx], ...parsed, id };
+      return { status: 200, body: items[idx], auth, logs: [] };
+    }
+    if (action === "delete") {
+      if (idx < 0) return { status: 404, body: { error: "Not found", id }, auth, logs: [] };
+      const [removed] = items.splice(idx, 1);
+      return { status: 200, body: { deleted: true, item: removed }, auth, logs: [] };
+    }
+    return { status: 405, body: { error: "Method not allowed" }, auth, logs: [] };
+  }
+  function handleRequest(state, req) {
+    const app = state.app ?? null;
+    const authSchemes = state.authSchemes ?? {};
+    const corsHeaders = buildCorsHeaders(app, req);
+    const tokenResp = tryHandleTokenEndpoint(authSchemes, req);
+    if (tokenResp) {
+      tokenResp.headers = { ...corsHeaders, ...tokenResp.headers ?? {} };
+      return tokenResp;
+    }
+    const match = findMatchingRoute(state.routes, req);
+    if (!match) {
+      return {
+        status: 404,
+        headers: { ...corsHeaders, "Content-Type": "text/plain; charset=utf-8" },
+        body: `Route not found: ${req.method.toUpperCase()} ${req.path}`,
+        auth: anonymousAuth(),
+        logs: []
+      };
+    }
+    const authResult = enforceRouteAuth(match.route, app, authSchemes, req);
+    if (!authResult.ok) {
+      authResult.response.headers = { ...corsHeaders, ...authResult.response.headers ?? {} };
+      return authResult.response;
+    }
+    const auth = authResult.auth;
+    const rlHeaders = {};
+    const rlPolicy = resolveRateLimitPolicy(match.route, app);
+    if (rlPolicy && state.rateLimiter) {
+      const bucketScope = match.route.meta.rate_limit !== void 0 ? `${match.route.method.toUpperCase()} ${match.route.path}` : "__app__";
+      const rlCheck = state.rateLimiter.check(bucketScope, rlPolicy, req, auth);
+      Object.assign(rlHeaders, rlCheck.headers);
+      if (!rlCheck.allowed) {
+        return {
+          status: 429,
+          headers: { ...corsHeaders, ...rlHeaders, "Content-Type": "application/json" },
+          body: {
+            error: "Too Many Requests",
+            limit: rlPolicy.requests,
+            window: rlPolicy.window,
+            retry_after: Number(rlHeaders["Retry-After"] ?? rlPolicy.window)
+          },
+          auth,
+          logs: []
+        };
+      }
+    }
+    const resp = match.crudAction ? executeCrudRoute(match.route, match.crudAction, match.params, req, state.memoryStore, auth) : executeRoute(
+      match.route,
+      match.params,
+      req,
+      state.schemas,
+      state.fileStore,
+      state.memoryStore,
+      auth
+    );
+    const isJson = resp.body !== null && typeof resp.body === "object";
+    resp.headers = {
+      ...corsHeaders,
+      ...rlHeaders,
+      "Content-Type": isJson ? "application/json" : "text/plain; charset=utf-8",
+      ...resp.headers ?? {}
+    };
+    resp.auth = auth;
+    return resp;
+  }
+
+  // ../rune-emulator/src/rest.ts
+  function createRestApp(doc, seed = {}) {
+    const fileStore = Object.assign({}, seed.files ?? {});
+    const memoryStore = {};
+    for (const [name2, value] of Object.entries(doc.rawSections)) {
+      if (name2.startsWith("Memory/")) {
+        memoryStore[name2.slice("Memory/".length)] = JSON.parse(JSON.stringify(value.record ?? value));
+      } else if (name2 === "Memory") {
+        Object.assign(memoryStore, JSON.parse(JSON.stringify(value)));
+      }
+    }
+    Object.assign(memoryStore, seed.memory ?? {});
+    const rateLimiter = new EmulatorRateLimiter();
+    if (doc.app && doc.app.run.length > 0) {
+      const mockReq = { method: "INTERNAL", path: "/_init" };
+      const ctx2 = createRequestContext(mockReq, {}, doc.schemas, fileStore, memoryStore);
+      executeSteps(doc.app.run, ctx2);
+    }
+    return {
+      document: doc,
+      fileStore,
+      memoryStore,
+      resetRateLimits() {
+        rateLimiter.reset();
+      },
+      request(req) {
+        return handleRequest(
+          {
+            app: doc.app,
+            routes: doc.routes,
+            schemas: doc.schemas,
+            authSchemes: doc.authSchemes,
+            rateLimiter,
+            fileStore,
+            memoryStore
+          },
+          req
+        );
+      }
+    };
+  }
+
+  // src/emulator.ts
+  var cachedSource = "";
+  var cachedApp = null;
+  function getOrBuildApp(source) {
+    if (cachedApp && cachedSource === source) {
+      return cachedApp;
+    }
+    const doc = parseSections(source);
+    cachedApp = createRestApp(doc);
+    cachedSource = source;
+    return cachedApp;
+  }
+  function resetRuneEmulator() {
+    if (cachedApp) {
+      cachedApp.resetRateLimits();
+    }
+    cachedSource = "";
+    cachedApp = null;
+    return true;
+  }
+  function utf8(s) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(s);
+    const out = [];
+    for (let i = 0; i < s.length; i++) out.push(s.charCodeAt(i) & 255);
+    return new Uint8Array(out);
+  }
+  function encodeBase64String(s) {
+    return bytesToBase64(utf8(String(s ?? "")));
+  }
+  function mintJwtForScheme(app, schemeName, username, password) {
+    const scheme = app.document.authSchemes[schemeName];
+    if (!scheme) return null;
+    const ep = String(scheme.kv.token_endpoint ?? "").trim().replace(/^["']|["']$/g, "");
+    if (ep) {
+      const res = app.request({
+        method: "POST",
+        path: ep,
+        body: JSON.stringify({ username, password })
+      });
+      if (res.status === 200 && res.body && typeof res.body === "object" && "token" in res.body) {
+        return String(res.body.token);
+      }
+      return null;
+    }
+    const matched = scheme.users.find(
+      (u) => String(u.username ?? "") === username && String(u.password ?? "") === password
+    );
+    if (!matched) return null;
+    const nowSec = Math.floor(Date.now() / 1e3);
+    const expSec = Number(scheme.kv.expiration ?? 3600) || 3600;
+    const roles = parseStringList(matched.roles);
+    const scopes = parseStringList(matched.scopes);
+    const payload = {
+      sub: username,
+      iat: nowSec,
+      exp: nowSec + expSec,
+      roles,
+      scope: scopes.join(" "),
+      scopes
+    };
+    const iss = String(scheme.kv.issuer ?? "").trim().replace(/^["']|["']$/g, "");
+    const aud = String(scheme.kv.audience ?? "").trim().replace(/^["']|["']$/g, "");
+    if (iss) payload.iss = iss;
+    if (aud) payload.aud = aud;
+    const secret = String(scheme.kv.secret ?? "vectrune-emulator-secret").trim().replace(/^["']|["']$/g, "");
+    return signHs256Jwt(payload, secret);
+  }
+  function emulateRuneRequest(source, reqObj) {
+    const src = String(source ?? "");
+    const rawReq = reqObj && typeof reqObj === "object" ? reqObj : {};
+    try {
+      const app = getOrBuildApp(src);
+      const headers = {};
+      if (rawReq.headers && typeof rawReq.headers === "object") {
+        for (const [k, v] of Object.entries(rawReq.headers)) {
+          if (v != null) headers[k] = String(v);
+        }
+      }
+      if (rawReq.jwt_login && typeof rawReq.jwt_login === "object") {
+        const login = rawReq.jwt_login;
+        const tok = mintJwtForScheme(
+          app,
+          String(login.scheme ?? ""),
+          String(login.username ?? ""),
+          String(login.password ?? "")
+        );
+        headers["Authorization"] = tok ? `Bearer ${tok}` : "Bearer invalid.jwt.credentials";
+      }
+      const res = app.request({
+        method: String(rawReq.method ?? "GET"),
+        path: String(rawReq.path ?? "/"),
+        body: rawReq.body != null ? String(rawReq.body) : void 0,
+        headers,
+        clientIp: rawReq.client_ip != null ? String(rawReq.client_ip) : void 0
+      });
+      const respHeaders = res.headers ?? {};
+      const headerLines = Object.entries(respHeaders).map(([k, v]) => `${k}: ${v}`);
+      const isJson = res.body !== null && typeof res.body === "object";
+      const bodyText = res.body === null || res.body === void 0 ? "" : isJson ? JSON.stringify(res.body, null, 2) : String(res.body);
+      return {
+        status: res.status,
+        headers: respHeaders,
+        header_lines: headerLines,
+        body: res.body,
+        body_text: bodyText,
+        is_json: isJson,
+        auth: res.auth ?? {
+          authenticated: false,
+          scheme: "",
+          type: "anonymous",
+          sub: "",
+          roles: [],
+          scopes: [],
+          claims: {}
+        },
+        logs: res.logs ?? []
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      return {
+        status: 500,
+        headers: { "Content-Type": "application/json" },
+        header_lines: ["Content-Type: application/json"],
+        body: { error: msg },
+        body_text: JSON.stringify({ error: msg }, null, 2),
+        is_json: true,
+        auth: {
+          authenticated: false,
+          scheme: "",
+          type: "anonymous",
+          sub: "",
+          roles: [],
+          scopes: [],
+          claims: {}
+        },
+        logs: []
+      };
+    }
+  }
+  coreFunctions["rune.emulate"] = emulateRuneRequest;
+  coreFunctions["rune.emulate_reset"] = resetRuneEmulator;
+  coreFunctions["rune.hmac_sha256"] = (secret, body, enc) => hmacSha256Encoded(String(secret ?? ""), String(body ?? ""), String(enc ?? "hex"));
+  coreFunctions["rune.base64"] = encodeBase64String;
 
   // src/random.ts
   function seededRandom(seed) {
@@ -12827,7 +15484,7 @@ var __RuneWeb = (() => {
     return prefix + value;
   }
   var operatorCache = /* @__PURE__ */ new Map();
-  function includesTopLevel(input, delimiter) {
+  function includesTopLevel2(input, delimiter) {
     const key2 = delimiter + "\0" + input;
     if (operatorCache.has(key2)) return operatorCache.get(key2);
     const result = scanTopLevel(input, delimiter);
@@ -12861,7 +15518,7 @@ var __RuneWeb = (() => {
     }
     return false;
   }
-  function splitTopLevel(input, delimiter) {
+  function splitTopLevel2(input, delimiter) {
     const parts = [];
     let current = "";
     let depth = 0;
@@ -12897,14 +15554,14 @@ var __RuneWeb = (() => {
     }
     return parts;
   }
-  function normalizeLiteral(value) {
+  function normalizeLiteral2(value) {
     const trimmed = String(value || "").trim();
     if (trimmed.length >= 2 && (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'"))) {
       return trimmed.slice(1, -1);
     }
     return trimmed;
   }
-  function valueToString(value) {
+  function valueToString2(value) {
     if (value === null || value === void 0) return "";
     if (typeof value === "string") return value;
     if (typeof value === "number" || typeof value === "boolean") return String(value);
@@ -12976,11 +15633,11 @@ var __RuneWeb = (() => {
       if (nested && (/^["']/.test(path) || path.includes(":") && !path.includes("?") || path.includes("\n"))) {
         return match;
       }
-      const i18nValue = /^i18n(?:\.[A-Za-z0-9_$-]+)+$/.test(path) ? resolvePath(path, scope) : void 0;
-      if (nested && i18nValue === void 0 && /^[A-Za-z_$][\w$.[\]-]*$/.test(path) && resolvePath(path, scope) === void 0) {
+      const i18nValue = /^i18n(?:\.[A-Za-z0-9_$-]+)+$/.test(path) ? resolvePath2(path, scope) : void 0;
+      if (nested && i18nValue === void 0 && /^[A-Za-z_$][\w$.[\]-]*$/.test(path) && resolvePath2(path, scope) === void 0) {
         return match;
       }
-      const resolved = valueToString(i18nValue === void 0 ? evaluateExpression(expr, scope) : i18nValue);
+      const resolved = valueToString2(i18nValue === void 0 ? evaluateExpression2(expr, scope) : i18nValue);
       return resolved.includes("{") && resolved.includes("}") ? interpolate(resolved, scope, true) : resolved;
     }).replace(new RegExp(OPEN, "g"), "{").replace(new RegExp(CLOSE, "g"), "}");
   }
@@ -13322,7 +15979,7 @@ var __RuneWeb = (() => {
   }
 
   // src/scope.ts
-  function splitPathSegments(expr) {
+  function splitPathSegments2(expr) {
     const str = String(expr || "").replace(/\[\]([a-zA-Z_$][\w$]*)/g, "[].(it.$1 == $1)");
     const segments = [];
     let current = "";
@@ -14589,14 +17246,14 @@ var __RuneWeb = (() => {
     jsonValue(value);
     return value;
   }
-  function utf8(value) {
+  function utf82(value) {
     return new TextEncoder().encode(value).buffer;
   }
   function name(value) {
-    check(typeof value === "string" && value.length > 0 && utf8(value).byteLength <= 256 && !value.includes("\0"), "invalid name (1..256 UTF-8 bytes required)");
+    check(typeof value === "string" && value.length > 0 && utf82(value).byteLength <= 256 && !value.includes("\0"), "invalid name (1..256 UTF-8 bytes required)");
   }
   function key(value) {
-    check(typeof value === "string" && utf8(value).byteLength <= 4096, "key exceeds 4096 bytes");
+    check(typeof value === "string" && utf82(value).byteLength <= 4096, "key exceeds 4096 bytes");
   }
   function cursor(value) {
     check(typeof value === "string" && /^\d+$/.test(value), "invalid cursor");
@@ -14699,7 +17356,7 @@ var __RuneWeb = (() => {
     parent[property] = numericAdd(parent[property], by);
     return { value: box.value, changed: parent[property] };
   }
-  function validate(packet) {
+  function validate2(packet) {
     const fields = {
       get: ["collection", "key"],
       get_many: ["collection", "keys"],
@@ -14712,7 +17369,7 @@ var __RuneWeb = (() => {
       batch: ["operations"]
     };
     check(packet && typeof packet === "object" && own(fields, packet.op), "unknown storage operation");
-    for (const field of Object.keys(packet)) check(field === "op" || fields[packet.op].includes(field), `unknown packet field: ${field}`);
+    for (const field2 of Object.keys(packet)) check(field2 === "op" || fields[packet.op].includes(field2), `unknown packet field: ${field2}`);
     if (["get", "get_many", "scan", "put", "delete", "increment"].includes(packet.op)) name(packet.collection);
     if (["get", "put", "delete", "increment"].includes(packet.op)) key(packet.key);
     if (packet.op === "get_many") {
@@ -14747,7 +17404,7 @@ var __RuneWeb = (() => {
       check(Array.isArray(packet.operations) && packet.operations.length > 0 && packet.operations.length <= 256, "batch requires 1..256 mutations");
       for (const op of packet.operations) {
         check(["put", "delete", "increment", "append"].includes(op.op), "batch accepts only mutations");
-        validate(op);
+        validate2(op);
       }
     }
   }
@@ -14784,7 +17441,7 @@ var __RuneWeb = (() => {
     const records = () => tx.objectStore("records");
     const events = () => tx.objectStore("events");
     const meta = () => tx.objectStore("meta");
-    const recordKey = (op) => [op.collection, utf8(op.key)];
+    const recordKey = (op) => [op.collection, utf82(op.key)];
     try {
       let result;
       if (packet.op === "get") {
@@ -14794,14 +17451,14 @@ var __RuneWeb = (() => {
         result = [];
         let size = 3;
         for (const key2 of packet.keys) {
-          const value = await request(records().get([packet.collection, utf8(key2)]));
+          const value = await request(records().get([packet.collection, utf82(key2)]));
           size += value?.length ?? 1;
           check(size <= MAX_PAGE, "get_many response exceeds 4 MiB");
           result.push(value == null ? null : unpack(value));
         }
       } else if (packet.op === "scan") {
         const prefix = packet.prefix ?? "", start = packet.after ?? prefix;
-        const resultPage = await page(records(), IDBKeyRange.lowerBound([packet.collection, utf8(start)], packet.after != null), (k) => {
+        const resultPage = await page(records(), IDBKeyRange.lowerBound([packet.collection, utf82(start)], packet.after != null), (k) => {
           const [collection, key2] = k;
           return collection === packet.collection && new TextDecoder().decode(key2).startsWith(prefix);
         }, packet.limit ?? 100);
@@ -14896,7 +17553,7 @@ var __RuneWeb = (() => {
     const bytes = encode2(packet);
     check(bytes.length <= MAX_PACKET, "packet exceeds 8 MiB");
     packet = decode2(bytes);
-    validate(packet);
+    validate2(packet);
     check(!restricted || eventsOnly(packet), "vect-event accepts only event operations");
     if (config.mode === "remote") {
       check(config.endpoint, "remote datasource requires endpoint");
@@ -15010,8 +17667,8 @@ var __RuneWeb = (() => {
   function handleInvert(statement, locals) {
     if (!statement.startsWith("invert ")) return void 0;
     const path = statement.slice(7).trim();
-    const current = Boolean(evaluateExpression(path, buildScope(locals)));
-    assignPath(path, !current, locals);
+    const current = Boolean(evaluateExpression2(path, buildScope(locals)));
+    assignPath2(path, !current, locals);
     return !current;
   }
   var invertCommand = {
@@ -15030,7 +17687,7 @@ var __RuneWeb = (() => {
       if (tokens2[1] != "by") return void 0;
       const path2 = tokens2[0];
       const valueExpression = tokens2[2];
-      const value = evaluateExpression(valueExpression, buildScope(locals));
+      const value = evaluateExpression2(valueExpression, buildScope(locals));
       return incrementBy(path2, Number(value), locals);
     }
     if (!statement.endsWith("++")) return void 0;
@@ -15038,12 +17695,12 @@ var __RuneWeb = (() => {
     return incrementBy(path, 1, locals);
   }
   function incrementBy(path, value, locals) {
-    let evaled = evaluateExpression(path, buildScope(locals));
+    let evaled = evaluateExpression2(path, buildScope(locals));
     if (evaled === path) evaled = 0;
     let current = Number(evaled);
     if (isNaN(current)) current = 0;
     const newValue = current + value;
-    assignPath(path, newValue, locals);
+    assignPath2(path, newValue, locals);
     return newValue;
   }
   var incrementCommand = {
@@ -15063,7 +17720,7 @@ var __RuneWeb = (() => {
       if (tokens2[1] != "by") return void 0;
       const path2 = tokens2[0];
       const valueExpression = tokens2[2];
-      const value = evaluateExpression(valueExpression, buildScope(locals));
+      const value = evaluateExpression2(valueExpression, buildScope(locals));
       return decrementBy(path2, Number(value), locals);
     }
     if (!statement.endsWith("--")) return void 0;
@@ -15071,12 +17728,12 @@ var __RuneWeb = (() => {
     return decrementBy(path, 1, locals);
   }
   function decrementBy(path, value, locals) {
-    let evaled = evaluateExpression(path, buildScope(locals));
+    let evaled = evaluateExpression2(path, buildScope(locals));
     if (evaled === path) evaled = 0;
     let current = Number(evaled);
     if (isNaN(current)) current = 0;
     const newValue = current - value;
-    assignPath(path, newValue, locals);
+    assignPath2(path, newValue, locals);
     return newValue;
   }
   var decrementCommand = {
@@ -15094,19 +17751,19 @@ var __RuneWeb = (() => {
     if (tokens2.length < 3) return void 0;
     const targetPath = tokens2[1];
     if (tokens2.length === 3) {
-      const val = evaluateExpression(tokens2[2], buildScope(locals));
-      assignPath(targetPath, val, locals);
+      const val = evaluateExpression2(tokens2[2], buildScope(locals));
+      assignPath2(targetPath, val, locals);
       return true;
     }
     const aExpr = tokens2[2];
     const bExpr = tokens2[3];
-    const aValue = evaluateExpression(aExpr, buildScope(locals));
-    const bValue = evaluateExpression(bExpr, buildScope(locals));
-    const current = evaluateExpression(targetPath, buildScope(locals));
+    const aValue = evaluateExpression2(aExpr, buildScope(locals));
+    const bValue = evaluateExpression2(bExpr, buildScope(locals));
+    const current = evaluateExpression2(targetPath, buildScope(locals));
     if (current === aValue) {
-      assignPath(targetPath, bValue, locals);
+      assignPath2(targetPath, bValue, locals);
     } else {
-      assignPath(targetPath, aValue, locals);
+      assignPath2(targetPath, aValue, locals);
     }
     return true;
   }
@@ -15136,11 +17793,11 @@ var __RuneWeb = (() => {
     if (tokens2.length < 3) return void 0;
     const targetPath = tokens2[1];
     const valueExpr = tokens2.slice(2).join(" ");
-    const collection = evaluateExpression(targetPath, buildScope(locals));
+    const collection = evaluateExpression2(targetPath, buildScope(locals));
     if (!Array.isArray(collection)) return void 0;
-    const value = evaluateExpression(valueExpr, buildScope(locals));
+    const value = evaluateExpression2(valueExpr, buildScope(locals));
     collection.push(value);
-    assignPath(targetPath, collection, locals);
+    assignPath2(targetPath, collection, locals);
     return true;
   }
   var pushCommand = {
@@ -15156,11 +17813,11 @@ var __RuneWeb = (() => {
     const rest = statement.slice(4).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const arr = evaluateExpression(pathPart, buildScope(locals));
+    const arr = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(arr) || arr.length === 0) return void 0;
     const maxVal = Math.max(...arr.map((v) => Number(v)));
     if (varPart) {
-      assignPath(varPart, maxVal, locals);
+      assignPath2(varPart, maxVal, locals);
     }
     return maxVal;
   }
@@ -15177,11 +17834,11 @@ var __RuneWeb = (() => {
     const rest = statement.slice(4).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const arr = evaluateExpression(pathPart, buildScope(locals));
+    const arr = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(arr) || arr.length === 0) return void 0;
     const minVal = Math.min(...arr.map((v) => Number(v)));
     if (varPart) {
-      assignPath(varPart, minVal, locals);
+      assignPath2(varPart, minVal, locals);
     }
     return minVal;
   }
@@ -15219,11 +17876,11 @@ var __RuneWeb = (() => {
     const rest = statement.slice(7).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const arr = evaluateExpression(pathPart, buildScope(locals));
+    const arr = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(arr)) return void 0;
     const uniq = Array.from(new Set(arr));
     if (varPart) {
-      assignPath(varPart, uniq, locals);
+      assignPath2(varPart, uniq, locals);
     }
     return uniq;
   }
@@ -15240,11 +17897,11 @@ var __RuneWeb = (() => {
     const rest = statement.slice(4).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const arr = evaluateExpression(pathPart, buildScope(locals));
+    const arr = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(arr)) return void 0;
     const total = arr.reduce((acc, cur) => acc + Number(cur), 0);
     if (varPart) {
-      assignPath(varPart, total, locals);
+      assignPath2(varPart, total, locals);
     }
     return total;
   }
@@ -15269,7 +17926,7 @@ var __RuneWeb = (() => {
       }
       const rand = Math.floor(Math.random() * (max - min + 1)) + min;
       if (varName) {
-        assignPath(varName, rand, locals);
+        assignPath2(varName, rand, locals);
       }
       return rand;
     }
@@ -15277,7 +17934,7 @@ var __RuneWeb = (() => {
     if (parts.length >= 1) {
       const pathExpr = parts.slice(0, asIndex).join(" ");
       const varName = parts[asIndex + 1];
-      const arr = evaluateExpression(pathExpr, buildScope(locals));
+      const arr = evaluateExpression2(pathExpr, buildScope(locals));
       if (!Array.isArray(arr)) return void 0;
       const shuffled2 = arr.slice();
       for (let i = shuffled2.length - 1; i > 0; i--) {
@@ -15285,7 +17942,7 @@ var __RuneWeb = (() => {
         [shuffled2[i], shuffled2[j]] = [shuffled2[j], shuffled2[i]];
       }
       if (varName) {
-        assignPath(varName, shuffled2, locals);
+        assignPath2(varName, shuffled2, locals);
       }
       return shuffled2;
     }
@@ -15304,7 +17961,7 @@ var __RuneWeb = (() => {
     const rest = statement.slice(6).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const value = evaluateExpression(pathPart, buildScope(locals));
+    const value = evaluateExpression2(pathPart, buildScope(locals));
     let count;
     if (Array.isArray(value)) {
       count = value.length;
@@ -15314,7 +17971,7 @@ var __RuneWeb = (() => {
       count = 0;
     }
     if (varPart) {
-      assignPath(varPart, count, locals);
+      assignPath2(varPart, count, locals);
     }
     return count;
   }
@@ -15331,7 +17988,7 @@ var __RuneWeb = (() => {
     const rest = statement.slice(8).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const value = evaluateExpression(pathPart, buildScope(locals));
+    const value = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(value)) return void 0;
     const flatten = (arr) => {
       const out = [];
@@ -15346,7 +18003,7 @@ var __RuneWeb = (() => {
     };
     const flat = flatten(value);
     if (varPart) {
-      assignPath(varPart, flat, locals);
+      assignPath2(varPart, flat, locals);
     }
     return flat;
   }
@@ -15363,12 +18020,12 @@ var __RuneWeb = (() => {
     const rest = statement.slice(4).trim();
     const [pathPart, varPart] = rest.split(/\s+as\s+/);
     if (!pathPart) return void 0;
-    const arr = evaluateExpression(pathPart, buildScope(locals));
+    const arr = evaluateExpression2(pathPart, buildScope(locals));
     if (!Array.isArray(arr) || arr.length === 0) return void 0;
     const total = arr.reduce((acc, cur) => acc + Number(cur), 0);
     const avg = total / arr.length;
     if (varPart) {
-      assignPath(varPart, avg, locals);
+      assignPath2(varPart, avg, locals);
     }
     return avg;
   }
@@ -15393,10 +18050,10 @@ var __RuneWeb = (() => {
       dest = match[2].trim();
     }
     if (!src) return void 0;
-    const value = evaluateExpression(src, buildScope(locals));
+    const value = evaluateExpression2(src, buildScope(locals));
     const copy = JSON.parse(JSON.stringify(value));
     if (dest) {
-      assignPath(dest, copy, locals);
+      assignPath2(dest, copy, locals);
     }
     return copy;
   }
@@ -15411,7 +18068,7 @@ var __RuneWeb = (() => {
   function handleParseJson(statement, locals) {
     const match = statement.trim().match(/^parse-json\s+(.+)$/);
     if (!match) return void 0;
-    const source = evaluateExpression(match[1], buildScope(locals, statement));
+    const source = evaluateExpression2(match[1], buildScope(locals, statement));
     if (typeof source !== "string") throw new Error("parse-json: expected a string");
     try {
       return JSON.parse(source);
@@ -15462,17 +18119,17 @@ var __RuneWeb = (() => {
   function parseRequestOptions(value) {
     if (!isObject(value)) throw new FetchError("fetch: options must be an object");
     const options = { ...DEFAULT_FETCH_LIMITS };
-    const boundedInteger = (item, field, max) => {
+    const boundedInteger = (item, field2, max) => {
       if (typeof item === "number" && Number.isInteger(item) && item >= 1 && item <= max) return item;
-      throw new FetchError(`fetch: ${field} must be an integer from 1 to ${max}`);
+      throw new FetchError(`fetch: ${field2} must be an integer from 1 to ${max}`);
     };
-    for (const [field, item] of Object.entries(value)) {
-      switch (field) {
+    for (const [field2, item] of Object.entries(value)) {
+      switch (field2) {
         case "timeout_ms":
-          options.timeoutMs = boundedInteger(item, field, 6e4);
+          options.timeoutMs = boundedInteger(item, field2, 6e4);
           break;
         case "max_body_bytes":
-          options.maxBodyBytes = boundedInteger(item, field, 8 * 1024 * 1024);
+          options.maxBodyBytes = boundedInteger(item, field2, 8 * 1024 * 1024);
           break;
         case "redirect":
           if (item !== "follow" && item !== "error") throw new FetchError("fetch: redirect must be follow or error");
@@ -15496,7 +18153,7 @@ var __RuneWeb = (() => {
           break;
         }
         default:
-          throw new FetchError(`fetch: unknown option ${field}`);
+          throw new FetchError(`fetch: unknown option ${field2}`);
       }
     }
     if (options.headers) {
@@ -15614,8 +18271,8 @@ var __RuneWeb = (() => {
     const options = request2.match(/\s+options\s+([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)$/);
     const url = options ? request2.slice(0, options.index) : request2;
     const scope = buildScope(locals, request2);
-    const config = options ? parseRequestOptions(evaluateExpression(options[1], scope)) : void 0;
-    return (kind === "fetch" ? runFetch : runFetchJson)(evaluateExpression(url, scope), config);
+    const config = options ? parseRequestOptions(evaluateExpression2(options[1], scope)) : void 0;
+    return (kind === "fetch" ? runFetch : runFetchJson)(evaluateExpression2(url, scope), config);
   }
   function reportFetchFailure(error, onError, locals) {
     const message = error instanceof Error ? error.message : String(error);
@@ -15813,7 +18470,7 @@ var __RuneWeb = (() => {
     if (whenIndex === -1) return statement;
     const conditionExpr = statement.slice(whenIndex + 6).trim();
     const commandPart = statement.slice(0, whenIndex).trim();
-    const condResult = Boolean(evaluateExpression(conditionExpr, buildScope(locals)));
+    const condResult = Boolean(evaluateExpression2(conditionExpr, buildScope(locals)));
     return condResult ? commandPart : null;
   }
   function handleBuiltin(statement, locals) {
@@ -19165,8 +21822,8 @@ var __RuneWeb = (() => {
   }
 
   // src/statement.ts
-  function assignPath(pathExpr, value, locals) {
-    const segments = splitPathSegments(pathExpr);
+  function assignPath2(pathExpr, value, locals) {
+    const segments = splitPathSegments2(pathExpr);
     if (!segments.length) return;
     const baseKey = segments[0];
     if (!ctx().logicState && moduleState(baseKey)) throw new Error(`Module state is read-only outside its actions: ${baseKey}`);
@@ -19199,7 +21856,7 @@ var __RuneWeb = (() => {
         const condition = segment.slice(4, -1);
         const match = current.find((item) => {
           const innerScope = Object.assign({}, scopeValue2, { it: item });
-          return Boolean(evaluateExpression(condition, innerScope, 0));
+          return Boolean(evaluateExpression2(condition, innerScope, 0));
         });
         if (match !== void 0) {
           current = match;
@@ -19207,8 +21864,8 @@ var __RuneWeb = (() => {
         } else return;
       } else if (segment.startsWith("[") && segment.endsWith("]")) {
         const innerExpr = segment.slice(1, -1);
-        const lookup = evaluateExpression(innerExpr, scopeValue2, 0);
-        const key2 = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+        const lookup = evaluateExpression2(innerExpr, scopeValue2, 0);
+        const key2 = Array.isArray(current) ? Number(lookup) : valueToString2(lookup);
         if (current[key2] === void 0) {
           current[key2] = {};
         }
@@ -19228,7 +21885,7 @@ var __RuneWeb = (() => {
       const condition = finalRawKey.slice(4, -1);
       const index2 = current.findIndex((item) => {
         const innerScope = Object.assign({}, scopeValue, { it: item });
-        return Boolean(evaluateExpression(condition, innerScope, 0));
+        return Boolean(evaluateExpression2(condition, innerScope, 0));
       });
       if (index2 !== -1) {
         current[index2] = value;
@@ -19237,8 +21894,8 @@ var __RuneWeb = (() => {
       return;
     } else if (finalRawKey.startsWith("[") && finalRawKey.endsWith("]")) {
       const innerExpr = finalRawKey.slice(1, -1);
-      const lookup = evaluateExpression(innerExpr, scopeValue, 0);
-      const finalKey = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+      const lookup = evaluateExpression2(innerExpr, scopeValue, 0);
+      const finalKey = Array.isArray(current) ? Number(lookup) : valueToString2(lookup);
       if (current && typeof current === "object" && "__type" in current && (finalKey === "id" || finalKey === "__type")) throw new Error(`Entity identity is immutable: ${finalKey}`);
       current[finalKey] = value;
       entitiesChanged(current);
@@ -19249,7 +21906,7 @@ var __RuneWeb = (() => {
     }
   }
   function deletePath(pathExpr, locals) {
-    const segments = splitPathSegments(pathExpr);
+    const segments = splitPathSegments2(pathExpr);
     if (!segments.length) return;
     const baseKey = segments[0];
     if (!ctx().logicState && moduleState(baseKey)) throw new Error(`Module state is read-only outside its actions: ${baseKey}`);
@@ -19277,7 +21934,7 @@ var __RuneWeb = (() => {
         const condition = segment.slice(4, -1);
         const match = current.find((item) => {
           const innerScope = Object.assign({}, scopeValue2, { it: item });
-          return Boolean(evaluateExpression(condition, innerScope, 0));
+          return Boolean(evaluateExpression2(condition, innerScope, 0));
         });
         if (match !== void 0) {
           current = match;
@@ -19285,8 +21942,8 @@ var __RuneWeb = (() => {
         } else return;
       } else if (segment.startsWith("[") && segment.endsWith("]")) {
         const innerExpr = segment.slice(1, -1);
-        const lookup = evaluateExpression(innerExpr, scopeValue2, 0);
-        const key2 = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+        const lookup = evaluateExpression2(innerExpr, scopeValue2, 0);
+        const key2 = Array.isArray(current) ? Number(lookup) : valueToString2(lookup);
         if (current[key2] === void 0) return;
         current = current[key2];
       } else {
@@ -19302,7 +21959,7 @@ var __RuneWeb = (() => {
       const condition = finalRawKey.slice(4, -1);
       const index2 = current.findIndex((item) => {
         const innerScope = Object.assign({}, scopeValue, { it: item });
-        return Boolean(evaluateExpression(condition, innerScope, 0));
+        return Boolean(evaluateExpression2(condition, innerScope, 0));
       });
       if (index2 !== -1) {
         current.splice(index2, 1);
@@ -19310,8 +21967,8 @@ var __RuneWeb = (() => {
       }
     } else if (finalRawKey.startsWith("[") && finalRawKey.endsWith("]")) {
       const innerExpr = finalRawKey.slice(1, -1);
-      const lookup = evaluateExpression(innerExpr, scopeValue, 0);
-      const finalKey = Array.isArray(current) ? Number(lookup) : valueToString(lookup);
+      const lookup = evaluateExpression2(innerExpr, scopeValue, 0);
+      const finalKey = Array.isArray(current) ? Number(lookup) : valueToString2(lookup);
       if (current && typeof current === "object" && "__type" in current && (finalKey === "id" || finalKey === "__type")) throw new Error(`Entity identity is immutable: ${finalKey}`);
       if (Array.isArray(current) && typeof finalKey === "number") {
         current.splice(finalKey, 1);
@@ -19345,7 +22002,7 @@ var __RuneWeb = (() => {
       if (!match[1].includes(".") && !Object.prototype.hasOwnProperty.call(ctx().actionDefinitions, callableName(match[1], "action"))) {
         throw new Error(`Unknown Rune-Web action: ${rest}`);
       }
-      const args = match[2] ? splitTopLevel(match[2], ",").map((arg) => evaluateExpression(arg, buildScope(locals, trimmed))) : [];
+      const args = match[2] ? splitTopLevel2(match[2], ",").map((arg) => evaluateExpression2(arg, buildScope(locals, trimmed))) : [];
       ctx().app.invokeAction(match[1], args, locals);
       return true;
     }
@@ -19354,26 +22011,26 @@ var __RuneWeb = (() => {
       let argVal = void 0;
       if (trimmed.startsWith("sound.play(") && trimmed.endsWith(")")) {
         const inner = trimmed.slice(11, -1);
-        const parts = splitTopLevel(inner, ",");
-        soundName = String(evaluateExpression(parts[0], buildScope(locals, trimmed)) || "");
+        const parts = splitTopLevel2(inner, ",");
+        soundName = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)) || "");
         if (parts.length > 1) {
-          argVal = evaluateExpression(parts[1], buildScope(locals, trimmed));
+          argVal = evaluateExpression2(parts[1], buildScope(locals, trimmed));
         }
       } else if (trimmed.startsWith("play_sound(") && trimmed.endsWith(")")) {
         const inner = trimmed.slice(11, -1);
-        const parts = splitTopLevel(inner, ",");
-        soundName = String(evaluateExpression(parts[0], buildScope(locals, trimmed)) || "");
+        const parts = splitTopLevel2(inner, ",");
+        soundName = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)) || "");
         if (parts.length > 1) {
-          argVal = evaluateExpression(parts[1], buildScope(locals, trimmed));
+          argVal = evaluateExpression2(parts[1], buildScope(locals, trimmed));
         }
       } else if (trimmed.startsWith("sound.play ")) {
-        soundName = String(evaluateExpression(trimmed.slice(11), buildScope(locals, trimmed)) || "");
+        soundName = String(evaluateExpression2(trimmed.slice(11), buildScope(locals, trimmed)) || "");
       } else if (trimmed.startsWith("sound.")) {
         soundName = trimmed.slice(6).trim();
       } else {
-        soundName = String(evaluateExpression(trimmed.slice(6), buildScope(locals, trimmed)) || "");
+        soundName = String(evaluateExpression2(trimmed.slice(6), buildScope(locals, trimmed)) || "");
       }
-      soundName = normalizeLiteral(soundName);
+      soundName = normalizeLiteral2(soundName);
       playSound(soundName, argVal);
       return true;
     }
@@ -19392,26 +22049,26 @@ var __RuneWeb = (() => {
       }
       if (trimmed.startsWith("music.tempo =") || trimmed.startsWith("music.tempo=")) {
         const expr = trimmed.slice(trimmed.indexOf("=") + 1).trim();
-        const val = Number(evaluateExpression(expr, buildScope(locals, trimmed)));
+        const val = Number(evaluateExpression2(expr, buildScope(locals, trimmed)));
         if (!isNaN(val)) setMusicTempo(val);
         return true;
       }
       if (trimmed.startsWith("music.volume =") || trimmed.startsWith("music.volume=")) {
         const expr = trimmed.slice(trimmed.indexOf("=") + 1).trim();
-        const val = Number(evaluateExpression(expr, buildScope(locals, trimmed)));
+        const val = Number(evaluateExpression2(expr, buildScope(locals, trimmed)));
         if (!isNaN(val)) setMusicVolume(val);
         return true;
       }
       if (trimmed.startsWith("music.compose(") || trimmed.startsWith("music.register(")) {
         const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-        const parts = splitTopLevel(inner, ",");
+        const parts = splitTopLevel2(inner, ",");
         if (parts.length >= 4) {
-          const name2 = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-          const tempo = Number(evaluateExpression(parts[1], buildScope(locals, trimmed))) || 128;
-          const lead = String(evaluateExpression(parts[2], buildScope(locals, trimmed)));
-          const bass = String(evaluateExpression(parts[3], buildScope(locals, trimmed)));
-          const drums = parts.length > 4 ? String(evaluateExpression(parts[4], buildScope(locals, trimmed))) : "";
-          const timeSig = parts.length > 5 ? String(evaluateExpression(parts[5], buildScope(locals, trimmed))) : "4/4";
+          const name2 = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+          const tempo = Number(evaluateExpression2(parts[1], buildScope(locals, trimmed))) || 128;
+          const lead = String(evaluateExpression2(parts[2], buildScope(locals, trimmed)));
+          const bass = String(evaluateExpression2(parts[3], buildScope(locals, trimmed)));
+          const drums = parts.length > 4 ? String(evaluateExpression2(parts[4], buildScope(locals, trimmed))) : "";
+          const timeSig = parts.length > 5 ? String(evaluateExpression2(parts[5], buildScope(locals, trimmed))) : "4/4";
           const state = ctx().app.state;
           const songBars = Number(state.bars) || 4;
           const locked = state.studio_fixed_bars === true;
@@ -19438,10 +22095,10 @@ var __RuneWeb = (() => {
       }
       if (trimmed.startsWith("music.compose_song(") || trimmed.startsWith("music.register_song(")) {
         const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-        const parts = splitTopLevel(inner, ",");
+        const parts = splitTopLevel2(inner, ",");
         if (parts.length >= 2) {
-          const name2 = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-          const songConfig = evaluateExpression(parts[1], buildScope(locals, trimmed));
+          const name2 = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+          const songConfig = evaluateExpression2(parts[1], buildScope(locals, trimmed));
           if (songConfig && typeof songConfig === "object") {
             registerMusic({
               [name2]: songConfig
@@ -19455,17 +22112,17 @@ var __RuneWeb = (() => {
         let startBeat;
         let fadeSeconds;
         if ((trimmed.startsWith("music.play(") || trimmed.startsWith("play_music(")) && trimmed.endsWith(")")) {
-          const [name2, beat, fade] = splitTopLevel(trimmed.slice(trimmed.indexOf("(") + 1, -1), ",");
+          const [name2, beat, fade] = splitTopLevel2(trimmed.slice(trimmed.indexOf("(") + 1, -1), ",");
           const scope = buildScope(locals, trimmed);
-          trackName = String(evaluateExpression(name2, scope) || "");
-          if (beat !== void 0) startBeat = Number(evaluateExpression(beat, scope));
-          if (fade !== void 0) fadeSeconds = Number(evaluateExpression(fade, scope));
+          trackName = String(evaluateExpression2(name2, scope) || "");
+          if (beat !== void 0) startBeat = Number(evaluateExpression2(beat, scope));
+          if (fade !== void 0) fadeSeconds = Number(evaluateExpression2(fade, scope));
         } else if (trimmed.startsWith("music.play ")) {
-          trackName = String(evaluateExpression(trimmed.slice(11), buildScope(locals, trimmed)) || "");
+          trackName = String(evaluateExpression2(trimmed.slice(11), buildScope(locals, trimmed)) || "");
         } else if (trimmed.startsWith("music ")) {
-          trackName = String(evaluateExpression(trimmed.slice(6), buildScope(locals, trimmed)) || "");
+          trackName = String(evaluateExpression2(trimmed.slice(6), buildScope(locals, trimmed)) || "");
         }
-        trackName = normalizeLiteral(trackName);
+        trackName = normalizeLiteral2(trackName);
         if (trackName) {
           if (fadeSeconds !== void 0) playMusic(trackName, startBeat, fadeSeconds);
           else if (startBeat === void 0) playMusic(trackName);
@@ -19486,7 +22143,7 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.select_step(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(18, -1);
-      const id = Number(evaluateExpression(inner, buildScope(locals, trimmed)));
+      const id = Number(evaluateExpression2(inner, buildScope(locals, trimmed)));
       const state = ctx().app?.state;
       if (state) {
         state.selected_step_id = id;
@@ -19527,8 +22184,8 @@ var __RuneWeb = (() => {
       const state = ctx().app.state;
       if (state.studio_fixed_bars === true) {
         const scope = buildScope(locals, trimmed);
-        const args = splitTopLevel(trimmed.slice("music.edit_steps(".length, -1), ",");
-        const [kind, first, second] = args.map((arg) => evaluateExpression(arg, scope));
+        const args = splitTopLevel2(trimmed.slice("music.edit_steps(".length, -1), ",");
+        const [kind, first, second] = args.map((arg) => evaluateExpression2(arg, scope));
         editStudioSequence(state, String(kind), first, second);
       }
       return true;
@@ -19558,7 +22215,7 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.delete_step(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(18, -1);
-      const id = Number(evaluateExpression(inner, buildScope(locals, trimmed)));
+      const id = Number(evaluateExpression2(inner, buildScope(locals, trimmed)));
       const state = ctx().app?.state;
       if (state) {
         const voice = String(state.active_voice || "lead");
@@ -19581,9 +22238,9 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.stretch_step(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(19, -1);
-      const parts = splitTopLevel(inner, ",");
-      const id = Number(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-      const delta = parts.length > 1 ? Number(evaluateExpression(parts[1], buildScope(locals, trimmed))) : 1;
+      const parts = splitTopLevel2(inner, ",");
+      const id = Number(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+      const delta = parts.length > 1 ? Number(evaluateExpression2(parts[1], buildScope(locals, trimmed))) : 1;
       const state = ctx().app?.state;
       if (state) {
         const voice = String(state.active_voice || "lead");
@@ -19623,9 +22280,9 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.stack_chord_note(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(23, -1);
-      const parts = splitTopLevel(inner, ",");
-      const note = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-      const dur = parts[1] ? String(evaluateExpression(parts[1], buildScope(locals, trimmed))) : ":8";
+      const parts = splitTopLevel2(inner, ",");
+      const note = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+      const dur = parts[1] ? String(evaluateExpression2(parts[1], buildScope(locals, trimmed))) : ":8";
       const state = ctx().app?.state;
       if (state) {
         const voice = String(state.active_voice || "lead");
@@ -19677,7 +22334,7 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.duplicate_bar(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(20, -1);
-      const barNum = Number(evaluateExpression(inner, buildScope(locals, trimmed))) || 1;
+      const barNum = Number(evaluateExpression2(inner, buildScope(locals, trimmed))) || 1;
       const state = ctx().app?.state;
       if (state) {
         const voice = String(state.active_voice || "lead");
@@ -19700,7 +22357,7 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("music.delete_bar(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(17, -1);
-      const barNum = Number(evaluateExpression(inner, buildScope(locals, trimmed))) || 1;
+      const barNum = Number(evaluateExpression2(inner, buildScope(locals, trimmed))) || 1;
       const state = ctx().app?.state;
       if (state) {
         const voice = String(state.active_voice || "lead");
@@ -19723,20 +22380,20 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("pixel3d.draw(") && trimmed.endsWith(")")) {
       const scope = buildScope(locals, trimmed);
-      const parts = splitTopLevel(trimmed.slice("pixel3d.draw(".length, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice("pixel3d.draw(".length, -1), ",");
       if (parts.length >= 2) {
-        const viewId = String(evaluateExpression(parts[0], scope) ?? "main");
-        const scene = evaluateExpression(parts[1], scope);
+        const viewId = String(evaluateExpression2(parts[0], scope) ?? "main");
+        const scene = evaluateExpression2(parts[1], scope);
         drawPixel3DView(viewId, scene);
       }
       return true;
     }
     if (trimmed.startsWith("storage.set(") || trimmed.startsWith("storage.save(") || trimmed.startsWith("local_storage.set(") || trimmed.startsWith("localStorage.set(")) {
       const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-      const parts = splitTopLevel(inner, ",");
+      const parts = splitTopLevel2(inner, ",");
       if (parts.length >= 2) {
-        const key2 = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-        const val = evaluateExpression(parts[1], buildScope(locals, trimmed));
+        const key2 = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+        const val = evaluateExpression2(parts[1], buildScope(locals, trimmed));
         const serialized = typeof val === "string" ? val : JSON.stringify(val);
         setStorageItem(key2, serialized);
       }
@@ -19744,10 +22401,10 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("storage.set ") || trimmed.startsWith("storage.save ")) {
       const rest = trimmed.slice(12).trim();
-      const parts = splitTopLevel(rest, ",");
+      const parts = splitTopLevel2(rest, ",");
       if (parts.length >= 2) {
-        const key2 = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-        const val = evaluateExpression(parts[1], buildScope(locals, trimmed));
+        const key2 = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+        const val = evaluateExpression2(parts[1], buildScope(locals, trimmed));
         const serialized = typeof val === "string" ? val : JSON.stringify(val);
         setStorageItem(key2, serialized);
       }
@@ -19755,7 +22412,7 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("storage.remove(") || trimmed.startsWith("storage.delete(") || trimmed.startsWith("local_storage.remove(")) {
       const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-      const key2 = String(evaluateExpression(inner, buildScope(locals, trimmed)));
+      const key2 = String(evaluateExpression2(inner, buildScope(locals, trimmed)));
       removeStorageItem(key2);
       return true;
     }
@@ -19765,27 +22422,27 @@ var __RuneWeb = (() => {
     }
     if (trimmed.startsWith("download(") && trimmed.endsWith(")")) {
       const inner = trimmed.slice(9, -1);
-      const parts = splitTopLevel(inner, ",");
+      const parts = splitTopLevel2(inner, ",");
       if (parts.length >= 2) {
-        const filename = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-        const content = String(evaluateExpression(parts[1], buildScope(locals, trimmed)));
+        const filename = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+        const content = String(evaluateExpression2(parts[1], buildScope(locals, trimmed)));
         downloadText(filename, content);
       }
       return true;
     }
     if (trimmed.startsWith("download ")) {
       const rest = trimmed.slice(9).trim();
-      const parts = splitTopLevel(rest, ",");
+      const parts = splitTopLevel2(rest, ",");
       if (parts.length >= 2) {
-        const filename = String(evaluateExpression(parts[0], buildScope(locals, trimmed)));
-        const content = String(evaluateExpression(parts[1], buildScope(locals, trimmed)));
+        const filename = String(evaluateExpression2(parts[0], buildScope(locals, trimmed)));
+        const content = String(evaluateExpression2(parts[1], buildScope(locals, trimmed)));
         downloadText(filename, content);
       }
       return true;
     }
     if ((trimmed.startsWith("clipboard.copy(") || trimmed.startsWith("copy(")) && trimmed.endsWith(")")) {
       const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-      const text = String(evaluateExpression(inner, buildScope(locals, trimmed)));
+      const text = String(evaluateExpression2(inner, buildScope(locals, trimmed)));
       copyText(text);
       return true;
     }
@@ -19842,7 +22499,7 @@ var __RuneWeb = (() => {
       const method = emitterMatch[2];
       const cfg = ctx().emitters[name2] || {};
       const scope = buildScope(locals, trimmed);
-      const existing = evaluateExpression(name2, scope);
+      const existing = evaluateExpression2(name2, scope);
       const current = Array.isArray(existing) ? existing : [];
       if (method === "step") {
         if (current.length === 0) return true;
@@ -19865,19 +22522,19 @@ var __RuneWeb = (() => {
           p.life = life2;
           surviving.push(p);
         }
-        assignPath(name2, surviving, locals);
+        assignPath2(name2, surviving, locals);
         return true;
       }
-      const parts = emitterMatch[3].trim() ? splitTopLevel(emitterMatch[3], ",") : [];
+      const parts = emitterMatch[3].trim() ? splitTopLevel2(emitterMatch[3], ",") : [];
       if (parts.length < 2) {
         console.warn(`[rune-web] ${name2}.burst(x, y, [count, color, speed]) needs at least x and y`);
         return true;
       }
-      const arg = (i) => parts.length > i ? evaluateExpression(parts[i], scope) : void 0;
+      const arg = (i) => parts.length > i ? evaluateExpression2(parts[i], scope) : void 0;
       const xVal = Math.round(Number(arg(0) || 0) * 10) / 10;
       const yVal = Math.round(Number(arg(1) || 0) * 10) / 10;
       const countVal = Number(arg(2) ?? cfg.count ?? 8);
-      const colorVal = arg(3) !== void 0 ? valueToString(arg(3)) : cfg.color ?? "#ffffff";
+      const colorVal = arg(3) !== void 0 ? valueToString2(arg(3)) : cfg.color ?? "#ffffff";
       const speedVal = Number(arg(4) ?? cfg.speed ?? 7);
       const life = cfg.life ?? 14;
       const maxParticles = cfg.max !== void 0 ? Number(cfg.max) : 36;
@@ -19900,7 +22557,7 @@ var __RuneWeb = (() => {
       }
       const combined = rawCurrent.concat(newParticles);
       const capped = combined.length > maxParticles ? combined.slice(combined.length - maxParticles) : combined;
-      assignPath(name2, capped, locals);
+      assignPath2(name2, capped, locals);
       return true;
     }
     const restoreMatch = trimmed.match(/^(?:restore|reset)\s+([a-zA-Z0-9_.[\]'"]+)$/) || trimmed.match(/^([a-zA-Z0-9_.[\]'"]+)\.(?:restore|reset)\(\)$/);
@@ -19908,10 +22565,10 @@ var __RuneWeb = (() => {
       const targetPath = restoreMatch[1].trim();
       const initial = ctx().initialState;
       if (initial && Object.prototype.hasOwnProperty.call(initial, targetPath)) {
-        assignPath(targetPath, JSON.parse(JSON.stringify(initial[targetPath])), locals);
+        assignPath2(targetPath, JSON.parse(JSON.stringify(initial[targetPath])), locals);
         return true;
       }
-      const targetVal = evaluateExpression(targetPath, buildScope(locals, trimmed));
+      const targetVal = evaluateExpression2(targetPath, buildScope(locals, trimmed));
       if (Array.isArray(targetVal)) {
         for (const item of targetVal) {
           if (item && typeof item === "object") {
@@ -19926,7 +22583,7 @@ var __RuneWeb = (() => {
             }
           }
         }
-        assignPath(targetPath, targetVal, locals);
+        assignPath2(targetPath, targetVal, locals);
         return true;
       } else if (targetVal && typeof targetVal === "object") {
         const item = targetVal;
@@ -19938,7 +22595,7 @@ var __RuneWeb = (() => {
         if ("alive" in item) {
           item.alive = true;
         }
-        assignPath(targetPath, item, locals);
+        assignPath2(targetPath, item, locals);
         return true;
       }
       return true;
@@ -19948,14 +22605,14 @@ var __RuneWeb = (() => {
       const left = compoundMatch[1].trim();
       const op = compoundMatch[2];
       const right = compoundMatch[3].trim();
-      const rightVal = evaluateExpression(right, buildScope(locals, trimmed));
-      const leftVal = evaluateExpression(left, buildScope(locals, trimmed));
+      const rightVal = evaluateExpression2(right, buildScope(locals, trimmed));
+      const leftVal = evaluateExpression2(left, buildScope(locals, trimmed));
       let newVal;
       if (op === "+") {
         if (typeof leftVal === "number" && typeof rightVal === "number") {
           newVal = leftVal + rightVal;
         } else {
-          newVal = `${valueToString(leftVal)}${valueToString(rightVal)}`;
+          newVal = `${valueToString2(leftVal)}${valueToString2(rightVal)}`;
         }
       } else if (op === "-") {
         newVal = Number(leftVal) - Number(rightVal);
@@ -19964,7 +22621,7 @@ var __RuneWeb = (() => {
       } else if (op === "/") {
         newVal = Number(leftVal) / Number(rightVal);
       }
-      assignPath(left, newVal, locals);
+      assignPath2(left, newVal, locals);
       return true;
     }
     const historyStmt = trimmed.match(/^history\.(checkpoint|push|undo|redo|clear)(?:\(([\s\S]*)\)|\s+([\s\S]*))?$/);
@@ -19974,7 +22631,7 @@ var __RuneWeb = (() => {
       if (!hist) return true;
       const cmd = historyStmt[1];
       const rawArgs = (historyStmt[2] ?? historyStmt[3] ?? "").trim();
-      const evalArgs = rawArgs ? splitTopLevel(rawArgs, ",").map((a) => evaluateExpression(a.trim(), buildScope(locals, trimmed))) : [];
+      const evalArgs = rawArgs ? splitTopLevel2(rawArgs, ",").map((a) => evaluateExpression2(a.trim(), buildScope(locals, trimmed))) : [];
       if (cmd === "checkpoint") {
         const keys = Array.isArray(evalArgs[0]) ? evalArgs[0].map(String) : [];
         const maxCap = evalArgs[1] !== void 0 ? Number(evalArgs[1]) : 50;
@@ -20008,7 +22665,7 @@ var __RuneWeb = (() => {
           const hist = ctx().history;
           const fn = histRhs[1];
           const rawA = histRhs[2].trim();
-          const aVals = rawA ? splitTopLevel(rawA, ",").map((a) => evaluateExpression(a.trim(), buildScope(locals, trimmed))) : [];
+          const aVals = rawA ? splitTopLevel2(rawA, ",").map((a) => evaluateExpression2(a.trim(), buildScope(locals, trimmed))) : [];
           let result = null;
           if (fn === "capture") {
             const keys = Array.isArray(aVals[0]) ? aVals[0].map(String) : [];
@@ -20019,7 +22676,7 @@ var __RuneWeb = (() => {
             result = hist.redo(ctx().app.state);
           }
           if (left !== rawLeft) locals[left] = result;
-          else assignPath(left, result, locals);
+          else assignPath2(left, result, locals);
           return true;
         }
         const builtinVal = handleBuiltin(right, locals);
@@ -20029,9 +22686,9 @@ var __RuneWeb = (() => {
         if (builtinVal == NO_ACTION) {
           return true;
         }
-        const value = builtinVal !== void 0 ? builtinVal : evaluateExpression(right, buildScope(locals, trimmed));
+        const value = builtinVal !== void 0 ? builtinVal : evaluateExpression2(right, buildScope(locals, trimmed));
         if (left !== rawLeft) locals[left] = value;
-        else assignPath(left, value, locals);
+        else assignPath2(left, value, locals);
         return true;
       }
     }
@@ -20046,11 +22703,11 @@ var __RuneWeb = (() => {
     if (pushMatch) {
       const path = pushMatch[1].trim();
       const arg = pushMatch[2].trim();
-      const collection = evaluateExpression(path, buildScope(locals, trimmed));
+      const collection = evaluateExpression2(path, buildScope(locals, trimmed));
       if (Array.isArray(collection)) {
-        const val = evaluateExpression(arg, buildScope(locals, trimmed));
+        const val = evaluateExpression2(arg, buildScope(locals, trimmed));
         collection.push(val);
-        assignPath(path, collection, locals);
+        assignPath2(path, collection, locals);
       }
       return true;
     }
@@ -20059,8 +22716,8 @@ var __RuneWeb = (() => {
       const funcName = trimmed.slice(0, parenIndex).trim();
       const argsStr = trimmed.slice(parenIndex + 1, -1);
       if (funcName === "window.__runeWebEmit") {
-        const args = argsStr ? splitTopLevel(argsStr, ",").map(
-          (arg) => evaluateExpression(arg, buildScope(locals, trimmed))
+        const args = argsStr ? splitTopLevel2(argsStr, ",").map(
+          (arg) => evaluateExpression2(arg, buildScope(locals, trimmed))
         ) : [];
         const emitFn = getWindowProp("__runeWebEmit");
         if (emitFn && typeof emitFn === "function") {
@@ -20076,8 +22733,8 @@ var __RuneWeb = (() => {
     runFetchAssignment(pending, locals).then(
       (value) => withContext(context, () => {
         try {
-          assignPath(pending.target, value, locals);
-          executeSteps(rest, locals);
+          assignPath2(pending.target, value, locals);
+          executeSteps2(rest, locals);
         } catch (error) {
           console.error(error);
         }
@@ -20088,28 +22745,28 @@ var __RuneWeb = (() => {
   }
   function executeHelperSteps(steps, locals) {
     const box = { returned: false, value: void 0 };
-    executeSteps(steps, locals, true, box);
+    executeSteps2(steps, locals, true, box);
     return box.value;
   }
-  function executeSteps(steps, locals, nested = false, returnBox) {
+  function executeSteps2(steps, locals, nested = false, returnBox) {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
       if (Object.prototype.hasOwnProperty.call(step, "Statement")) {
         const stmt = String(step.Statement || "").trim();
         if (returnBox && (stmt === "return" || stmt.startsWith("return "))) {
           returnBox.returned = true;
-          returnBox.value = stmt === "return" ? void 0 : evaluateExpression(stmt.slice(7).trim(), buildScope(locals, stmt));
+          returnBox.value = stmt === "return" ? void 0 : evaluateExpression2(stmt.slice(7).trim(), buildScope(locals, stmt));
           return false;
         }
         const storage = storageAssignment(step.Statement);
         if (storage) {
           if (nested) throw new Error("Storage I/O must be a top-level action step");
           const context = ctx();
-          const packet = evaluateExpression(storage.packet, buildScope(locals, step.Statement));
+          const packet = evaluateExpression2(storage.packet, buildScope(locals, step.Statement));
           requestDataSource(storage.source, packet, { kind: storage.kind }).then(
             (result) => withContext(context, () => {
-              assignPath(storage.target, result, locals);
-              executeSteps(steps.slice(i + 1), locals);
+              assignPath2(storage.target, result, locals);
+              executeSteps2(steps.slice(i + 1), locals);
               context.app.render();
             }),
             (error) => withContext(context, () => {
@@ -20134,29 +22791,29 @@ var __RuneWeb = (() => {
       if (Object.prototype.hasOwnProperty.call(step, "Conditional")) {
         const conditional = step.Conditional;
         if (Boolean(
-          evaluateExpression(
+          evaluateExpression2(
             conditional.condition,
             buildScope(locals, conditional.condition)
           )
         )) {
-          if (!executeSteps(conditional.steps || [], locals, true, returnBox)) return false;
+          if (!executeSteps2(conditional.steps || [], locals, true, returnBox)) return false;
         } else {
           let branchTaken = false;
           for (const branch of conditional.else_branches || []) {
-            if (Boolean(evaluateExpression(branch.condition, buildScope(locals, branch.condition)))) {
+            if (Boolean(evaluateExpression2(branch.condition, buildScope(locals, branch.condition)))) {
               branchTaken = true;
-              if (!executeSteps(branch.steps || [], locals, true, returnBox)) return false;
+              if (!executeSteps2(branch.steps || [], locals, true, returnBox)) return false;
               break;
             }
           }
           if (!branchTaken && conditional.else_steps && conditional.else_steps.length > 0) {
-            if (!executeSteps(conditional.else_steps, locals, true, returnBox)) return false;
+            if (!executeSteps2(conditional.else_steps, locals, true, returnBox)) return false;
           }
         }
       }
       if (Object.prototype.hasOwnProperty.call(step, "Match")) {
         const matchStep = step.Match;
-        const targetVal = evaluateExpression(
+        const targetVal = evaluateExpression2(
           matchStep.expression,
           buildScope(locals, matchStep.expression)
         );
@@ -20166,12 +22823,12 @@ var __RuneWeb = (() => {
           if (pat === "else" || pat === "_" || pat === "default" || pat === "*") {
             matched = true;
           } else {
-            const parts = splitTopLevel(pat, ",");
+            const parts = splitTopLevel2(pat, ",");
             for (const p of parts) {
               const trimmedP = p.trim();
               let caseVal;
               try {
-                caseVal = evaluateExpression(trimmedP, buildScope(locals, trimmedP));
+                caseVal = evaluateExpression2(trimmedP, buildScope(locals, trimmedP));
               } catch {
                 caseVal = trimmedP;
               }
@@ -20182,14 +22839,14 @@ var __RuneWeb = (() => {
             }
           }
           if (matched) {
-            if (!executeSteps(c.steps || [], locals, true, returnBox)) return false;
+            if (!executeSteps2(c.steps || [], locals, true, returnBox)) return false;
             break;
           }
         }
       }
       if (Object.prototype.hasOwnProperty.call(step, "ForLoop")) {
         const loop = step.ForLoop;
-        const collection = evaluateExpression(
+        const collection = evaluateExpression2(
           loop.collection,
           buildScope(locals, loop.collection)
         );
@@ -20204,7 +22861,7 @@ var __RuneWeb = (() => {
             if (loop.index_name) {
               childLocals[loop.index_name] = i2;
             }
-            const cont = executeSteps(loop.steps || [], childLocals, true, returnBox);
+            const cont = executeSteps2(loop.steps || [], childLocals, true, returnBox);
             for (const key2 of Object.keys(locals)) {
               if (key2 !== loop.item_name && key2 !== loop.index_name) {
                 locals[key2] = childLocals[key2];
@@ -20658,7 +23315,7 @@ var __RuneWeb = (() => {
   }
 
   // src/expression.ts
-  var MAX_DEPTH = 64;
+  var MAX_DEPTH2 = 64;
   var voxelFunctions = {
     voxel_world: (width, height, depth, materials, options) => voxelWorld(width, height, depth, materials, options),
     side_level: (fg, bg, options) => sideLevel(fg, bg, options),
@@ -20683,7 +23340,7 @@ var __RuneWeb = (() => {
     voxel_get: [4, 4],
     voxel_fill: [4, 4]
   };
-  function tryParseLiteral(expr, scope) {
+  function tryParseLiteral2(expr, scope) {
     const trimmed = String(expr || "").trim();
     if (trimmed === "") return void 0;
     if (trimmed === "true") return true;
@@ -20698,7 +23355,7 @@ var __RuneWeb = (() => {
         } catch (_) {
         }
       }
-      return normalizeLiteral(trimmed);
+      return normalizeLiteral2(trimmed);
     }
     if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
       try {
@@ -20713,8 +23370,8 @@ var __RuneWeb = (() => {
     }
     return void 0;
   }
-  function resolvePath(expr, scope) {
-    const segments = splitPathSegments(expr);
+  function resolvePath2(expr, scope) {
+    const segments = splitPathSegments2(expr);
     if (!segments.length) return void 0;
     let current = scope[segments[0]];
     if (current === void 0) return void 0;
@@ -20727,27 +23384,27 @@ var __RuneWeb = (() => {
         const condition = segment.slice(4, -1);
         const match = current.find((item) => {
           const innerScope = Object.assign({}, scope, { it: item });
-          return Boolean(evaluateExpression(condition, innerScope, 0));
+          return Boolean(evaluateExpression2(condition, innerScope, 0));
         });
         if (match !== void 0) current = match;
         else return void 0;
       } else if (segment.startsWith("[") && segment.endsWith("]")) {
         const innerExpr = segment.slice(1, -1);
-        const lookup = evaluateExpression(innerExpr, scope, 0);
-        current = current[valueToString(lookup)];
+        const lookup = evaluateExpression2(innerExpr, scope, 0);
+        current = current[valueToString2(lookup)];
       } else {
         current = current[segment];
       }
     }
     return current;
   }
-  function resolveValue(expr, scope) {
-    const literal = tryParseLiteral(expr, scope);
+  function resolveValue2(expr, scope) {
+    const literal = tryParseLiteral2(expr, scope);
     if (literal !== void 0) return literal;
-    const pathValue = resolvePath(expr, scope);
+    const pathValue = resolvePath2(expr, scope);
     if (pathValue !== void 0) return pathValue;
     if (expr.includes(".") || expr.includes("[")) return void 0;
-    return normalizeLiteral(expr);
+    return normalizeLiteral2(expr);
   }
   var entityConstructionDepth = 0;
   function parseHelperCall(expr) {
@@ -20788,7 +23445,7 @@ var __RuneWeb = (() => {
       if (singleCall) {
         return {
           name: callableName(parenMatch[1], "helper"),
-          args: parenMatch[2] ? splitTopLevel(parenMatch[2], ",") : []
+          args: parenMatch[2] ? splitTopLevel2(parenMatch[2], ",") : []
         };
       }
     }
@@ -20819,12 +23476,12 @@ var __RuneWeb = (() => {
       for (const key2 of Object.keys(fields)) {
         if (!Object.prototype.hasOwnProperty.call(helper.entity, key2)) throw new Error(`Unknown ${name2} field: ${key2}`);
       }
-      if (entityConstructionDepth >= MAX_DEPTH) throw new Error(`Entity composition is too deep or cyclic: ${name2}`);
+      if (entityConstructionDepth >= MAX_DEPTH2) throw new Error(`Entity composition is too deep or cyclic: ${name2}`);
       entityConstructionDepth++;
       try {
         const value = { id: args[0], __type: name2 };
         for (const [key2, expression] of Object.entries(helper.entity)) {
-          value[key2] = Object.prototype.hasOwnProperty.call(fields, key2) ? Reflect.get(fields, key2) : evaluateExpression(expression, { id: args[0] }, depth + 1);
+          value[key2] = Object.prototype.hasOwnProperty.call(fields, key2) ? Reflect.get(fields, key2) : evaluateExpression2(expression, { id: args[0] }, depth + 1);
         }
         return value;
       } finally {
@@ -20842,7 +23499,7 @@ var __RuneWeb = (() => {
       for (const line of helper.body || []) {
         const trimmed = String(line || "").trim();
         if (trimmed.startsWith("return ")) {
-          return evaluateExpression(
+          return evaluateExpression2(
             trimmed.slice(7),
             buildScope(helperLocals),
             depth
@@ -20858,7 +23515,7 @@ var __RuneWeb = (() => {
   var nextHelperContextId = 1;
   var MAX_CACHE_SIZE = 8192;
   function compilePath(expr) {
-    const segments = splitPathSegments(expr);
+    const segments = splitPathSegments2(expr);
     if (!segments.length) return () => void 0;
     if (segments.length === 1 && !segments[0].includes("[")) {
       const key2 = segments[0];
@@ -20914,7 +23571,7 @@ var __RuneWeb = (() => {
         return (current, scope) => {
           if (current === null || current === void 0) return void 0;
           const lookup = inner(scope);
-          return current[valueToString(lookup)];
+          return current[valueToString2(lookup)];
         };
       }
       return (current) => {
@@ -20934,9 +23591,9 @@ var __RuneWeb = (() => {
   function compileResolveValue(expr) {
     const trimmed = expr.trim();
     if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-      return (scope) => resolveValue(trimmed, scope);
+      return (scope) => resolveValue2(trimmed, scope);
     }
-    const literal = tryParseLiteral(trimmed);
+    const literal = tryParseLiteral2(trimmed);
     if (literal !== void 0) {
       return () => literal;
     }
@@ -20944,7 +23601,7 @@ var __RuneWeb = (() => {
       const pathFn = compilePath(trimmed);
       return (scope) => pathFn(scope);
     }
-    const fallback = normalizeLiteral(trimmed);
+    const fallback = normalizeLiteral2(trimmed);
     return (scope) => {
       if (scope && scope[trimmed] !== void 0) {
         return scope[trimmed];
@@ -20953,7 +23610,7 @@ var __RuneWeb = (() => {
     };
   }
   function compileExpression(expr, depth = 0) {
-    if (depth > MAX_DEPTH) return () => void 0;
+    if (depth > MAX_DEPTH2) return () => void 0;
     const nextDepth = depth + 1;
     let trimmed = String(expr || "").trim();
     if (!trimmed) return () => void 0;
@@ -20967,7 +23624,7 @@ var __RuneWeb = (() => {
     if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(trimmed)) {
       const pathFn = compilePath(trimmed);
       if (!trimmed.includes(".") && !trimmed.includes("[")) {
-        const fallback = normalizeLiteral(trimmed);
+        const fallback = normalizeLiteral2(trimmed);
         return (scope) => {
           const val = pathFn(scope);
           return val !== void 0 ? val : fallback;
@@ -21039,7 +23696,7 @@ var __RuneWeb = (() => {
     }
     for (const [name2, fn] of Object.entries(voxelFunctions)) {
       if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
-        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
+        const parts = splitTopLevel2(trimmed.slice(name2.length + 1, -1), ",");
         const [required, maximum] = voxelArity[name2];
         if (parts.length < required || parts.length > maximum) throw new Error(`${name2} needs ${required}-${maximum} arguments`);
         const args = parts.map((part) => compileExpression(part, nextDepth));
@@ -21051,7 +23708,7 @@ var __RuneWeb = (() => {
       return (scope) => mapSpawn(String(name2(scope)));
     }
     if (trimmed.startsWith("collide(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(8, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(8, -1), ",");
       if (parts.length >= 2) {
         const cA = compileExpression(parts[0], nextDepth);
         const cB = compileExpression(parts[1], nextDepth);
@@ -21070,7 +23727,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("clamp(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(6, -1), ",");
       if (parts.length === 3) {
         const cV = compileExpression(parts[0], nextDepth);
         const cMin = compileExpression(parts[1], nextDepth);
@@ -21104,7 +23761,7 @@ var __RuneWeb = (() => {
       return (scope) => Math.cos(Number(cVal(scope)) * Math.PI / 180);
     }
     if (trimmed.startsWith("atan2(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(6, -1), ",");
       if (parts.length === 2) {
         const cDy = compileExpression(parts[0], nextDepth);
         const cDx = compileExpression(parts[1], nextDepth);
@@ -21118,7 +23775,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("distance(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(9, -1), ",");
       if (parts.length === 2) {
         const cA = compileExpression(parts[0], nextDepth);
         const cB = compileExpression(parts[1], nextDepth);
@@ -21145,7 +23802,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("angle_to(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(9, -1), ",");
       if (parts.length === 2) {
         const cA = compileExpression(parts[0], nextDepth);
         const cB = compileExpression(parts[1], nextDepth);
@@ -21162,7 +23819,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("slide(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(6, -1), ",");
       if (parts.length >= 4) {
         const cPx = compileExpression(parts[0], nextDepth);
         const cPy = compileExpression(parts[1], nextDepth);
@@ -21180,7 +23837,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("sees(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(5, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(5, -1), ",");
       if (parts.length === 2) {
         const cA = compileExpression(parts[0], nextDepth);
         const cB = compileExpression(parts[1], nextDepth);
@@ -21206,7 +23863,7 @@ var __RuneWeb = (() => {
       }
     }
     if (trimmed.startsWith("random(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(7, -1), ",");
+      const parts = splitTopLevel2(trimmed.slice(7, -1), ",");
       if (parts.length >= 2) {
         const cMin = compileExpression(parts[0], nextDepth);
         const cMax = compileExpression(parts[1], nextDepth);
@@ -21220,7 +23877,7 @@ var __RuneWeb = (() => {
     }
     for (const name2 of ["shuffle", "pick"]) {
       if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
-        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
+        const parts = splitTopLevel2(trimmed.slice(name2.length + 1, -1), ",");
         const cValues = compileExpression(parts[0], nextDepth);
         const cSeed = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
         return (scope) => {
@@ -21236,11 +23893,11 @@ var __RuneWeb = (() => {
       return (scope) => encodeURIComponent(String(value(scope) ?? ""));
     }
     if (trimmed.startsWith("min(") && trimmed.endsWith(")")) {
-      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
+      const cParts = splitTopLevel2(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
       return (scope) => Math.min(...cParts.map((fn) => Number(fn(scope))));
     }
     if (trimmed.startsWith("max(") && trimmed.endsWith(")")) {
-      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
+      const cParts = splitTopLevel2(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
       return (scope) => Math.max(...cParts.map((fn) => Number(fn(scope))));
     }
     if (trimmed.startsWith("storage.get(") || trimmed.startsWith("local_storage.get(") || trimmed.startsWith("localStorage.get(")) {
@@ -21248,7 +23905,7 @@ var __RuneWeb = (() => {
       const callPart = trimmed.slice(0, callEnd + 1);
       const trailingProp = trimmed.slice(callEnd + 1).trim();
       const inner = callPart.slice(callPart.indexOf("(") + 1, -1);
-      const parts = splitTopLevel(inner, ",");
+      const parts = splitTopLevel2(inner, ",");
       const cKey = compileExpression(parts[0], nextDepth);
       const cDef = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
       return (scope) => {
@@ -21293,10 +23950,10 @@ var __RuneWeb = (() => {
         return (scope) => {
           const collection = cReceiver(scope);
           if (!Array.isArray(collection)) return void 0;
-          const player = valueToString(cArg(scope));
+          const player = valueToString2(cArg(scope));
           return collection.reduce(
             (acc, cell, i) => {
-              return valueToString(cell) === player ? acc | 1 << i : acc;
+              return valueToString2(cell) === player ? acc | 1 << i : acc;
             },
             0
           );
@@ -21340,26 +23997,26 @@ var __RuneWeb = (() => {
         return result;
       };
     }
-    if (includesTopLevel(trimmed, " ? ")) {
-      const parts = splitTopLevel(trimmed, " ? ");
+    if (includesTopLevel2(trimmed, " ? ")) {
+      const parts = splitTopLevel2(trimmed, " ? ");
       const condition = parts[0];
       const rest = parts.slice(1).join(" ? ");
-      if (includesTopLevel(rest, " : ")) {
-        const colonParts = splitTopLevel(rest, " : ");
+      if (includesTopLevel2(rest, " : ")) {
+        const colonParts = splitTopLevel2(rest, " : ");
         const cCond = compileExpression(condition, nextDepth);
         const cTrue = compileExpression(colonParts[0], nextDepth);
         const cFalse = compileExpression(colonParts.slice(1).join(" : "), nextDepth);
         return (scope) => Boolean(cCond(scope)) ? cTrue(scope) : cFalse(scope);
       }
     }
-    if (includesTopLevel(trimmed, " ?? ")) {
-      const parts = splitTopLevel(trimmed, " ?? ");
+    if (includesTopLevel2(trimmed, " ?? ")) {
+      const parts = splitTopLevel2(trimmed, " ?? ");
       const leftRaw = parts[0].trim();
       const cLeft = compileExpression(leftRaw, nextDepth);
       const cRight = compileExpression(parts.slice(1).join(" ?? "), nextDepth);
       return (scope) => {
         let left = cLeft(scope);
-        if (typeof left === "string" && left === leftRaw && resolvePath(leftRaw, scope) === void 0 && tryParseLiteral(leftRaw, scope) === void 0) {
+        if (typeof left === "string" && left === leftRaw && resolvePath2(leftRaw, scope) === void 0 && tryParseLiteral2(leftRaw, scope) === void 0) {
           left = void 0;
         }
         if (left !== void 0 && left !== null && left !== "") {
@@ -21368,69 +24025,69 @@ var __RuneWeb = (() => {
         return cRight(scope);
       };
     }
-    if (includesTopLevel(trimmed, " or ")) {
-      const cParts = splitTopLevel(trimmed, " or ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " or ")) {
+      const cParts = splitTopLevel2(trimmed, " or ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.some((fn) => Boolean(fn(scope)));
     }
-    if (includesTopLevel(trimmed, " || ")) {
-      const cParts = splitTopLevel(trimmed, " || ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " || ")) {
+      const cParts = splitTopLevel2(trimmed, " || ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.some((fn) => Boolean(fn(scope)));
     }
-    if (includesTopLevel(trimmed, " and ")) {
-      const cParts = splitTopLevel(trimmed, " and ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " and ")) {
+      const cParts = splitTopLevel2(trimmed, " and ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.every((fn) => Boolean(fn(scope)));
     }
-    if (includesTopLevel(trimmed, " && ")) {
-      const cParts = splitTopLevel(trimmed, " && ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " && ")) {
+      const cParts = splitTopLevel2(trimmed, " && ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.every((fn) => Boolean(fn(scope)));
     }
-    if (includesTopLevel(trimmed, " != ")) {
-      const [left, right] = splitTopLevel(trimmed, " != ");
+    if (includesTopLevel2(trimmed, " != ")) {
+      const [left, right] = splitTopLevel2(trimmed, " != ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
-      return (scope) => valueToString(cL(scope)) !== valueToString(cR(scope));
+      return (scope) => valueToString2(cL(scope)) !== valueToString2(cR(scope));
     }
-    if (includesTopLevel(trimmed, " == ")) {
-      const [left, right] = splitTopLevel(trimmed, " == ");
+    if (includesTopLevel2(trimmed, " == ")) {
+      const [left, right] = splitTopLevel2(trimmed, " == ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
-      return (scope) => valueToString(cL(scope)) === valueToString(cR(scope));
+      return (scope) => valueToString2(cL(scope)) === valueToString2(cR(scope));
     }
-    if (includesTopLevel(trimmed, " >= ")) {
-      const [left, right] = splitTopLevel(trimmed, " >= ");
+    if (includesTopLevel2(trimmed, " >= ")) {
+      const [left, right] = splitTopLevel2(trimmed, " >= ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
       return (scope) => cL(scope) >= cR(scope);
     }
-    if (includesTopLevel(trimmed, " <= ")) {
-      const [left, right] = splitTopLevel(trimmed, " <= ");
+    if (includesTopLevel2(trimmed, " <= ")) {
+      const [left, right] = splitTopLevel2(trimmed, " <= ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
       return (scope) => cL(scope) <= cR(scope);
     }
-    if (includesTopLevel(trimmed, " > ")) {
-      const [left, right] = splitTopLevel(trimmed, " > ");
+    if (includesTopLevel2(trimmed, " > ")) {
+      const [left, right] = splitTopLevel2(trimmed, " > ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
       return (scope) => cL(scope) > cR(scope);
     }
-    if (includesTopLevel(trimmed, " < ")) {
-      const [left, right] = splitTopLevel(trimmed, " < ");
+    if (includesTopLevel2(trimmed, " < ")) {
+      const [left, right] = splitTopLevel2(trimmed, " < ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
       return (scope) => cL(scope) < cR(scope);
     }
-    if (includesTopLevel(trimmed, " + ")) {
-      const cParts = splitTopLevel(trimmed, " + ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " + ")) {
+      const cParts = splitTopLevel2(trimmed, " + ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.reduce((acc, fn, index2) => {
         const value = fn(scope);
         if (index2 === 0) return value;
         if (typeof acc === "number" && typeof value === "number") return acc + value;
-        return `${valueToString(acc)}${valueToString(value)}`;
+        return `${valueToString2(acc)}${valueToString2(value)}`;
       }, void 0);
     }
-    if (includesTopLevel(trimmed, " - ")) {
-      const parts = splitTopLevel(trimmed, " - ");
+    if (includesTopLevel2(trimmed, " - ")) {
+      const parts = splitTopLevel2(trimmed, " - ");
       const cFirst = compileExpression(parts[0], nextDepth);
       const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
       return (scope) => {
@@ -21438,15 +24095,15 @@ var __RuneWeb = (() => {
         return cRest.reduce((acc, fn) => acc - Number(fn(scope)), first);
       };
     }
-    if (includesTopLevel(trimmed, " * ")) {
-      const cParts = splitTopLevel(trimmed, " * ").map((p) => compileExpression(p, nextDepth));
+    if (includesTopLevel2(trimmed, " * ")) {
+      const cParts = splitTopLevel2(trimmed, " * ").map((p) => compileExpression(p, nextDepth));
       return (scope) => cParts.reduce((acc, fn, idx) => {
         const val = Number(fn(scope));
         return idx === 0 ? val : acc * val;
       }, 1);
     }
-    if (includesTopLevel(trimmed, " / ")) {
-      const parts = splitTopLevel(trimmed, " / ");
+    if (includesTopLevel2(trimmed, " / ")) {
+      const parts = splitTopLevel2(trimmed, " / ");
       const cFirst = compileExpression(parts[0], nextDepth);
       const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
       return (scope) => {
@@ -21454,8 +24111,8 @@ var __RuneWeb = (() => {
         return cRest.reduce((acc, fn) => acc / Number(fn(scope)), first);
       };
     }
-    if (includesTopLevel(trimmed, " % ")) {
-      const parts = splitTopLevel(trimmed, " % ");
+    if (includesTopLevel2(trimmed, " % ")) {
+      const parts = splitTopLevel2(trimmed, " % ");
       const cFirst = compileExpression(parts[0], nextDepth);
       const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
       return (scope) => {
@@ -21469,9 +24126,9 @@ var __RuneWeb = (() => {
       const cL = compileExpression(tokens2[2], nextDepth);
       const cR = compileExpression(tokens2[3], nextDepth);
       return (scope) => {
-        const current = valueToString(cCurr(scope));
-        const left = valueToString(cL(scope));
-        const right = valueToString(cR(scope));
+        const current = valueToString2(cCurr(scope));
+        const left = valueToString2(cL(scope));
+        const right = valueToString2(cR(scope));
         return current === left ? right : left;
       };
     }
@@ -21479,11 +24136,11 @@ var __RuneWeb = (() => {
       const cColl = compileExpression(trimmed.slice(5), nextDepth);
       return (scope) => {
         const collection = cColl(scope);
-        return Array.isArray(collection) && collection.every((item) => valueToString(item) !== "");
+        return Array.isArray(collection) && collection.every((item) => valueToString2(item) !== "");
       };
     }
-    if (includesTopLevel(trimmed, " & ")) {
-      const [left, right] = splitTopLevel(trimmed, " & ");
+    if (includesTopLevel2(trimmed, " & ")) {
+      const [left, right] = splitTopLevel2(trimmed, " & ");
       const cL = compileExpression(left, nextDepth);
       const cR = compileExpression(right, nextDepth);
       return (scope) => cL(scope) & cR(scope);
@@ -21503,8 +24160,8 @@ var __RuneWeb = (() => {
     }
     return compileResolveValue(trimmed);
   }
-  function evaluateExpression(expr, scope, depth) {
-    if ((depth || 0) > MAX_DEPTH) return void 0;
+  function evaluateExpression2(expr, scope, depth) {
+    if ((depth || 0) > MAX_DEPTH2) return void 0;
     const trimmed = String(expr || "").trim();
     if (!trimmed) return void 0;
     const context = currentContext();
@@ -21588,7 +24245,7 @@ var __RuneWeb = (() => {
     context.runningWatchers = true;
     try {
       for (const w of triggered) {
-        executeSteps(w.steps || [], {});
+        executeSteps2(w.steps || [], {});
       }
     } finally {
       context.runningWatchers = false;
@@ -21614,13 +24271,13 @@ var __RuneWeb = (() => {
         for (const [name2, def] of Object.entries(
           context.derivedDefinitions
         )) {
-          const sourceValue = resolveValue(def.source, baseScope);
-          const sourceKey = valueToString(sourceValue);
+          const sourceValue = resolveValue2(def.source, baseScope);
+          const sourceKey = valueToString2(sourceValue);
           let resolved = void 0;
           for (const currentCase of def.cases || []) {
-            const matcher = normalizeLiteral(currentCase.matcher);
+            const matcher = normalizeLiteral2(currentCase.matcher);
             if (matcher === "_" || matcher === sourceKey) {
-              resolved = evaluateExpression(
+              resolved = evaluateExpression2(
                 currentCase.value,
                 buildScope({})
               );
@@ -21631,7 +24288,7 @@ var __RuneWeb = (() => {
         }
         for (const comp of context.computedDefinitions || []) {
           try {
-            this.derived[comp.name] = evaluateExpression(comp.expression, buildScope({}));
+            this.derived[comp.name] = evaluateExpression2(comp.expression, buildScope({}));
           } catch {
             this.derived[comp.name] = void 0;
           }
@@ -21646,7 +24303,7 @@ var __RuneWeb = (() => {
         if (def?.scope?.startsWith("@") && def.scope === context.logicOwner) receiver = context.logicState;
         if (!def && name2.includes(".")) {
           const dot = name2.lastIndexOf(".");
-          const value = evaluateExpression(name2.slice(0, dot), buildScope(locals || {}));
+          const value = evaluateExpression2(name2.slice(0, dot), buildScope(locals || {}));
           if (value && typeof value === "object" && !Array.isArray(value)) {
             receiver = value;
             const type = receiver.__type;
@@ -21671,7 +24328,7 @@ var __RuneWeb = (() => {
         }
         context.actionDepth = depth + 1;
         try {
-          inLogicScope(name2, def, receiver, () => executeSteps(def.steps || [], scopedLocals));
+          inLogicScope(name2, def, receiver, () => executeSteps2(def.steps || [], scopedLocals));
         } finally {
           context.actionDepth = depth;
         }
@@ -21698,7 +24355,7 @@ var __RuneWeb = (() => {
     if (node.Element) {
       const element = node.Element;
       if (element.for_each) {
-        const collection = evaluateExpression(
+        const collection = evaluateExpression2(
           element.for_each.collection,
           buildScope(locals)
         );
@@ -21718,7 +24375,7 @@ var __RuneWeb = (() => {
     }
     if (node.Loop) {
       const loop = node.Loop;
-      const collection = evaluateExpression(
+      const collection = evaluateExpression2(
         loop.collection,
         buildScope(locals)
       );
@@ -21736,7 +24393,7 @@ var __RuneWeb = (() => {
     if (node.Conditional) {
       const conditional = node.Conditional;
       if (Boolean(
-        evaluateExpression(
+        evaluateExpression2(
           conditional.condition,
           buildScope(locals)
         )
@@ -21744,7 +24401,7 @@ var __RuneWeb = (() => {
         return (conditional.body || []).map((child) => renderNode(child, locals)).join("");
       }
       for (const branch of conditional.else_branches || []) {
-        if (Boolean(evaluateExpression(branch.condition, buildScope(locals)))) {
+        if (Boolean(evaluateExpression2(branch.condition, buildScope(locals)))) {
           return (branch.body || []).map((child) => renderNode(child, locals)).join("");
         }
       }
@@ -21755,9 +24412,9 @@ var __RuneWeb = (() => {
     }
     if (node.Match) {
       const match = node.Match;
-      const value = String(evaluateExpression(match.expression, buildScope(locals)));
+      const value = String(evaluateExpression2(match.expression, buildScope(locals)));
       for (const caseDef of match.cases) {
-        let matcher = normalizeLiteral(caseDef.matcher);
+        let matcher = normalizeLiteral2(caseDef.matcher);
         if (matcher === "_" || matcher === value) {
           return (caseDef.body || []).map((child) => renderNode(child, locals)).join("");
         }
@@ -21774,12 +24431,12 @@ var __RuneWeb = (() => {
         const valStr = String(value ?? "").trim();
         if (valStr.startsWith("{") && valStr.endsWith("}")) {
           const exprStr = valStr.slice(1, -1).trim();
-          childLocals[key2] = evaluateExpression(
+          childLocals[key2] = evaluateExpression2(
             exprStr,
             buildScope(locals)
           );
         } else {
-          const parsed = tryParseLiteral(valStr, buildScope(locals));
+          const parsed = tryParseLiteral2(valStr, buildScope(locals));
           childLocals[key2] = parsed !== void 0 ? parsed : valStr;
         }
       }
@@ -21860,7 +24517,7 @@ var __RuneWeb = (() => {
     for (const [eventName, handler] of eventEntries) {
       attrs += ` data-on-${eventName}="${escapeHtml(interpolate(handler, scope))}"`;
     }
-    const text = textPath !== void 0 ? escapeHtml(valueToString(resolvePath(textPath.trim(), scope))) : element.text ? escapeHtml(interpolate(element.text, scope)) : "";
+    const text = textPath !== void 0 ? escapeHtml(valueToString2(resolvePath2(textPath.trim(), scope))) : element.text ? escapeHtml(interpolate(element.text, scope)) : "";
     const children = (element.children || []).map((child) => renderNode(child, locals)).join("");
     return `<${element.tag}${attrs}>${text}${children}</${element.tag}>`;
   }
@@ -23271,7 +25928,7 @@ svg.leaflet-image-layer.leaflet-interactive path {\r
     if (!trimmed) return null;
     const match = trimmed.match(/^([A-Za-z_][\w.-]*)(?:\((.*)\))?$/);
     if (match) {
-      const args = match[2] ? splitTopLevel(match[2], ",") : [];
+      const args = match[2] ? splitTopLevel2(match[2], ",") : [];
       return { name: match[1], args, raw: trimmed };
     }
     return { name: "", args: [], raw: trimmed };
@@ -23314,7 +25971,7 @@ svg.leaflet-image-layer.leaflet-interactive path {\r
           })
         );
         const args = spec.args.map(
-          (arg) => evaluateExpression(arg, scope)
+          (arg) => evaluateExpression2(arg, scope)
         );
         ctx().app.invokeAction(spec.name, args, locals);
       } else {
@@ -23612,7 +26269,7 @@ svg.leaflet-image-layer.leaflet-interactive path {\r
           const spec = parseHandlerSpec(action);
           if (spec && spec.name) {
             const scope = buildScope({});
-            const args = spec.args.map((arg) => evaluateExpression(arg, scope));
+            const args = spec.args.map((arg) => evaluateExpression2(arg, scope));
             app.invokeAction(spec.name, args);
           } else if (spec && spec.raw) {
             executeStatement(spec.raw, {});

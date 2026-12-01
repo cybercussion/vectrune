@@ -65,7 +65,8 @@ run:
 ## OpenAPI 3.0 & Visual Builder
 
 - `/openapi.json` automatically emits `components.securitySchemes` for all configured `@Authentication` blocks, per-route `security`, `PATCH` request bodies, and `401` / `403` / `429` responses.
-- **Rune API Studio** (`examples/rune-web/api_studio/api_studio.rune`, hosted at `/api-studio/`) provides a pure-`.rune` visual editor and live Auth & Rate-Limit simulator for designing, testing, importing, and exporting REST APIs.
+- **Browser Emulator Parity**: `@vectrune/rune-emulator` (`runtime/rune-emulator/src/engine/auth.ts`, `runtime/rune-emulator/src/rest.ts`) mirrors all 7 auth schemes (including HS256 JWT minting/verification, HMAC-SHA256, Basic `sha256:`, cookies), RBAC/scopes, CORS, and rate limiting synchronously in the browser and is exposed to Rune-Web via `rune.emulate(source, req)` / `rune.emulate_reset()` (`runtime/rune-web/src/emulator.ts`).
+- **Rune API Studio** (`examples/rune-web/api_studio/api_studio.rune`, hosted at `/api-studio/`) executes the live generated `.rune` directly through `rune.emulate(...)` in its **Try It** tester.
 - See `tests/rest_auth_and_rate_limit.rs` and `examples/rune-web/api_studio/api_studio.logic.test.rune` for executable verification.
 
 ### Try the Secure Orders example

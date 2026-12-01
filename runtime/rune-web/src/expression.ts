@@ -1,4 +1,5 @@
 import { compileCoreExpression } from './core_expression';
+import './emulator';
 // ============================================================================
 // Expression evaluation engine
 // ============================================================================
