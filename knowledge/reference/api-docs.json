@@ -94,7 +94,7 @@
             "On macOS or Linux with Homebrew, install the CLI and confirm it is available. Windows binaries and source installation are covered in the developer quickstart.",
             "Releases that bundle offline manuals also install man vectrune for CLI commands and man vectrune-language for language/library details through Homebrew. These manuals match the packaged release; the website may describe newer features."
           ],
-          "command": "brew tap davethomas11/homebrew-vectrune\nbrew install vectrune\nvectrune --version",
+          "command": "brew install davethomas11/vectrune/vectrune\nvectrune --version",
           "links": [
             {
               "route": "developer",

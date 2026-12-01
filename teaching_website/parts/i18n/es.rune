@@ -168,7 +168,7 @@ Quickstart {
     description = "Prueba una solicitud en el navegador, o instala Vectrune y crea una API completa en una carpeta nueva."
     install_title = "Instalar Vectrune"
     homebrew_title = "macOS y Linux - Homebrew"
-    homebrew_cmd = "brew tap davethomas11/homebrew-vectrune\nbrew install vectrune"
+    homebrew_cmd = "brew install davethomas11/vectrune/vectrune"
     verify_with = "Luego verifica la instalación con:"
     verify_cmd = "vectrune --version"
     windows_title = "Windows - descarga de versión"

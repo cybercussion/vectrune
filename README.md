@@ -37,10 +37,11 @@ Vectrune combines a Rust runtime with Rune-Web's JavaScript runtime for interact
 On macOS or Linux with Homebrew:
 
 ```sh
-brew tap davethomas11/homebrew-vectrune
-brew install vectrune
+brew install davethomas11/vectrune/vectrune
 vectrune --version
 ```
+
+On Homebrew 6+, if Homebrew asks you to trust the formula or tap first, run `brew trust --formula davethomas11/vectrune/vectrune` (or `brew trust davethomas11/vectrune`) and retry.
 
 Windows and other platforms: use a [release download](https://github.com/davethomas11/vectrune/releases/latest) or [build from source](#build-from-source).
 
