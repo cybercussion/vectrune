@@ -43,6 +43,7 @@ state:
     sim_token = ""
     sim_api_key = ""
     sim_hmac_valid = true
+    sim_path_params = {}
     sim_body = "{\"id\":\"ord-42\",\"item\":\"Laser Sword\",\"amount\":199}"
     sim_buckets = {}
     sim_last_status = 0
@@ -113,6 +114,8 @@ computed:
     sim_route_method = sim_route != null ? sim_route.method : "GET"
     sim_route_method_cls = "method-" + sim_route_method.toLowerCase()
     sim_route_has_body = sim_route_method == "POST" or sim_route_method == "PUT" or sim_route_method == "PATCH"
+    sim_route_param_rows = build_sim_param_rows(sim_route, sim_path_params)
+    sim_route_has_params = sim_route_param_rows.length > 0
     sim_route_summary = describe_route_policy(sim_route, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
     sim_scheme_obj = auth_schemes.find(a => a.name == sim_auth_mode)
     sim_scheme_type = sim_scheme_obj != null ? sim_scheme_obj.type : "none"

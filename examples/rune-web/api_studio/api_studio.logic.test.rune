@@ -110,9 +110,15 @@ run:
     assert state.sim_last_status == 200
     assert state.sim_last_body == "OK"
     invoke selectSimRoute 2
+    assert derived.sim_route_has_params == true
     invoke runSimRequest
     assert state.sim_last_status == 200
     assert state.sim_last_body contains "\"name\": \"world\""
+    invoke setSimPathParam ["name", "dave"]
+    invoke runSimRequest
+    assert state.sim_last_status == 200
+    assert state.sim_last_body contains "\"name\": \"dave\""
+    assert state.sim_last_curl contains "/hello/dave"
     invoke selectSimRoute 3
     assert derived.sim_route_has_body == true
     invoke runSimRequest

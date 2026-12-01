@@ -52,6 +52,12 @@ view:
                     label .wb-toggle-row:
                         input type=checkbox checked="{sim_hmac_valid}" change="toggleSimHmacValid"
                         span "Valid HMAC-SHA256 body signature (uncheck to simulate tampered payload)"
+                if sim_route_has_params:
+                    div .wb-form-grid:
+                        for p in sim_route_param_rows:
+                            label .wb-field:
+                                span .wb-label "Path Param: {p.name}"
+                                input .wb-input .wb-mono type=text value="{p.value}" data-preserve-draft=true on_input="setSimPathParam(p.name, this.value)"
                 if sim_route_has_body:
                     label .wb-field:
                         span .wb-label "JSON Body ({sim_route_method})"

@@ -9,18 +9,35 @@ func sample_param_value(pname):
         else:
             return "demo-1"
 
-func resolve_sim_path(raw_path):
+func build_sim_param_rows(route, param_map):
+    local out = []
+    if route == null:
+        return out
+    local seen = []
+    local normalized = normalize_api_path(route.path)
+    for seg in normalized.split("/"):
+        if seg.startsWith("{") and seg.endsWith("}") and seg.length > 2:
+            local pname = seg.slice(1, seg.length - 1).trim()
+            if pname != "" and !seen.includes(pname):
+                seen.push(pname)
+                local existing = param_map != null ? param_map[pname] : null
+                local val = (existing != null and ("" + existing) != "") ? ("" + existing) : sample_param_value(pname)
+                out.push({"name": pname, "value": val})
+    return out
+
+func resolve_sim_path(raw_path, param_map):
     local resolved = normalize_api_path(raw_path)
     for seg in resolved.split("/"):
-        if seg.startsWith("{") and seg.endsWith("}"):
-            local pname = seg.slice(1, seg.length - 1)
-            local pval = sample_param_value(pname)
+        if seg.startsWith("{") and seg.endsWith("}") and seg.length > 2:
+            local pname = seg.slice(1, seg.length - 1).trim()
+            local existing = param_map != null ? param_map[pname] : null
+            local pval = (existing != null and ("" + existing).trim() != "") ? ("" + existing).trim() : sample_param_value(pname)
             resolved = replace_all(resolved, seg, pval)
     return resolved
 
-func build_sim_curl(route, scheme_obj, user, pass, tok, api_key, hmac_valid, body_str, port):
+func build_sim_curl(route, scheme_obj, user, pass, tok, api_key, hmac_valid, body_str, port, param_map):
     local method = route.method == "CRUD" ? "GET" : route.method
-    local resolved_path = resolve_sim_path(route.path)
+    local resolved_path = resolve_sim_path(route.path, param_map)
     local url = "http://127.0.0.1:" + port + resolved_path
     local parts = ["curl -i -X " + method + " \"" + url + "\""]
     if scheme_obj != null:
@@ -48,6 +65,7 @@ action resetApiSimulation:
     local _r = rune.emulate_reset()
     sim_is_sending = false
     sim_pending_mode = ""
+    sim_path_params = {}
     sim_buckets = {}
     sim_request_count = 0
     sim_last_status = 0
@@ -106,6 +124,11 @@ action toggleSimHmacValid:
 
 action setSimBody(val):
     sim_body = val
+
+action setSimPathParam(pname, val):
+    local next_params = deep_clone(sim_path_params ?? {})
+    next_params[pname] = val
+    sim_path_params = next_params
 
 action resetSimBuckets:
     local _r = rune.emulate_reset()
@@ -213,9 +236,9 @@ action runSimRequest:
 
     local sch = auth_schemes.find(a => a.name == sim_auth_mode)
     local req_method = route.method == "CRUD" ? "GET" : route.method
-    local req_path = resolve_sim_path(route.path)
+    local req_path = resolve_sim_path(route.path, sim_path_params)
     local send_body = (req_method == "POST" or req_method == "PUT" or req_method == "PATCH") ? sim_body : null
-    sim_last_curl = build_sim_curl(route, sch, sim_username, sim_password, sim_token, sim_api_key, sim_hmac_valid, sim_body, app_port)
+    sim_last_curl = build_sim_curl(route, sch, sim_username, sim_password, sim_token, sim_api_key, sim_hmac_valid, sim_body, app_port, sim_path_params)
     sim_request_count += 1
 
     local req_headers = {}
