@@ -1,0 +1,166 @@
+@Logic/model_studio
+
+func sanitize_hex(raw, fallback):
+    local cleaned = raw.trim().toLowerCase()
+    if regex_match(cleaned, "^#[0-9a-f]{6}$") != null:
+        return cleaned
+    if regex_match(cleaned, "^[0-9a-f]{6}$") != null:
+        return "#" + cleaned
+    return fallback
+
+func slugify_id(raw, fallback):
+    local lowered = raw.trim().toLowerCase()
+    local body = regex_replace(lowered, "[^a-z0-9/_-]+", "_")
+    local trimmed = regex_replace(body, "^[_/-]+|[_/-]+$", "")
+    if trimmed == "":
+        return fallback
+    return trimmed
+
+func make_prim(id, kind, name, color, from, size, center, radius, height):
+    local fx = clamp(to_number(from[0], -2), -32, 32)
+    local fy = clamp(to_number(from[1], -2), -32, 32)
+    local fz = clamp(to_number(from[2], 0), -32, 32)
+    local sx = clamp(to_number(size[0], 4), 0.1, 32)
+    local sy = clamp(to_number(size[1], 4), 0.1, 32)
+    local sz = clamp(to_number(size[2], 4), 0.1, 32)
+    match kind:
+        "box":
+            fx = round(fx)
+            fy = round(fy)
+            fz = round(fz)
+            sx = round(clamp(sx, 1, 32))
+            sy = round(clamp(sy, 1, 32))
+            sz = round(clamp(sz, 1, 32))
+        else:
+            fx = round_to(fx, 3)
+            fy = round_to(fy, 3)
+            fz = round_to(fz, 3)
+            sx = round_to(sx, 3)
+            sy = round_to(sy, 3)
+            sz = round_to(sz, 3)
+    local cx = round_to(clamp(to_number(center[0], 0), -32, 32), 3)
+    local cy = round_to(clamp(to_number(center[1], 0), -32, 32), 3)
+    local cz = round_to(clamp(to_number(center[2], 2), -32, 32), 3)
+    local r = round_to(clamp(to_number(radius, 2.5), 0.1, 32), 3)
+    local h = round_to(clamp(to_number(height, 5), 0.1, 32), 3)
+    local prim = {"id": id, "kind": kind, "name": name, "color": color, "from": [fx, fy, fz], "size": [sx, sy, sz], "center": [cx, cy, cz], "radius": r, "height": h}
+    return prim
+
+func box_prim(id, name, color, from, size):
+    return make_prim(id, "box", name, color, from, size, [0, 0, 2], 2, 4)
+
+func sphere_prim(id, name, color, center, radius):
+    return make_prim(id, "sphere", name, color, [-2, -2, 0], [4, 4, 4], center, radius, radius * 2)
+
+func cyl_prim(id, name, color, center, radius, height):
+    return make_prim(id, "cylinder", name, color, [-2, -2, 0], [4, 4, 4], center, radius, height)
+
+func ramp_prim(id, name, color, from, size):
+    return make_prim(id, "ramp", name, color, from, size, [0, 0, 2], 2, 4)
+
+func make_frame(id, label, primitives, x, y, z, angle, pitch, scale, dissolve):
+    local frame = {"id": id, "label": label, "primitives": primitives, "x": round_to(clamp(to_number(x, 0), -16, 16), 3), "y": round_to(clamp(to_number(y, 0), -16, 16), 3), "z": round_to(clamp(to_number(z, 0), -16, 16), 3), "angle": round_to(clamp(to_number(angle, 0), -360, 360), 1), "pitch": round_to(clamp(to_number(pitch, 0), -90, 90), 1), "scale": round_to(clamp(to_number(scale, 1), 0.1, 4), 2), "dissolve": round_to(clamp(to_number(dissolve, 0), 0, 1), 2)}
+    return frame
+
+func knight_pose(left_leg_x, right_leg_x, sword_z, sword_len, shield_y):
+    local p1 = box_prim(1, "Left Boot", "d", [left_leg_x, -3, 0], [3, 2, 4])
+    local p2 = box_prim(2, "Right Boot", "d", [right_leg_x, 1, 0], [3, 2, 4])
+    local p3 = box_prim(3, "Torso Armor", "b", [-2, -4, 4], [4, 8, 7])
+    local p4 = box_prim(4, "Chest Plate", "s", [1, -3, 5], [2, 6, 5])
+    local p5 = box_prim(5, "Belt Buckle", "g", [1, -1, 4], [2, 2, 1])
+    local p6 = box_prim(6, "Helmet", "s", [-2, -3, 11], [5, 6, 5])
+    local p7 = box_prim(7, "Visor Slit", "p", [2, -2, 13], [1, 4, 1])
+    local p8 = ramp_prim(8, "Helmet Crest", "g", [-2, -1, 16], [5, 2, 3])
+    local p9 = box_prim(9, "Shield", "s", [1, shield_y, 5], [2, 2, 6])
+    local p10 = box_prim(10, "Shield Emblem", "g", [2, shield_y, 7], [1, 1, 2])
+    local p11 = box_prim(11, "Sword Hilt", "g", [2, 4, sword_z], [3, 1, 2])
+    local p12 = box_prim(12, "Rune Blade", "c", [4, 4, sword_z + 1], [sword_len, 1, 2])
+    return [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12]
+
+func drone_pose(wing_z, core_r):
+    local p1 = sphere_prim(1, "Core Sphere", "d", [0, 0, 5], 3.4)
+    local p2 = cyl_prim(2, "Halo Ring", "p", [0, 0, 5], 4.6, 1.0)
+    local p3 = sphere_prim(3, "Optic Eye", "c", [3.0, 0, 5], core_r)
+    local p4 = ramp_prim(4, "Left Wing", "s", [-3, -7, wing_z], [6, 3, 2])
+    local p5 = ramp_prim(5, "Right Wing", "s", [-3, 4, wing_z], [6, 3, 2])
+    local p6 = cyl_prim(6, "Thruster", "c", [0, 0, 1.4], 1.5, 1.2)
+    return [p1, p2, p3, p4, p5, p6]
+
+func clown_pose(tail_y, fin_y, bubble_z):
+    local p1 = sphere_prim(1, "Front Body", "o", [1.5, 0, 4], 3.4)
+    local p2 = sphere_prim(2, "Back Body", "o", [-2.0, 0, 4], 2.9)
+    local p3 = box_prim(3, "Front Stripe", "w", [1, -3, 1], [1, 6, 6])
+    local p4 = box_prim(4, "Mid Stripe", "w", [-2, -3, 2], [1, 6, 5])
+    local p5 = box_prim(5, "Tail Fin", "o", [-7, tail_y, 2], [3, 2, 5])
+    local p6 = box_prim(6, "Dorsal Fin", "o", [-2, -1, 7], [4, 2, 2])
+    local p7 = box_prim(7, "Side Fin", "w", [0, fin_y, 3], [2, 2, 2])
+    local p8 = box_prim(8, "Left Eye", "k", [3, -3, 5], [1, 1, 1])
+    local p9 = box_prim(9, "Right Eye", "k", [3, 2, 5], [1, 1, 1])
+    local p10 = sphere_prim(10, "Bubble", "c", [6, 0, bubble_z], 0.9)
+    return [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10]
+
+func pup_pose(front_x, back_x, tail_y, tail_z):
+    local p1 = box_prim(1, "Front Left Leg", "w", [front_x, -3, 0], [2, 2, 5])
+    local p2 = box_prim(2, "Front Right Leg", "d", [front_x - 1, 1, 0], [2, 2, 5])
+    local p3 = box_prim(3, "Back Left Leg", "d", [back_x, -3, 0], [2, 2, 5])
+    local p4 = box_prim(4, "Back Right Leg", "w", [back_x + 1, 1, 0], [2, 2, 5])
+    local p5 = box_prim(5, "Body", "d", [-6, -3, 4], [12, 6, 5])
+    local p6 = box_prim(6, "Collar", "s", [4, -3, 5], [2, 6, 2])
+    local p7 = box_prim(7, "Head", "w", [5, -3, 7], [6, 6, 5])
+    local p8 = box_prim(8, "Snout", "w", [10, -2, 7], [3, 4, 3])
+    local p9 = box_prim(9, "Nose", "k", [12, -1, 9], [1, 2, 1])
+    local p10 = box_prim(10, "Left Ear", "p", [5, -4, 8], [3, 1, 4])
+    local p11 = box_prim(11, "Right Ear", "p", [5, 3, 8], [3, 1, 4])
+    local p12 = box_prim(12, "Left Eye", "k", [10, -3, 10], [1, 1, 1])
+    local p13 = box_prim(13, "Right Eye", "k", [10, 2, 10], [1, 1, 1])
+    local p14 = box_prim(14, "Tail", "d", [-9, tail_y, tail_z], [4, 2, 2])
+    return [p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, p14]
+
+func sentry_pose(eye_color, fin_z):
+    local p1 = cyl_prim(1, "Base Pedestal", "i", [0, 0, 1.5], 4.2, 3)
+    local p2 = cyl_prim(2, "Turret Column", "m", [0, 0, 5.5], 2.8, 5)
+    local p3 = sphere_prim(3, "Sensor Dome", eye_color, [0, 0, 9.2], 2.4)
+    local p4 = ramp_prim(4, "East Fin", "m", [2, -1, fin_z], [4, 2, 3])
+    local p5 = ramp_prim(5, "West Fin", "m", [-6, -1, fin_z], [4, 2, 3])
+    return [p1, p2, p3, p4, p5]
+
+func build_preset(key):
+    match key:
+        "neon_drone":
+            local pal = [{"symbol": "d", "hex": "#1e2b45", "name": "Chassis", "emissive": false}, {"symbol": "s", "hex": "#486085", "name": "Alloy", "emissive": false}, {"symbol": "c", "hex": "#00e5ff", "name": "Cyan Core", "emissive": true}, {"symbol": "p", "hex": "#ff2a85", "name": "Plasma Ring", "emissive": true}, {"symbol": "w", "hex": "#e8f4ff", "name": "Lens", "emissive": false}]
+            local f1 = make_frame(1, "Hover Low", drone_pose(4, 1.3), 0, 0, 0.1, -15, 4, 1, 0)
+            local f2 = make_frame(2, "Hover High", drone_pose(5, 1.6), 0, 0, 0.42, 15, -6, 1, 0)
+            local f3 = make_frame(3, "Scan Pulse", drone_pose(4.5, 1.9), 0, 0, 0.28, 45, 0, 1.05, 0.12)
+            local preset = {"model_id": "neon_drone", "model_title": "Neon Hover Drone", "palette_name": "drone", "unit": 0.125, "contact_shadow": 0.75, "fps": 8, "playback_mode": "pingpong", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3], "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "c"}
+            return preset
+        "lagoon_clownfish":
+            local pal = [{"symbol": "o", "hex": "#ff8a3d", "name": "Coral Orange", "emissive": false}, {"symbol": "w", "hex": "#f4fff7", "name": "Pearl White", "emissive": false}, {"symbol": "k", "hex": "#102039", "name": "Deep Ink", "emissive": false}, {"symbol": "c", "hex": "#39e9ee", "name": "Glow Bubble", "emissive": true}]
+            local f1 = make_frame(1, "Swim Mid", clown_pose(-1, -4, 6.2), 0, 0, 0.25, 0, 0, 1, 0)
+            local f2 = make_frame(2, "Tail Left", clown_pose(-2, -4, 7.6), 0, 0.06, 0.34, 10, -4, 1, 0)
+            local f3 = make_frame(3, "Tail Right", clown_pose(0, -3, 9.0), 0, -0.06, 0.2, -10, 4, 1, 0)
+            local preset = {"model_id": "clownfish", "model_title": "Lagoon Clownfish", "palette_name": "aqua", "unit": 0.125, "contact_shadow": 0.5, "fps": 8, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3], "active_frame_index": 0, "selected_primitive_id": 1, "active_color": "o"}
+            return preset
+        "neighborhood_pup":
+            local pal = [{"symbol": "d", "hex": "#e2c799", "name": "Golden Coat", "emissive": false}, {"symbol": "w", "hex": "#f6f8f0", "name": "Cream Fur", "emissive": false}, {"symbol": "p", "hex": "#9b6b43", "name": "Floppy Ears", "emissive": false}, {"symbol": "s", "hex": "#ff4f79", "name": "Collar", "emissive": false}, {"symbol": "k", "hex": "#141e30", "name": "Nose & Eyes", "emissive": false}]
+            local f1 = make_frame(1, "Stand", pup_pose(3, -5, -1, 8), 0, 0, 0, 0, 0, 1, 0)
+            local f2 = make_frame(2, "Trot A", pup_pose(5, -6, -2, 9), 0, 0, 0.08, 4, -4, 1, 0)
+            local f3 = make_frame(3, "Trot B", pup_pose(2, -3, 0, 9), 0, 0, 0.04, -4, 3, 1, 0)
+            local f4 = make_frame(4, "Happy Hop", pup_pose(4, -5, -1, 10), 0, 0, 0.28, 0, -8, 1.02, 0)
+            local preset = {"model_id": "pup", "model_title": "Neighborhood Pup", "palette_name": "walk", "unit": 0.1, "contact_shadow": 0.7, "fps": 8, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 7, "active_color": "d"}
+            return preset
+        "marble_sentry":
+            local pal = [{"symbol": "m", "hex": "#d59968", "name": "Copper", "emissive": false}, {"symbol": "i", "hex": "#39465c", "name": "Slate", "emissive": false}, {"symbol": "c", "hex": "#68e1e8", "name": "Beacon Cyan", "emissive": true}, {"symbol": "r", "hex": "#ff5268", "name": "Alert Red", "emissive": true}]
+            local f1 = make_frame(1, "Patrol 0°", sentry_pose("c", 3), 0, 0, 0, 0, 0, 1, 0)
+            local f2 = make_frame(2, "Sweep 90°", sentry_pose("c", 4), 0, 0, 0.08, 90, 0, 1, 0)
+            local f3 = make_frame(3, "Alert 180°", sentry_pose("r", 5), 0, 0, 0.16, 180, 0, 1.05, 0)
+            local f4 = make_frame(4, "Reset 270°", sentry_pose("c", 4), 0, 0, 0.08, 270, 0, 1, 0)
+            local preset = {"model_id": "sentry", "model_title": "Marble Sentry", "palette_name": "foundry", "unit": 0.125, "contact_shadow": 0.8, "fps": 6, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 3, "active_color": "m"}
+            return preset
+        else:
+            local pal = [{"symbol": "s", "hex": "#7f93ad", "name": "Steel", "emissive": false}, {"symbol": "d", "hex": "#3d4c63", "name": "Dark Iron", "emissive": false}, {"symbol": "b", "hex": "#2878c8", "name": "Tunic Blue", "emissive": false}, {"symbol": "g", "hex": "#f5c542", "name": "Gold Trim", "emissive": false}, {"symbol": "c", "hex": "#39e9ee", "name": "Rune Blade", "emissive": true}, {"symbol": "p", "hex": "#e8c19e", "name": "Visor Skin", "emissive": false}]
+            local f1 = make_frame(1, "Idle", knight_pose(-1, -1, 6, 7, -6), 0, 0, 0, 0, 0, 1, 0)
+            local f2 = make_frame(2, "Stride L", knight_pose(1, -3, 7, 7, -6), 0, 0, 0.06, 6, 0, 1, 0)
+            local f3 = make_frame(3, "Windup", knight_pose(-2, 1, 10, 6, -5), 0, 0, 0.04, -18, -4, 1, 0)
+            local f4 = make_frame(4, "Slash", knight_pose(2, -2, 5, 10, -6), 0.12, 0, 0, 22, 5, 1.03, 0)
+            local preset = {"model_id": "knight", "model_title": "Dungeon Knight", "palette_name": "knight", "unit": 0.1, "contact_shadow": 0.65, "fps": 6, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1, f2, f3, f4], "active_frame_index": 0, "selected_primitive_id": 12, "active_color": "c"}
+            return preset

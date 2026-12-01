@@ -1,0 +1,36 @@
+@Component/ModelStudioPage
+view:
+    div .page .application-guide .studio-page .model-studio-page:
+        section .card .showcase-intro:
+            div .section-heading:
+                span .tag .tag-advanced "%i18n.ModelStudio.badge%"
+                h1 "%i18n.ModelStudio.title%"
+                p .lead "%i18n.ModelStudio.description%"
+
+            p .showcase-try "%i18n.ModelStudio.try_it%"
+            p:
+                a .cta href="/assets/tools/model-studio/index.html" target=_blank rel=noopener "%i18n.ModelStudio.standalone%"
+
+        WebExample title="{i18n.ModelStudio.title}" preview="/assets/tools/model-studio/index.html" files="{sources ../../../examples/rune-web/model_studio/model_studio.rune}" show_heading=false
+
+        details .card .showcase-notes:
+            summary "%i18n.Guide.how_it_works%"
+            div .features-grid:
+                article .feature-card:
+                    h3 "%i18n.ModelStudio.feature_viewport_title%"
+                    p "%i18n.ModelStudio.feature_viewport_desc%"
+                article .feature-card:
+                    h3 "%i18n.ModelStudio.feature_primitives_title%"
+                    p "%i18n.ModelStudio.feature_primitives_desc%"
+                article .feature-card:
+                    h3 "%i18n.ModelStudio.feature_animator_title%"
+                    p "%i18n.ModelStudio.feature_animator_desc%"
+                article .feature-card:
+                    h3 "%i18n.ModelStudio.feature_export_title%"
+                    p "%i18n.ModelStudio.feature_export_desc%"
+
+            h3 "%i18n.ModelStudio.instructions_title%"
+            p "%i18n.ModelStudio.instructions_sculpt%"
+            p "%i18n.ModelStudio.instructions_animate%"
+
+        RunExampleLocally example="model_studio" source="examples/rune-web/model_studio/model_studio.rune"

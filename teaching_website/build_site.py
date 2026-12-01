@@ -143,6 +143,11 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
         if slug in {'neon-circuit', 'marble-run', 'dog-walker'}:
             html = html.replace('</body>', '<script src="../../mobile-game-rotation.js?v=1"></script></body>', 1)
         (game / "index.html").write_text(html, encoding="utf-8")
+    for slug, entry in [("model-studio", "model_studio/model_studio.rune")]:
+        tool = assets / "tools" / slug
+        tool.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run([binary, str(SITE.parent / "examples/rune-web" / entry), "-o", "html"], capture_output=True, text=True, encoding="utf-8", check=True)
+        (tool / "index.html").write_text(result.stdout, encoding="utf-8")
     from build_developer_starter import archive
     developer = assets / 'content/developer'
     developer.mkdir(parents=True, exist_ok=True)

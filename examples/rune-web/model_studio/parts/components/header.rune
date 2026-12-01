@@ -1,0 +1,12 @@
+@Component/ModelStudioHeader
+view:
+    header .ms-header:
+        div .ms-brand:
+            h1 .ms-title "RUNE MODEL STUDIO"
+            span .ms-badge "PIXEL-3D"
+        p .ms-status role=status aria-live=polite "{status_message}"
+        div .ms-header-actions:
+            button .ms-btn-ghost type=button click="undoEdit" disabled="{!can_undo}" title="Undo last edit" "↩ Undo"
+            button .ms-btn-ghost type=button click="redoEdit" disabled="{!can_redo}" title="Redo edit" "↪ Redo"
+            button .ms-btn-fullscreen type=button click="toggleFullscreen" aria-pressed="{is_fullscreen}":
+                "{is_fullscreen ? 'Exit fullscreen' : 'Fullscreen'}"

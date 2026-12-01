@@ -54,6 +54,8 @@ export interface MemoryBindingNode {
 export interface ConditionalNode {
   condition: string;
   body: ViewNode[];
+  else_branches?: Array<{ condition: string; body: ViewNode[] }>;
+  else_body?: ViewNode[];
 }
 
 export interface MatchCase {
@@ -85,6 +87,7 @@ export interface DerivedDefinition {
 export interface HelperDefinition {
   params: string[];
   body: string[];
+  steps?: ActionStep[];
   scope?: string;
   private?: boolean;
   entity?: Record<string, string>;
@@ -95,11 +98,23 @@ export interface ActionMatchCase {
   steps: ActionStep[];
 }
 
+export interface ComputedDefinition {
+  name: string;
+  expression: string;
+}
+
+export interface WatcherDefinition {
+  targets: string[];
+  steps: ActionStep[];
+}
+
 export interface ActionStep {
   Statement?: string;
   Conditional?: {
     condition: string;
     steps: ActionStep[];
+    else_branches?: Array<{ condition: string; steps: ActionStep[] }>;
+    else_steps?: ActionStep[];
   };
   ForLoop?: {
     item_name: string;
@@ -268,6 +283,8 @@ export interface RuneWebConfig {
   dataSources?: Record<string, import('./datasource').DataSource>;
   pageTree: ViewNode;
   derivedDefinitions: Record<string, DerivedDefinition>;
+  computedDefinitions?: ComputedDefinition[];
+  watcherDefinitions?: WatcherDefinition[];
   helperDefinitions: Record<string, HelperDefinition>;
   actionDefinitions: Record<string, ActionDefinition>;
   i18nData: Record<string, string>;

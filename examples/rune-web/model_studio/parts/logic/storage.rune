@@ -1,0 +1,116 @@
+@Logic/model_studio
+
+action loadModelLibrary:
+    saved_models = storage.get("rune_model_studio_library")
+    if saved_models == null:
+        saved_models = []
+
+action renameModel(title):
+    model_title = title
+    call syncStudio
+
+action setModelId(id):
+    model_id = id
+    call syncStudio
+
+action setLowerTab(tab):
+    active_lower_tab = tab
+
+action toggleExportLogic:
+    export_include_logic = !export_include_logic
+    call syncStudio
+
+action setImportCode(text):
+    import_code = text
+
+action importRuneCode:
+    local parsed = parse_rune_code(import_code)
+    if (parsed.error ?? "") != "":
+        status_message = parsed.error
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    call applySnapshot parsed.snapshot
+    active_lower_tab = "export"
+    status_message = "Imported " + model_title + " (" + frames.length + " frame" + (frames.length == 1 ? "" : "s") + ")"
+    call syncStudio
+
+action newModel:
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local number = storage.get("rune_model_studio_counter")
+    number = (number ?? 0) + 1
+    storage.set("rune_model_studio_counter", number)
+    local mid = "model_" + number
+    local pal = [{"symbol": "c", "hex": "#00e5ff", "name": "Cyan", "emissive": false}, {"symbol": "s", "hex": "#486085", "name": "Steel", "emissive": false}, {"symbol": "g", "hex": "#ffaa00", "name": "Amber", "emissive": true}, {"symbol": "w", "hex": "#f0f7ff", "name": "White", "emissive": false}]
+    local base_box = box_prim(1, "Base Block", "s", [-2, -2, 0], [4, 4, 4])
+    local f1 = make_frame(1, "Pose 1", [base_box], 0, 0, 0, 0, 0, 1, 0)
+    local snap = {"model_id": mid, "model_title": "Untitled Model " + number, "palette_name": mid, "unit": 0.125, "contact_shadow": 0.6, "fps": 6, "playback_mode": "loop", "interpolate_transforms": true, "palette": pal, "frames": [f1], "active_frame_index": 0, "selected_primitive_id": 1, "active_color": "c"}
+    call applySnapshot snap
+    status_message = "Created new model: " + model_title
+    call syncStudio
+
+action selectPreset(key):
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    local preset = build_preset(key)
+    selected_preset = key
+    call applySnapshot preset
+    status_message = "Loaded preset: " + model_title + " (" + frames.length + " frames)"
+    call syncStudio
+
+action openModel(key):
+    match key:
+        "reload_saved":
+            call loadFromStorage
+        "dungeon_knight", "neon_drone", "lagoon_clownfish", "neighborhood_pup", "marble_sentry":
+            call selectPreset key
+        else:
+            for entry in saved_models:
+                if entry.key == key:
+                    model_id = entry.id
+                    call loadFromStorage
+
+action saveToStorage:
+    if model_title == "":
+        model_title = "Untitled Model"
+    if model_id == "":
+        model_id = "custom_model"
+    local snapshot = capture_snapshot(model_id, model_title, palette_name, unit, contact_shadow, fps, playback_mode, interpolate_transforms, palette, frames, active_frame_index, selected_primitive_id, active_color)
+    storage.set("rune_model_studio_last", model_id)
+    storage.set("rune_model_studio_item_" + model_id, snapshot)
+    call loadModelLibrary
+    saved_models = saved_models.filter it.id != model_id
+    saved_models.push({"key": "saved:" + model_id, "id": model_id, "title": model_title})
+    storage.set("rune_model_studio_library", saved_models)
+    status_message = "Saved " + model_title + " in this browser. Export .rune keeps a file copy."
+
+action loadFromStorage:
+    local target = model_id
+    local saved = storage.get("rune_model_studio_item_" + target)
+    if saved == null:
+        local last_id = storage.get("rune_model_studio_last")
+        if last_id != null:
+            saved = storage.get("rune_model_studio_item_" + last_id)
+    if saved == null:
+        status_message = "No saved model found for \"" + target + "\""
+        stop
+    is_playing = false
+    call syncPlaybackTimer
+    call pushUndo
+    call applySnapshot saved
+    status_message = "Restored saved model: " + model_title
+    call syncStudio
+
+action exportRune:
+    call syncStudio
+    download(model_id + ".rune", exported_rune)
+    status_message = "Exported " + model_id + ".rune"
+
+action copyRuneCode:
+    call syncStudio
+    clipboard.copy(exported_rune)
+    status_message = "Copied Pixel-3D .rune code to clipboard"

@@ -1,4 +1,5 @@
 import { initContext } from '../context';
+import { StateHistory } from '../history';
 import { createLogicApp } from '../logic';
 import { makeReactive } from '../scope';
 import { syncSequencerState } from '../statement';
@@ -16,11 +17,13 @@ export function boot(options: RuneWebConfig): void {
   initContext({
     pageTree: config.pageTree,
     derivedDefinitions: config.derivedDefinitions,
+    computedDefinitions: config.computedDefinitions || [],
+    watcherDefinitions: config.watcherDefinitions || [],
     helperDefinitions: config.helperDefinitions,
     actionDefinitions: config.actionDefinitions,
     i18nData: config.i18nData,
     // Match the game hosts: snapshot only bindings referenced by each expression.
-    app, isRendering: false, compactScopes: true, memorySubscriptions: {},
+    app, history: new StateHistory(), isRendering: false, compactScopes: true, memorySubscriptions: {},
     initialState: JSON.parse(JSON.stringify(config.stateJson)),
     emitters: config.emitters || {}, loadedChunks: {}, loadingChunks: {},
   });

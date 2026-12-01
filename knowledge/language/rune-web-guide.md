@@ -318,3 +318,64 @@ renders the payload without evaluating its contents as a template.
 Use `data-preserve-draft=true` on an input with an ID to preserve a typed
 value across unrelated reactivity updates. An explicit change to the
 declared `value` still applies.
+
+## Computed state, watchers, history, and DOM morphing
+
+`@Logic` supports declarative reactivity primitives that keep complex web editors concise without custom TypeScript:
+
+### `computed:` ordered reactive properties
+
+Declare derived expressions in evaluation order under `computed:`. Later properties can reference earlier ones and read `history` state. The runtime memoizes `computed:` against a state revision counter so unchanged renders skip recomputation:
+
+```rune
+@Logic/editor
+state:
+    frames = []
+    active_frame_index = 0
+computed:
+    frame_count = frames.length
+    active_frame = frames.length > 0 ? frames[active_frame_index] : null
+    can_undo = history.can_undo
+```
+
+In `vectrune test --type logic`, computed properties are exposed under `derived.<name>`.
+
+### `watch <keys>:` side-effect hooks
+
+Run steps automatically whenever any listed state or computed key changes after a top-level action completes (re-entrancy guarded):
+
+```rune
+watch frames, palette, active_frame_index, tool_mode, camera_yaw, camera_pitch, camera_zoom:
+    call renderViewport
+```
+
+### `history` built-in undo / redo
+
+Any Rune-Web app can record and replay state snapshots without manually managing stack arrays:
+
+- `history.checkpoint(keys, max_entries?)` — snapshots the named state keys onto the undo stack and clears redo.
+- `snap = history.capture(keys)` and `history.push(snap, max_entries?)` — capture before an interactive drag and commit one undo step on release.
+- `history.undo()` / `history.redo()` / `history.clear()` — restore previous/next state or reset stacks.
+- `history.can_undo`, `history.can_redo`, `history.undo_count`, `history.redo_count` — readable in expressions, `computed:`, and views.
+
+### Keybindings with inline arguments
+
+`@Logic` `keys:` maps `KeyboardEvent.code` or `.key` names to bare actions or action calls with evaluated arguments. Shortcuts automatically ignore events while focused inside `<input>`, `<textarea>`, `<select>`, or `contentEditable` elements, or when `Cmd`/`Ctrl`/`Alt` is held:
+
+```rune
+keys:
+    Digit1 -> setToolMode("select")
+    Digit2 -> setToolMode("move")
+```
+
+### Fine-grained DOM morphing and Pixel-3D preview canvases
+
+After initial mount, the browser runtime patches `#app` in place (`runtime/rune-web/src/morph.ts`) instead of replacing `root.innerHTML`. Live `<canvas data-pixel3d-view>` elements, focused inputs, scroll positions, and button click targets survive reactive updates without detaching.
+
+Any Rune-Web tool can embed an interactive Pixel-3D preview canvas:
+
+```rune
+canvas data-pixel3d-view=main data-pixel3d-orbit=onViewportOrbit data-pixel3d-hit=onViewportHit data-pixel3d-gizmo=onViewportGizmo
+```
+
+Draw scenes from `@Logic` with `pixel3d.draw("main", scene)`, where `scene` may include `width`/`height` (up to `1920×1200`), `camera`, `grid`, `axes`, `glow`, `hud`, `models`, an optional interactive 3D axis `gizmo` (`"move"` or `"resize"`), and a hover `place_preview` wireframe. See [Model Studio](../../examples/rune-web/model_studio/model_studio.rune) for a full pure-Rune editor using `computed:`, `watch`, `history`, `rune.parse`, `rune.format`, parametrized `@Component` props (`AxisStepper`), and `pixel3d.draw`.

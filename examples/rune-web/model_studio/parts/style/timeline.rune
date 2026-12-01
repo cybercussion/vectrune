@@ -1,0 +1,239 @@
+@Style/model_studio
+
+rules:
+    .ms-timeline-panel:
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+        border-radius = 9px
+        padding = 0.65rem
+        display = grid
+        gap = 0.55rem
+
+    .ms-timeline-top:
+        display = flex
+        align-items = center
+        justify-content = space-between
+        flex-wrap = wrap
+        gap = 0.5rem
+
+    .ms-transport, .ms-fps-group, .ms-mode-group, .ms-frame-ops:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.3rem
+
+    .ms-btn-play:
+        padding = 0.36rem 0.85rem
+        font-size = 0.78rem
+        font-weight = 800
+        background = #0c2e1c
+        border = 1px solid {neon_lime}
+        color = {neon_lime}
+
+    .ms-btn-play:hover:
+        background = {neon_lime}
+        color = #04140a
+
+    .ms-btn-pause:
+        padding = 0.36rem 0.85rem
+        font-size = 0.78rem
+        font-weight = 800
+        background = #33220a
+        border = 1px solid {neon_amber}
+        color = {neon_amber}
+
+    .ms-btn-icon:
+        width = 30px
+        height = 30px
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        color = {text_main}
+        font-size = 0.9rem
+        font-weight = 700
+
+    .ms-btn-icon:hover:
+        border-color = {neon_cyan}
+        color = {neon_cyan}
+
+    .ms-fps-val:
+        min-width = 24px
+        text-align = center
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.8rem
+        font-weight = 800
+        color = {neon_cyan}
+
+    .ms-frames-strip:
+        display = flex
+        align-items = stretch
+        gap = 0.4rem
+        overflow-x = auto
+        padding = 0.15rem 0
+
+    .ms-frame-card:
+        min-width = 112px
+        display = grid
+        gap = 0.15rem
+        text-align = left
+        padding = 0.45rem 0.6rem
+        border-radius = 7px
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        color = {text_main}
+        font-family = inherit
+        cursor = pointer
+
+    .ms-frame-card:hover:
+        border-color = #4c6aa8
+
+    .ms-frame-card.active:
+        border-color = {neon_cyan}
+        background = #102542
+        box-shadow = 0 0 12px #00e5ff22
+
+    .ms-frame-num:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.68rem
+        font-weight = 800
+        color = {neon_cyan}
+
+    .ms-frame-name:
+        font-size = 0.78rem
+        font-weight = 700
+        white-space = nowrap
+        overflow = hidden
+        text-overflow = ellipsis
+
+    .ms-frame-meta:
+        font-size = 0.66rem
+        color = {text_muted}
+
+    .ms-transform-bar:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.4rem
+        padding = 0.45rem 0.55rem
+        border-radius = 7px
+        background = {chassis_bg}
+        border = 1px solid {grid_border}
+
+    .ms-tf-label-cell:
+        display = flex
+        align-items = center
+        gap = 0.35rem
+        min-width = 145px
+
+    .ms-tf-pill:
+        display = flex
+        align-items = center
+        gap = 0.24rem
+        padding = 0.16rem 0.34rem
+        border-radius = 6px
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+
+    .ms-tf-key:
+        font-size = 0.66rem
+        font-weight = 800
+        text-transform = uppercase
+        color = {text_muted}
+        padding-right = 0.15rem
+
+    .ms-tf-val:
+        min-width = 36px
+        text-align = center
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.74rem
+        font-weight = 700
+        color = {text_main}
+
+    .ms-code-cabinet:
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+        border-radius = 9px
+        overflow = hidden
+
+    .ms-tab-bar:
+        display = flex
+        border-bottom = 1px solid {grid_border}
+        background = {chassis_bg}
+
+    .ms-tab-btn:
+        padding = 0.52rem 0.95rem
+        font-family = inherit
+        font-size = 0.76rem
+        font-weight = 700
+        background = transparent
+        border = none
+        border-bottom = 2px solid transparent
+        color = {text_muted}
+        cursor = pointer
+
+    .ms-tab-btn.active:
+        color = {neon_cyan}
+        border-bottom-color = {neon_cyan}
+        background = {rack_bg}
+
+    .ms-tab-body:
+        padding = 0.65rem
+        display = grid
+        gap = 0.5rem
+
+    .ms-code-toolbar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.5rem
+
+    .ms-check-inline:
+        display = flex
+        align-items = center
+        gap = 0.4rem
+        font-size = 0.76rem
+        color = {text_muted}
+        cursor = pointer
+
+    .ms-code-actions:
+        display = flex
+        gap = 0.38rem
+
+    .ms-code-preview:
+        margin = 0
+        padding = 0.75rem
+        border-radius = 7px
+        background = #050812
+        border = 1px solid {grid_border}
+        color = #b5f2ff
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.74rem
+        line-height = 1.48
+        max-height = 290px
+        overflow = auto
+        white-space = pre
+
+    .ms-import-box:
+        display = grid
+        gap = 0.5rem
+
+    .ms-import-hint:
+        margin = 0
+        font-size = 0.76rem
+        color = {text_muted}
+
+    .ms-import-textarea:
+        width = 100%
+        padding = 0.65rem
+        border-radius = 7px
+        background = #050812
+        border = 1px solid {grid_border}
+        color = {text_main}
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.76rem
+        line-height = 1.45
+        resize = vertical
+
+    .ms-import-actions:
+        display = flex
+        justify-content = flex-end

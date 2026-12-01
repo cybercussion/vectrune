@@ -1,9 +1,12 @@
 // Canonical expression AST shared by Rune-Web, the emulator and native Vect scripts.
 import { entitiesChanged } from './pixel3d/entities';
+import { formatRuneSource } from './rune_fmt';
+import { parseRuneSource } from './rune_parse';
 // Host-specific commands stay in their adapters; math uses Rune's degree convention.
 export type Expr =
   | { kind: 'literal'; value: string | number | boolean | null }
   | { kind: 'id'; value: string }
+  | { kind: 'spread'; items: [Expr] }
   | { kind: 'unary'; value: string; items: [Expr] }
   | { kind: 'binary'; value: string; items: [Expr, Expr] }
   | { kind: 'lambda'; value: string; items: [Expr] }
@@ -41,7 +44,41 @@ export const coreFunctions: Record<string, (...args: any[]) => any> = {
     return Array.from({ length: n }, () => value);
   },
   hex: (n, width = 0) => Math.trunc(n).toString(16).padStart(width, '0'),
+  now: () => Date.now(),
+  to_number: (v, fallback = 0) => { const n = Number(v); return Number.isFinite(n) ? n : fallback; },
+  round_to: (v, digits = 0) => {
+    const f = 10 ** Number(digits || 0);
+    const r = Math.round(Number(v) * f) / f;
+    return Object.is(r, -0) ? 0 : r;
+  },
+  deep_clone: (v) => cloneData(v),
+  entries: (obj) => obj && typeof obj === 'object' && !Array.isArray(obj)
+    ? Object.entries(obj).map(([key, value]) => ({ key, value }))
+    : [],
+  insert_at: (arr, idx, val) => {
+    if (!Array.isArray(arr)) return [];
+    const copy = arr.slice();
+    const pos = Math.max(0, Math.min(copy.length, Math.trunc(Number(idx) || 0)));
+    copy.splice(pos, 0, val);
+    return copy;
+  },
+  remove_at: (arr, idx) => {
+    if (!Array.isArray(arr)) return [];
+    const copy = arr.slice();
+    const pos = Math.trunc(Number(idx));
+    if (pos >= 0 && pos < copy.length) copy.splice(pos, 1);
+    return copy;
+  },
+  replace_all: (s, from, to) => String(s ?? '').split(String(from)).join(String(to)),
+  regex_replace: (s, pattern, replacement) => String(s ?? '').replace(new RegExp(String(pattern), 'g'), String(replacement)),
+  regex_match: (s, pattern) => {
+    const match = String(s ?? '').match(new RegExp(String(pattern)));
+    return match ? Array.from(match) : null;
+  },
   'json.stringify': JSON.stringify, 'json.parse': JSON.parse,
+  'json.try_parse': (s) => { try { return JSON.parse(String(s)); } catch { return null; } },
+  'rune.format': (s, width) => formatRuneSource(String(s ?? ''), width === undefined ? 100 : Number(width)),
+  'rune.parse': (s) => parseRuneSource(String(s ?? '')),
 };
 const forbidden = new Set(['__proto__', 'constructor', 'prototype']);
 export function safeKey(key: any): string {
@@ -79,7 +116,7 @@ function tokenize(source: string): Token[] {
     }
     const id = tail.match(/^[A-Za-z_$][\w$]*/);
     if (id) { out.push({ kind: 'id', value: id[0] }); i += id[0].length; continue; }
-    const op = tail.match(/^(?:\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
+    const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
     if (!op) throw new Error(`Unexpected token: ${tail.slice(0, 20)}`);
     out.push({ kind: 'op', value: op[0] }); i += op[0].length;
   }
@@ -108,11 +145,21 @@ export function parseCoreExpression(source: string): Expr {
       left = { kind: 'grid', items: [cols, rows, x, y, dx, dy, overrides] };
     } else if (t.value === '[') {
       const items: Expr[] = [];
-      while (peek() !== ']') { items.push(expression()); if (peek() !== ',') break; take(); }
+      while (peek() !== ']') {
+        if (peek() === '...') { take(); items.push({ kind: 'spread', items: [expression()] }); }
+        else items.push(expression());
+        if (peek() !== ',') break; take();
+      }
       expect(']'); left = { kind: 'array', items };
     } else if (t.value === '{') {
       const items: [string, Expr][] = [];
       while (peek() !== '}') {
+        if (peek() === '...') {
+          take();
+          items.push(['...', expression()]);
+          if (peek() !== ',') break; take();
+          continue;
+        }
         const key = take(); if (!['id', 'string'].includes(key.kind)) throw new Error('Invalid object key');
         let value: Expr;
         if (peek() === ':') { take(); value = expression(); }
@@ -191,10 +238,27 @@ export function evaluateCoreExpression(e: Expr, scope: Record<string, any>, func
     case 'literal': return e.value;
     case 'id': return scope[e.value];
     case 'array': return e.items.flatMap(item => {
+      if (item.kind === 'spread') {
+        const value = ev(item.items[0]);
+        return Array.isArray(value) ? value : [];
+      }
       const value = ev(item);
       return expandsCollection(item) && Array.isArray(value) ? value : [value];
     });
-    case 'object': return Object.fromEntries(e.items!.map(([k, v]) => [k, ev(v)]));
+    case 'object': {
+      const obj: Record<string, any> = {};
+      for (const [k, v] of e.items!) {
+        if (k === '...') {
+          const src = ev(v);
+          if (src && typeof src === 'object' && !Array.isArray(src)) {
+            for (const [sk, sv] of Object.entries(src)) obj[safeKey(sk)] = sv;
+          }
+        } else {
+          obj[k] = ev(v);
+        }
+      }
+      return obj;
+    }
     case 'member': return ev(e.items[0])?.[safeKey(ev(e.items[1]))];
     case 'lookup': {
       const source = ev(e.items[0]);
@@ -237,8 +301,8 @@ export function evaluateCoreExpression(e: Expr, scope: Record<string, any>, func
       if (name && Object.prototype.hasOwnProperty.call(functions, name)) return functions[name](...args);
       if (a.kind === 'member') {
         const receiver = ev(a.items![0]), key = safeKey(ev(a.items![1]));
-        const arrays = ['push', 'pop', 'join', 'slice', 'map', 'filter', 'find', 'some', 'every', 'includes', 'indexOf'];
-        const strings = ['join', 'slice', 'includes', 'indexOf', 'split', 'toLowerCase', 'toUpperCase', 'padStart'];
+        const arrays = ['push', 'pop', 'join', 'slice', 'concat', 'map', 'filter', 'find', 'findIndex', 'some', 'every', 'includes', 'indexOf'];
+        const strings = ['join', 'slice', 'includes', 'indexOf', 'split', 'trim', 'startsWith', 'endsWith', 'replace', 'toLowerCase', 'toUpperCase', 'padStart'];
         if ((Array.isArray(receiver) && arrays.includes(key)) || (typeof receiver === 'string' && strings.includes(key))){
           const result=(receiver as any)[key](...args);
           if(key==='push'||key==='pop')entitiesChanged(receiver);
@@ -257,7 +321,8 @@ export function evaluateCoreExpression(e: Expr, scope: Record<string, any>, func
       switch (e.value) {
         case '+': return x + y; case '-': return x - y; case '*': return x * y;
         case '/': return x / y; case '%': return x % y;
-        case '==': return String(x) === String(y); case '!=': return String(x) !== String(y);
+        case '==': return (x == null && y == null) || String(x) === String(y);
+        case '!=': return !(x == null && y == null) && String(x) !== String(y);
         case '<': return x < y; case '>': return x > y; case '<=': return x <= y; case '>=': return x >= y;
         case 'contains': return String(x).toLowerCase().includes(String(y).toLowerCase());
       }
@@ -320,8 +385,8 @@ export function compileCoreExpression(source: string): ((scope: Record<string, a
         const callee = e.items![0];
         if (callee.kind !== 'member' || callee.items![1].kind !== 'literal') return false;
         const method = String(callee.items[1].value);
-        if (!['join', 'slice', 'map', 'filter', 'find', 'some', 'every', 'includes', 'indexOf', 'split', 'toLowerCase', 'toUpperCase', 'padStart'].includes(method)) return false;
-        if (['map', 'filter', 'find', 'some', 'every'].includes(method) && e.items![1]?.kind !== 'lambda') return false;
+        if (!['push', 'pop', 'join', 'slice', 'concat', 'map', 'filter', 'find', 'findIndex', 'some', 'every', 'includes', 'indexOf', 'split', 'trim', 'startsWith', 'endsWith', 'replace', 'toLowerCase', 'toUpperCase', 'padStart'].includes(method)) return false;
+        if (['map', 'filter', 'find', 'findIndex', 'some', 'every'].includes(method) && e.items![1]?.kind !== 'lambda') return false;
       }
       if (e.kind === 'object') return e.items.every(([, value]) => supported(value));
       return !('items' in e) || e.items.every(supported);

@@ -408,14 +408,40 @@ async fn execute_steps_outcome_inner(
     ctx: &mut Context,
 ) -> Option<StepOutcome> {
     seed_values(&state.doc, ctx);
+    let mut last_if_matched: Option<bool> = None;
     for step in steps {
         match step {
             Value::String(s) => {
+                last_if_matched = None;
                 let step_str = s.trim();
                 #[cfg(not(target_arch = "wasm32"))]
                 crate::cli::testing::trace_step(step_str);
                 log(LogLevel::Debug, &format!("execute_steps_inner: processing step='{}'", step_str));
-                if let Some(eq_pos) = find_assignment_equals(step_str) {
+                if let Some((var, op, rhs)) = find_compound_assignment(step_str) {
+                    let existing = resolve_path(ctx, var, None);
+                    if op == '+' && existing.as_ref().is_some_and(|v| v.is_string()) {
+                        let rhs_val = resolve_path(ctx, rhs, None)
+                            .unwrap_or_else(|| serde_json::Value::String(rhs.trim_matches('"').to_string()));
+                        let mut combined = existing.unwrap().as_str().unwrap_or("").to_string();
+                        if let Some(rs) = rhs_val.as_str() {
+                            combined.push_str(rs);
+                        } else {
+                            combined.push_str(&rhs_val.to_string());
+                        }
+                        if is_value_name(&state.doc, var.split(['.', '[']).next().unwrap_or(var)) {
+                            return Some(StepOutcome::Failed(format!(
+                                "cannot assign to '{}': names declared in @Values are read-only",
+                                var
+                            )));
+                        }
+                        mutate_path(ctx, var, serde_json::Value::String(combined));
+                    } else {
+                        let expanded = format!("{} {} ({})", var, op, rhs);
+                        if let Some(resp) = handle_assignment(&state, ctx, var, &expanded).await {
+                            return Some(resp);
+                        }
+                    }
+                } else if let Some(eq_pos) = find_assignment_equals(step_str) {
                     let (var, cmd) = step_str.split_at(eq_pos);
                     let var = var.trim();
                     let cmd = cmd[1..].trim();
@@ -441,11 +467,13 @@ async fn execute_steps_outcome_inner(
                     LogLevel::Debug,
                     &format!("Handling conditional block - block: {:#?}", m),
                 );
-                if let Some(resp) = handle_conditional_block(&state, m, ctx).await {
+                if let Some(resp) = handle_conditional_block(&state, m, ctx, &mut last_if_matched).await {
                     return Some(resp);
                 }
             }
-            _ => {}
+            _ => {
+                last_if_matched = None;
+            }
         }
     }
 
@@ -801,13 +829,16 @@ async fn handle_conditional_block(
     state: &AppState,
     map: &HashMap<String, Value>,
     ctx: &mut Context,
+    last_if_matched: &mut Option<bool>,
 ) -> Option<StepOutcome> {
     if map.len() == 1 {
         let (k, v) = map.iter().next()?;
         let trimmed_k = k.trim();
         if let Some(cond) = trimmed_k.strip_prefix("if ") {
             if let Value::List(nested) = v {
-                if eval_condition(ctx, cond, None) {
+                let matched = eval_condition(ctx, cond, None);
+                *last_if_matched = Some(matched);
+                if matched {
                     // Execute nested steps; only propagate if it was an explicit respond/error,
                     // not the implicit end-of-block fallthrough from resolve_last_response.
                     if let Some(resp) = execute_steps_outcome_inner(state.clone(), nested, ctx).await {
@@ -815,7 +846,32 @@ async fn handle_conditional_block(
                     }
                 }
             }
+        } else if let Some(cond) = trimmed_k
+            .strip_prefix("else if ")
+            .or_else(|| trimmed_k.strip_prefix("elif "))
+        {
+            if let Value::List(nested) = v {
+                if *last_if_matched == Some(false) {
+                    let matched = eval_condition(ctx, cond, None);
+                    if matched {
+                        *last_if_matched = Some(true);
+                        if let Some(resp) = execute_steps_outcome_inner(state.clone(), nested, ctx).await {
+                            return Some(resp);
+                        }
+                    }
+                }
+            }
+        } else if trimmed_k == "else" {
+            if let Value::List(nested) = v {
+                if *last_if_matched == Some(false) {
+                    *last_if_matched = Some(true);
+                    if let Some(resp) = execute_steps_outcome_inner(state.clone(), nested, ctx).await {
+                        return Some(resp);
+                    }
+                }
+            }
         } else if trimmed_k.starts_with("match ") || trimmed_k.starts_with("switch ") {
+            *last_if_matched = None;
             let expr = if let Some(e) = trimmed_k.strip_prefix("match ") {
                 e.trim()
             } else {
@@ -893,6 +949,28 @@ fn handle_builtin_result(res: BuiltinResult) -> Option<StepOutcome> {
             Some(StepOutcome::Failed(err))
         },
     }
+}
+
+fn find_compound_assignment(s: &str) -> Option<(&str, char, &str)> {
+    let mut in_quotes = false;
+    let mut escaped = false;
+    let bytes = s.as_bytes();
+    for i in 0..bytes.len().saturating_sub(1) {
+        let c = bytes[i] as char;
+        if escaped { escaped = false; continue; }
+        if in_quotes && c == '\\' { escaped = true; continue; }
+        if c == '"' { in_quotes = !in_quotes; continue; }
+        if !in_quotes && matches!(c, '+' | '-' | '*' | '/' | '%') && bytes[i + 1] == b'=' {
+            let next_after = if i + 2 < bytes.len() { bytes[i + 2] as char } else { '\0' };
+            if next_after == '=' { continue; }
+            let lhs = s[..i].trim();
+            let rhs = s[i + 2..].trim();
+            if !lhs.is_empty() && !rhs.is_empty() && !lhs.contains(' ') {
+                return Some((lhs, c, rhs));
+            }
+        }
+    }
+    None
 }
 
 pub(crate) fn find_assignment_equals(s: &str) -> Option<usize> {

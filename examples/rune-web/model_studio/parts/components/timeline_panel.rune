@@ -1,0 +1,69 @@
+@Component/ModelTimelinePanel
+view:
+    section .ms-timeline-panel aria-label="Animation timeline and frame transforms":
+        div .ms-timeline-top:
+            div .ms-transport:
+                button .ms-btn-icon type=button click="stepFrame(-1)" aria-label="Previous frame" title="Previous frame" "‹"
+                if !is_playing:
+                    button .ms-btn-play type=button click="playAnimation" "▶ Play"
+                if is_playing:
+                    button .ms-btn-pause type=button click="pauseAnimation" "⏸ Pause"
+                button .ms-btn-icon type=button click="stopAnimation" aria-label="Stop animation" title="Stop and rewind" "■"
+                button .ms-btn-icon type=button click="stepFrame(1)" aria-label="Next frame" title="Next frame" "›"
+
+            div .ms-fps-group:
+                span .ms-label "FPS"
+                button .ms-nudge type=button click="changeFps(-1)" aria-label="Decrease FPS" "−"
+                span .ms-fps-val "{fps}"
+                button .ms-nudge type=button click="changeFps(1)" aria-label="Increase FPS" "+"
+
+            div .ms-mode-group:
+                button .ms-pill {.active when playback_mode == 'loop'} type=button click="setPlaybackMode('loop')" "Loop"
+                button .ms-pill {.active when playback_mode == 'pingpong'} type=button click="setPlaybackMode('pingpong')" "Ping-Pong"
+                button .ms-pill {.active when playback_mode == 'once'} type=button click="setPlaybackMode('once')" "Once"
+                button .ms-pill {.active when interpolate_transforms} type=button click="toggleInterpolate" aria-pressed="{interpolate_transforms}" title="Smoothly interpolate transforms between keyframes" "Tween"
+
+            div .ms-frame-ops:
+                button .ms-btn-sm .ms-btn-accent type=button click="duplicateCurrentFrame" "+ Duplicate Pose"
+                button .ms-btn-sm type=button click="addBlankFrame" "+ Blank Frame"
+                button .ms-btn-sm type=button click="moveCurrentFrame(-1)" title="Move frame left" "←"
+                button .ms-btn-sm type=button click="moveCurrentFrame(1)" title="Move frame right" "→"
+                button .ms-btn-sm .danger type=button click="deleteCurrentFrame" "Delete"
+
+        div .ms-frames-strip:
+            for item in frame_items:
+                button .ms-frame-card {.active when item.is_active} type=button click="selectFrame(item.index)":
+                    span .ms-frame-num "F{item.number}"
+                    span .ms-frame-name "{item.label}"
+                    span .ms-frame-meta "{item.count} parts"
+
+        div .ms-transform-bar:
+            div .ms-tf-label-cell:
+                span .ms-label "Pose"
+                input #ms-frame-label .ms-input-sm type=text maxlength=24 value="{frame_label}" data-preserve-draft=true on_input="renameCurrentFrame(this.value)" aria-label="Frame label"
+            div .ms-tf-pill:
+                span .ms-tf-key "Z"
+                button .ms-nudge type=button click="nudgeFrameTransform('z', -0.1)" "−"
+                span .ms-tf-val "{frame_z}"
+                button .ms-nudge type=button click="nudgeFrameTransform('z', 0.1)" "+"
+            div .ms-tf-pill:
+                span .ms-tf-key "Angle"
+                button .ms-nudge type=button click="nudgeFrameTransform('angle', -15)" "−"
+                span .ms-tf-val "{frame_angle}°"
+                button .ms-nudge type=button click="nudgeFrameTransform('angle', 15)" "+"
+            div .ms-tf-pill:
+                span .ms-tf-key "Pitch"
+                button .ms-nudge type=button click="nudgeFrameTransform('pitch', -5)" "−"
+                span .ms-tf-val "{frame_pitch}°"
+                button .ms-nudge type=button click="nudgeFrameTransform('pitch', 5)" "+"
+            div .ms-tf-pill:
+                span .ms-tf-key "Scale"
+                button .ms-nudge type=button click="nudgeFrameTransform('scale', -0.1)" "−"
+                span .ms-tf-val "{frame_scale}"
+                button .ms-nudge type=button click="nudgeFrameTransform('scale', 0.1)" "+"
+            div .ms-tf-pill:
+                span .ms-tf-key "Dissolve"
+                button .ms-nudge type=button click="nudgeFrameTransform('dissolve', -0.1)" "−"
+                span .ms-tf-val "{frame_dissolve}"
+                button .ms-nudge type=button click="nudgeFrameTransform('dissolve', 0.1)" "+"
+            button .ms-btn-xs type=button click="resetFrameTransform" "Reset"

@@ -416,6 +416,8 @@ Nav {
     vect_breach = "Vect Breach"
     music = "Musique"
     studio = "Rune Studio"
+    pixel3d_tools = "Pixel 3D"
+    model_studio = "Model Studio"
 }
 
 Lab {
@@ -489,6 +491,25 @@ Studio {
     instructions_songs = "Choisissez un morceau et appuyez sur Espace pour le lire ou le mettre en pause. Utilisez les flèches du transport pour changer de mesure. Modifiez les notes dans le piano roll et suivez la lecture dans la vue STRIP."
     instructions_storage = "Choisissez New Song pour créer un arrangement vide, nommez-le et utilisez Save. Open song affiche les arrangements enregistrés et les préréglages. Export .rune télécharge une copie."
     try_it = "Appuyez sur Espace pour lire ou mettre en pause. Faites glisser la tête de lecture à l’arrêt et superposez des notes dans une colonne pour former un accord."
+}
+
+ModelStudio {
+    badge = "Éditeur et animateur de modèles Pixel 3D"
+    title = "Rune Model Studio : Éditeur et animateur Pixel 3D"
+    description = "Sculptez des modèles Pixel 3D solides avec des blocs et des formes analytiques, animez des poses et des transformations en temps réel et exportez du code .rune valide."
+    standalone = "Ouvrir Model Studio dans un nouvel onglet"
+    try_it = "Faites glisser la vue 3D pour orbiter, cliquez sur une pièce pour la sélectionner et appuyez sur Play dans la frise pour prévisualiser l’animation."
+    feature_viewport_title = "Vue Pixel 3D authentique"
+    feature_viewport_desc = "Affiche les modèles avec le moteur analytique Pixel 3D de Vectrune : ombrage courbe, halo émissif, ombres de contact, pelure d’oignon et sélection au clic."
+    feature_primitives_title = "Blocs, formes et palettes émissives"
+    feature_primitives_desc = "Combinez blocs entiers avec sphères, cylindres et rampes, modifiez les couleurs @Palette en direct, activez l’éclat émissif et dupliquez en miroir."
+    feature_animator_title = "Animateur de poses et transformations"
+    feature_animator_desc = "Créez des poses @Model image par image avec décalage Z, angle, inclinaison, échelle et dissolution en lecture Loop, Ping-Pong ou Once."
+    feature_export_title = "Import et export .rune"
+    feature_export_desc = "Enregistrez vos projets dans ce navigateur, collez du code @Palette et @Model existant pour éditer les modèles des jeux et exportez des fichiers .rune avec @Logic en option."
+    instructions_title = "Comment utiliser"
+    instructions_sculpt = "Choisissez un modèle prédéfini ou cliquez sur New Model. Ajoutez boîtes, sphères, cylindres ou rampes à gauche, cliquez sur une pièce dans la vue 3D et activez ✦ pour l’éclat émissif."
+    instructions_animate = "Utilisez + Duplicate Pose dans la frise pour sculpter des poses de marche ou d’attaque, réglez angle, échelle ou dissolution, activez Onion pour voir la pose précédente et exportez votre fichier .rune."
 }
 
 Reference {

@@ -1515,6 +1515,10 @@ rules:
         height = clamp(480px, 85svh, 860px)
         box-sizing = border-box
 
+    .model-studio-page .example-preview:
+        height = clamp(620px, 88svh, 980px)
+        box-sizing = border-box
+
     .iframe-fullscreen:
         touch-action = none
         overscroll-behavior = none

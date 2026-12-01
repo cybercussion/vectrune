@@ -1670,6 +1670,97 @@ var __RuneWeb = (() => {
     }
   }
 
+  // src/history.ts
+  var StateHistory = class {
+    constructor() {
+      this.undoStack = [];
+      this.redoStack = [];
+    }
+    deepClone(value) {
+      if (value === void 0) return value;
+      try {
+        return JSON.parse(JSON.stringify(value));
+      } catch {
+        return value;
+      }
+    }
+    capture(state, keys) {
+      const snapshot2 = {};
+      for (const k of keys) {
+        snapshot2[k] = this.deepClone(state[k]);
+      }
+      return { keys: [...keys], snapshot: snapshot2 };
+    }
+    restore(state, entry) {
+      for (const k of entry.keys) {
+        state[k] = this.deepClone(entry.snapshot[k]);
+      }
+    }
+    checkpoint(state, keys, maxEntries = 50) {
+      const cleanKeys = keys.map((k) => String(k).trim()).filter(Boolean);
+      if (cleanKeys.length === 0) return;
+      this.undoStack.push(this.capture(state, cleanKeys));
+      const cap = Math.max(1, Math.min(500, Math.round(maxEntries)));
+      if (this.undoStack.length > cap) {
+        this.undoStack.splice(0, this.undoStack.length - cap);
+      }
+      this.redoStack = [];
+    }
+    pushEntry(entry, maxEntries = 50) {
+      if (!entry || !Array.isArray(entry.keys) || entry.keys.length === 0) return;
+      this.undoStack.push({
+        keys: [...entry.keys],
+        snapshot: this.deepClone(entry.snapshot)
+      });
+      const cap = Math.max(1, Math.min(500, Math.round(maxEntries)));
+      if (this.undoStack.length > cap) {
+        this.undoStack.splice(0, this.undoStack.length - cap);
+      }
+      this.redoStack = [];
+    }
+    captureOnly(state, keys) {
+      return this.capture(state, keys.map((k) => String(k).trim()).filter(Boolean));
+    }
+    undo(state) {
+      const prev = this.undoStack.pop();
+      if (!prev) return false;
+      this.redoStack.push(this.capture(state, prev.keys));
+      this.restore(state, prev);
+      return true;
+    }
+    redo(state) {
+      const next2 = this.redoStack.pop();
+      if (!next2) return false;
+      this.undoStack.push(this.capture(state, next2.keys));
+      this.restore(state, next2);
+      return true;
+    }
+    clear() {
+      this.undoStack = [];
+      this.redoStack = [];
+    }
+    get can_undo() {
+      return this.undoStack.length > 0;
+    }
+    get can_redo() {
+      return this.redoStack.length > 0;
+    }
+    get undo_count() {
+      return this.undoStack.length;
+    }
+    get redo_count() {
+      return this.redoStack.length;
+    }
+    view() {
+      return {
+        can_undo: this.can_undo,
+        can_redo: this.can_redo,
+        undo_count: this.undo_count,
+        redo_count: this.redo_count
+      };
+    }
+  };
+
   // src/ownership.ts
   var ownedValues = /* @__PURE__ */ new WeakSet();
   var reactiveTargets = /* @__PURE__ */ new WeakMap();
@@ -1892,6 +1983,792 @@ var __RuneWeb = (() => {
     if (Array.isArray(value)) for (const index2 of active?.indices.get(value)?.values() ?? []) index2.dirty = true;
   }
 
+  // src/rune_fmt.ts
+  var WORD_START_RE = /^[\p{L}\p{N}_$"'`]/u;
+  var IDENT_CHAR_RE = /^[\p{L}\p{N}_$]$/u;
+  var INDEX_PREV_END_RE = /[\p{L}\p{N}_\])]$/u;
+  var TWO_CHAR_OPS = /* @__PURE__ */ new Set([
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "&&",
+    "||",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "++",
+    "--",
+    "=>",
+    "??",
+    "?."
+  ]);
+  var ASSIGN_OPS = /* @__PURE__ */ new Set(["=", "+=", "-=", "*=", "/="]);
+  var SPACED_OPS = /* @__PURE__ */ new Set([
+    "=",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "<",
+    ">",
+    "&&",
+    "||",
+    "?",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%"
+  ]);
+  var UNARY_PREV = /* @__PURE__ */ new Set(["", "(", "[", "{", ",", ":", "=", "?", "+", "-", "*", "/"]);
+  function charLen(s) {
+    let n = 0;
+    for (const _ of s) n++;
+    return n;
+  }
+  function splitRustLines(source) {
+    if (source.length === 0) return [];
+    const lines = source.split(/\r?\n/);
+    if (source.endsWith("\n")) lines.pop();
+    return lines;
+  }
+  function expressionTokens(source) {
+    const tokens2 = [];
+    let i = 0;
+    const len = source.length;
+    while (i < len) {
+      const ch = source[i];
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      const start = i;
+      let end = i + 1;
+      if (ch === '"' || ch === "'" || ch === "`") {
+        let escaped = false;
+        i++;
+        while (i < len) {
+          const next2 = source[i];
+          i++;
+          end = i;
+          if (escaped) {
+            escaped = false;
+          } else if (next2 === "\\") {
+            escaped = true;
+          } else if (next2 === ch) {
+            break;
+          }
+        }
+        tokens2.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (ch >= "0" && ch <= "9" || ch === "." && i + 1 < len && source[i + 1] >= "0" && source[i + 1] <= "9") {
+        if (ch === "0" && end < len && /[xXbBoO]/.test(source[end])) {
+          end++;
+          while (end < len && /[0-9a-fA-F_]/.test(source[end])) end++;
+        } else {
+          while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          if (ch !== "." && end < len && source[end] === ".") {
+            end++;
+            while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          }
+          if (end < len && (source[end] === "e" || source[end] === "E")) {
+            end++;
+            if (end < len && (source[end] === "+" || source[end] === "-")) end++;
+            while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          }
+        }
+        i = end;
+        tokens2.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (IDENT_CHAR_RE.test(ch)) {
+        while (end < len && IDENT_CHAR_RE.test(source[end])) end++;
+        i = end;
+        tokens2.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (i + 1 < len && TWO_CHAR_OPS.has(source.slice(i, i + 2))) {
+        end = i + 2;
+      }
+      i = end;
+      tokens2.push({ text: source.slice(start, end), start, end });
+    }
+    return tokens2;
+  }
+  function expressionDepth(source) {
+    let depth = 0;
+    for (const tok of expressionTokens(source)) {
+      if (tok.text === "{" || tok.text === "[" || tok.text === "(") depth++;
+      else if (tok.text === "}" || tok.text === "]" || tok.text === ")") depth--;
+    }
+    return depth;
+  }
+  function topLevelTernaryTokens(tokens2) {
+    let depth = 0;
+    let questions = 0;
+    let colons = 0;
+    for (const tok of tokens2) {
+      if (tok.text === "(" || tok.text === "[" || tok.text === "{") depth++;
+      else if (tok.text === ")" || tok.text === "]" || tok.text === "}") depth--;
+      else if (tok.text === "?" && depth === 0) questions++;
+      else if (tok.text === ":" && depth === 0) colons++;
+    }
+    return [questions, colons];
+  }
+  function leadingWhitespaceCount(line) {
+    let count = 0;
+    for (const ch of line) {
+      if (/\s/.test(ch)) count++;
+      else break;
+    }
+    return count;
+  }
+  function collectLogicContinuation(line, lines, cursor2) {
+    const indent = leadingWhitespaceCount(line);
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) return line;
+    const isIf = trimmed.startsWith("if ");
+    const initTokens = expressionTokens(trimmed);
+    const isAssignment = initTokens.some((t) => ASSIGN_OPS.has(t.text));
+    if (!isIf && !isAssignment) return line;
+    let current = line;
+    let continued = false;
+    while (true) {
+      const tokens2 = expressionTokens(current);
+      const last = tokens2.length > 0 ? tokens2[tokens2.length - 1].text : "";
+      const [questions, colons] = topLevelTernaryTokens(tokens2);
+      const pendingTernary = questions > colons;
+      const depth = expressionDepth(current);
+      const headerComplete = isIf && last === ":" && depth === 0 && colons > questions;
+      if (headerComplete) break;
+      const required = ASSIGN_OPS.has(last) || last === "||" || last === "&&" || last === "?" || last === ":" && questions > 0 && colons <= questions || isIf && depth > 0 || continued && depth > 0;
+      const next2 = cursor2.idx < lines.length ? lines[cursor2.idx] : void 0;
+      const nextText = next2 !== void 0 ? next2.trim() : "";
+      const startsOperator = nextText.startsWith("||") || nextText.startsWith("&&") || nextText.startsWith("?") && !nextText.startsWith("??") || pendingTernary && nextText.startsWith(":");
+      if (!required && !startsOperator) break;
+      const valid = next2 !== void 0 && nextText.length > 0 && !nextText.startsWith("#") && leadingWhitespaceCount(next2) > indent;
+      if (!valid) break;
+      current += " " + nextText;
+      cursor2.idx++;
+      continued = true;
+    }
+    return current;
+  }
+  function assignmentIndex(line) {
+    let quoted = false;
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quoted && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') quoted = !quoted;
+      if (!quoted && ch === "=") return i;
+    }
+    return -1;
+  }
+  function compactExpression(source) {
+    const tokens2 = expressionTokens(source);
+    let result = "";
+    let previousWord = false;
+    let previous = "";
+    for (const tok of tokens2) {
+      const text = tok.text;
+      const word = WORD_START_RE.test(text);
+      if (word && previousWord && !result.endsWith(" ")) {
+        result += " ";
+      }
+      const unary = (text === "+" || text === "-") && UNARY_PREV.has(previous);
+      if (SPACED_OPS.has(text) && !unary) {
+        if (result.length > 0 && !result.endsWith(" ")) result += " ";
+        result += text + " ";
+      } else {
+        result += text;
+        if (text === "," || text === ":") result += " ";
+      }
+      previousWord = word;
+      previous = text;
+    }
+    return result.trimEnd();
+  }
+  function formatControlExpression(line, width, newline) {
+    const indent = leadingWhitespaceCount(line);
+    const text = line.trim();
+    if (text.startsWith("#")) return null;
+    const isIf = text.startsWith("if ") && text.endsWith(":");
+    let compact = compactExpression(text);
+    if (isIf && !compact.startsWith("if ")) {
+      compact = compact.slice(0, 2) + " " + compact.slice(2);
+    }
+    if (indent + charLen(compact) <= width) return null;
+    const tokens2 = expressionTokens(compact);
+    const assignIdx = tokens2.findIndex((t) => ASSIGN_OPS.has(t.text));
+    if (!isIf && assignIdx < 0) return null;
+    let depth = 0;
+    let pending = 0;
+    const breaks = [];
+    for (let i = 0; i < tokens2.length; i++) {
+      const tok = tokens2[i];
+      if (tok.text === "(" || tok.text === "[" || tok.text === "{") {
+        depth++;
+      } else if (tok.text === ")" || tok.text === "]" || tok.text === "}") {
+        depth--;
+      } else if (tok.text === "?" && depth === 0 && !isIf && assignIdx >= 0 && i > assignIdx) {
+        pending++;
+        breaks.push(tok);
+      } else if (tok.text === ":" && depth === 0 && pending > 0) {
+        pending--;
+        breaks.push(tok);
+      } else if ((tok.text === "||" || tok.text === "&&") && depth === 0 && isIf) {
+        breaks.push(tok);
+      }
+    }
+    if (breaks.length === 0) {
+      if (assignIdx < 0 || isIf) return null;
+      const op = tokens2[assignIdx];
+      const rhs = compact.slice(op.end).trim();
+      if (!rhs || indent + 4 + charLen(rhs) > width) return null;
+      return " ".repeat(indent) + compact.slice(0, op.end) + newline + " ".repeat(indent + 4) + rhs;
+    }
+    let result = " ".repeat(indent);
+    let start = 0;
+    for (const tok of breaks) {
+      result += compact.slice(start, tok.start).trim();
+      result += newline + " ".repeat(indent + 4);
+      start = tok.start;
+    }
+    result += compact.slice(start).trim();
+    return result;
+  }
+  function formatExpression(source, indent, prefix, width, newline) {
+    const compact = compactExpression(source);
+    if (prefix + charLen(compact) <= width) return compact;
+    const tokens2 = expressionTokens(compact);
+    const openIdx = tokens2.findIndex((tok, i) => {
+      if (tok.text === "{" || tok.text === "(") return true;
+      if (tok.text === "[") {
+        return i === 0 || !INDEX_PREV_END_RE.test(tokens2[i - 1].text);
+      }
+      return false;
+    });
+    if (openIdx < 0) return compact;
+    const start = tokens2[openIdx].start;
+    let depth = 0;
+    const entries = [];
+    let entryStart = start + 1;
+    let closePos = -1;
+    for (let i = openIdx; i < tokens2.length; i++) {
+      const tok = tokens2[i];
+      if (tok.text === "{" || tok.text === "[" || tok.text === "(") {
+        depth++;
+      } else if (tok.text === "}" || tok.text === "]" || tok.text === ")") {
+        depth--;
+        if (depth === 0) {
+          entries.push(compact.slice(entryStart, tok.start).trim());
+          closePos = tok.start;
+          break;
+        }
+      } else if (tok.text === "," && depth === 1) {
+        entries.push(compact.slice(entryStart, tok.start).trim());
+        entryStart = tok.start + 1;
+      }
+    }
+    if (closePos < 0 || entries.every((e) => e.length === 0)) return compact;
+    if (entries.length === 1 && tokens2[openIdx].text === "(" && !formatExpression(entries[0], indent + 4, indent + 4, width, newline).includes("\n")) {
+      return compact;
+    }
+    let result = compact.slice(0, start + 1) + newline;
+    for (let i = 0; i < entries.length; i++) {
+      result += " ".repeat(indent + 4);
+      result += formatExpression(entries[i], indent + 4, indent + 4, width, newline);
+      if (i + 1 < entries.length) result += ",";
+      result += newline;
+    }
+    result += " ".repeat(indent) + compact.slice(closePos);
+    return result;
+  }
+  function parseJsonLiteral(source) {
+    let pos = 0;
+    const len = source.length;
+    let sawEof = false;
+    const skipWs = () => {
+      while (pos < len && (source[pos] === " " || source[pos] === "	" || source[pos] === "\n" || source[pos] === "\r")) {
+        pos++;
+      }
+    };
+    const fail = (eof) => {
+      if (eof) sawEof = true;
+      return null;
+    };
+    const parseString = () => {
+      if (pos >= len) return fail(true);
+      if (source[pos] !== '"') return fail(false);
+      const start = pos;
+      pos++;
+      while (pos < len) {
+        const ch = source[pos];
+        if (ch === "\\") {
+          pos += 2;
+          if (pos > len) return fail(true);
+          continue;
+        }
+        if (ch === '"') {
+          pos++;
+          try {
+            return JSON.parse(source.slice(start, pos));
+          } catch {
+            return fail(false);
+          }
+        }
+        if (ch < " ") return fail(false);
+        pos++;
+      }
+      return fail(true);
+    };
+    const parseValue = () => {
+      skipWs();
+      if (pos >= len) return fail(true);
+      const ch = source[pos];
+      if (ch === "{") {
+        pos++;
+        const fields = [];
+        skipWs();
+        if (pos >= len) return fail(true);
+        if (source[pos] === "}") {
+          pos++;
+          return { kind: "object", fields };
+        }
+        while (true) {
+          skipWs();
+          if (pos >= len) return fail(true);
+          const key2 = parseString();
+          if (key2 === null) return null;
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] !== ":") return fail(false);
+          pos++;
+          const val2 = parseValue();
+          if (val2 === null) return null;
+          fields.push([key2, val2]);
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] === ",") {
+            pos++;
+            continue;
+          }
+          if (source[pos] === "}") {
+            pos++;
+            return { kind: "object", fields };
+          }
+          return fail(false);
+        }
+      }
+      if (ch === "[") {
+        pos++;
+        const items = [];
+        skipWs();
+        if (pos >= len) return fail(true);
+        if (source[pos] === "]") {
+          pos++;
+          return { kind: "array", items };
+        }
+        while (true) {
+          const val2 = parseValue();
+          if (val2 === null) return null;
+          items.push(val2);
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] === ",") {
+            pos++;
+            continue;
+          }
+          if (source[pos] === "]") {
+            pos++;
+            return { kind: "array", items };
+          }
+          return fail(false);
+        }
+      }
+      if (ch === '"') {
+        const s = parseString();
+        if (s === null) return null;
+        return { kind: "scalar", value: s };
+      }
+      if (source.startsWith("true", pos)) {
+        pos += 4;
+        return { kind: "scalar", value: true };
+      }
+      if (source.startsWith("false", pos)) {
+        pos += 5;
+        return { kind: "scalar", value: false };
+      }
+      if (source.startsWith("null", pos)) {
+        pos += 4;
+        return { kind: "scalar", value: null };
+      }
+      if (ch === "-" || ch >= "0" && ch <= "9") {
+        const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(source.slice(pos));
+        if (!match) return fail(false);
+        pos += match[0].length;
+        const num = Number(match[0]);
+        if (!Number.isFinite(num)) return fail(false);
+        return { kind: "scalar", value: num };
+      }
+      return fail(false);
+    };
+    const val = parseValue();
+    if (val === null) return { ok: false, eof: sawEof };
+    skipWs();
+    if (pos !== len) return { ok: false, eof: false };
+    return { ok: true, eof: false, value: val };
+  }
+  function isWrappableLiteral(lit) {
+    if (lit.kind === "object") return true;
+    if (lit.kind === "array") {
+      return lit.items.some((item) => item.kind === "object" || item.kind === "array");
+    }
+    return false;
+  }
+  function compactLiteral(lit) {
+    if (lit.kind === "object") {
+      return "{" + lit.fields.map(([k, v]) => `${JSON.stringify(k)}:${compactLiteral(v)}`).join(",") + "}";
+    }
+    if (lit.kind === "array") {
+      return "[" + lit.items.map(compactLiteral).join(",") + "]";
+    }
+    return JSON.stringify(lit.value);
+  }
+  function formatLiteral(lit, indent, prefixWidth, lineWidth, newline) {
+    const compact = compactLiteral(lit);
+    if (prefixWidth + charLen(compact) + 1 <= lineWidth) return compact;
+    let open2;
+    let close;
+    let entries;
+    if (lit.kind === "object") {
+      open2 = "{";
+      close = "}";
+      entries = lit.fields.map(([k, v]) => [`${JSON.stringify(k)}: `, v]);
+    } else if (lit.kind === "array") {
+      open2 = "[";
+      close = "]";
+      entries = lit.items.map((v) => ["", v]);
+    } else {
+      return compact;
+    }
+    if (entries.length === 0) return compact;
+    let output = open2 + newline;
+    for (let i = 0; i < entries.length; i++) {
+      const [prefix, value] = entries[i];
+      output += " ".repeat(indent + 4);
+      output += prefix;
+      output += formatLiteral(value, indent + 4, indent + 4 + charLen(prefix), lineWidth, newline);
+      if (i + 1 < entries.length) output += ",";
+      output += newline;
+    }
+    output += " ".repeat(indent) + close;
+    return output;
+  }
+  function formatRuneSource(source, lineWidth = 100) {
+    const width = Math.max(20, Math.round(Number.isFinite(lineWidth) ? lineWidth : 100));
+    const nlIdx = source.indexOf("\n");
+    const newline = nlIdx > 0 && source[nlIdx - 1] === "\r" ? "\r\n" : "\n";
+    let output = "";
+    let runBlock = false;
+    const levels = [];
+    let raw = false;
+    let logic = false;
+    const lines = splitRustLines(source);
+    const cursor2 = { idx: 0 };
+    while (cursor2.idx < lines.length) {
+      let line = lines[cursor2.idx++];
+      if (logic && line.length > 0 && /\s/.test(line[0]) && !raw) {
+        line = collectLogicContinuation(line, lines, cursor2);
+      }
+      const startsWs = line.length > 0 && /\s/.test(line[0]);
+      const controlExpression = logic && startsWs ? formatControlExpression(line, width, newline) : null;
+      if (line.startsWith("@")) {
+        const firstPart = line.slice(1).split("/")[0];
+        logic = firstPart !== void 0 && firstPart.trim() === "Logic";
+        raw = false;
+        runBlock = false;
+        output += "@" + line.slice(1).split("/").map((p) => p.trim()).join("/");
+      } else if (raw) {
+        output += line;
+        if (line.length === 0) raw = false;
+      } else if (line.trim().length === 0) {
+        output += line;
+      } else if (!startsWs) {
+        const trimmed = line.trimEnd();
+        runBlock = trimmed === "run:" || trimmed === "setup:" || trimmed === "teardown:";
+        levels.length = 0;
+        raw = trimmed.endsWith(">");
+        if (!trimmed.startsWith("#")) {
+          const eqIdx = assignmentIndex(trimmed);
+          if (eqIdx >= 0) {
+            const lhs = trimmed.slice(0, eqIdx).trim();
+            output += lhs + " = ";
+            let value = trimmed.slice(eqIdx + 1).trim();
+            if (value.startsWith("{") || value.startsWith("[")) {
+              while (true) {
+                const parsed = parseJsonLiteral(value);
+                if (parsed.ok || !parsed.eof) break;
+                if (cursor2.idx >= lines.length || lines[cursor2.idx].startsWith("@")) break;
+                value += newline + lines[cursor2.idx++].trimEnd();
+              }
+            }
+            const prefixWidth = charLen(lhs) + 3;
+            if (value.includes("\n") || prefixWidth + charLen(value) > width) {
+              const parsed = parseJsonLiteral(value);
+              if (parsed.ok && parsed.value && isWrappableLiteral(parsed.value)) {
+                output += formatLiteral(parsed.value, 0, prefixWidth, width, newline);
+              } else {
+                output += value;
+              }
+            } else {
+              output += value;
+            }
+          } else {
+            output += trimmed;
+          }
+        } else {
+          output += line;
+        }
+      } else if (controlExpression !== null) {
+        output += controlExpression;
+      } else if (logic && !line.trimStart().startsWith("#") && !line.trimStart().startsWith("call ") && !line.trimEnd().endsWith(":") && (line.includes("{") || (() => {
+        const eq = assignmentIndex(line);
+        return eq >= 0 && line.slice(eq + 1).trimStart().startsWith("[");
+      })() || expressionDepth(line) > 0)) {
+        const indent = line.length - line.trimStart().length;
+        let expr = line.trim();
+        while (expressionDepth(expr) > 0) {
+          if (cursor2.idx >= lines.length || lines[cursor2.idx].startsWith("@")) break;
+          expr += " " + lines[cursor2.idx++].trim();
+        }
+        output += " ".repeat(indent);
+        output += formatExpression(expr, indent, indent, width, newline);
+      } else if (runBlock) {
+        const indent = leadingWhitespaceCount(line);
+        while (levels.length > 0 && levels[levels.length - 1] > indent) {
+          levels.pop();
+        }
+        if (levels.length === 0 || levels[levels.length - 1] !== indent) {
+          levels.push(indent);
+        }
+        output += "    ".repeat(levels.length) + line.trimStart();
+      } else {
+        output += line;
+      }
+      output += newline;
+    }
+    return output;
+  }
+
+  // src/rune_parse.ts
+  function unquote(val) {
+    const t = val.trim();
+    if (t.length >= 2 && (t[0] === '"' && t[t.length - 1] === '"' || t[0] === "'" && t[t.length - 1] === "'")) {
+      return t.slice(1, -1);
+    }
+    return t;
+  }
+  function parseScalarValue(raw) {
+    const t = raw.trim();
+    if (t === "") return "";
+    if (t === "true") return true;
+    if (t === "false") return false;
+    if (t === "null") return null;
+    if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(t)) return Number(t);
+    if (t.startsWith("{") && t.endsWith("}") || t.startsWith("[") && t.endsWith("]")) {
+      try {
+        return JSON.parse(t);
+      } catch {
+        return t;
+      }
+    }
+    return unquote(t);
+  }
+  function findUnquotedEq(line) {
+    let quote = null;
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = quote === ch ? null : quote ?? ch;
+        continue;
+      }
+      if (!quote && ch === "=") {
+        const prev = i > 0 ? line[i - 1] : "";
+        const next2 = i + 1 < line.length ? line[i + 1] : "";
+        if (prev !== "=" && prev !== "!" && prev !== "<" && prev !== ">" && next2 !== "=") {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+  function leadingIndent(line) {
+    let n = 0;
+    for (const ch of line) {
+      if (ch === " " || ch === "	") n++;
+      else break;
+    }
+    return n;
+  }
+  function resolveSeriesList(series, path) {
+    if (path.length === 0) return null;
+    let list = series[path[0]];
+    if (!list) return null;
+    for (let i = 1; i < path.length; i++) {
+      const key2 = path[i];
+      let found;
+      for (let j = list.length - 1; j >= 0; j--) {
+        const item = list[j];
+        if (item && typeof item === "object" && !Array.isArray(item) && Object.prototype.hasOwnProperty.call(item, key2)) {
+          const sub = item[key2];
+          if (Array.isArray(sub)) {
+            found = sub;
+            break;
+          }
+        }
+      }
+      if (!found) return null;
+      list = found;
+    }
+    return list;
+  }
+  function parseRuneSource(source) {
+    const sections = [];
+    const rawLines = String(source ?? "").replace(/\r\n/g, "\n").split("\n");
+    let current = null;
+    let seriesStack = [];
+    let multilineKey = null;
+    let multilineBuf = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const raw = rawLines[i];
+      const trimmed = raw.trim();
+      if (multilineKey !== null) {
+        if (trimmed === "") {
+          if (current) current.kv[multilineKey] = multilineBuf.join("\n");
+          multilineKey = null;
+          multilineBuf = [];
+        } else {
+          multilineBuf.push(raw.trimStart());
+        }
+        continue;
+      }
+      if (trimmed === "" || trimmed.startsWith("#")) {
+        continue;
+      }
+      if (trimmed.startsWith("@")) {
+        const path = trimmed.slice(1).split("/").map((s) => s.trim()).filter(Boolean);
+        current = {
+          kind: path[0] || "",
+          name: path.length > 1 ? path.slice(1).join("/") : "",
+          path,
+          kv: {},
+          series: {}
+        };
+        sections.push(current);
+        seriesStack = [];
+        continue;
+      }
+      if (!current) continue;
+      const indent = leadingIndent(raw);
+      const isIndented = indent > 0;
+      const isInSeries = seriesStack.some((s) => indent > s.indent);
+      if (!isInSeries && trimmed.endsWith(">") && !trimmed.includes("=") && !trimmed.startsWith("if ")) {
+        multilineKey = trimmed.slice(0, -1).trim();
+        multilineBuf = [];
+        seriesStack = [];
+        continue;
+      }
+      if (trimmed.endsWith(":")) {
+        const key2 = trimmed.slice(0, -1).trim();
+        while (seriesStack.length > 0 && indent <= seriesStack[seriesStack.length - 1].indent) {
+          seriesStack.pop();
+        }
+        if (seriesStack.length === 0) {
+          if (!current.series[key2]) current.series[key2] = [];
+          seriesStack.push({ indent, path: [key2] });
+        } else {
+          const parentPath = seriesStack[seriesStack.length - 1].path;
+          const parentList = resolveSeriesList(current.series, parentPath);
+          if (parentList) {
+            const nested = { [key2]: [] };
+            parentList.push(nested);
+            seriesStack.push({ indent, path: [...parentPath, key2] });
+          } else {
+            if (!current.series[key2]) current.series[key2] = [];
+            seriesStack.push({ indent, path: [key2] });
+          }
+        }
+        continue;
+      }
+      if (isIndented && seriesStack.length > 0) {
+        while (seriesStack.length > 0 && indent <= seriesStack[seriesStack.length - 1].indent) {
+          seriesStack.pop();
+        }
+        if (seriesStack.length > 0) {
+          const list = resolveSeriesList(current.series, seriesStack[seriesStack.length - 1].path);
+          if (list) {
+            let itemText = trimmed;
+            while (expressionDepth(itemText) > 0 && i + 1 < rawLines.length && !rawLines[i + 1].trim().startsWith("@")) {
+              i++;
+              itemText += "\n" + rawLines[i].trimEnd();
+            }
+            if (itemText.startsWith("- ") && !itemText.startsWith("--")) {
+              itemText = itemText.slice(2).trim();
+            }
+            if (itemText.startsWith("{") && itemText.endsWith("}")) {
+              try {
+                list.push(JSON.parse(itemText));
+                continue;
+              } catch {
+              }
+            }
+            list.push(itemText);
+            continue;
+          }
+        }
+      } else {
+        seriesStack = [];
+      }
+      const eqIdx = findUnquotedEq(trimmed);
+      if (eqIdx > 0) {
+        const key2 = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith("{") || val.startsWith("[")) && expressionDepth(val) > 0) {
+          while (expressionDepth(val) > 0 && i + 1 < rawLines.length && !rawLines[i + 1].trim().startsWith("@")) {
+            i++;
+            val += "\n" + rawLines[i].trimEnd();
+          }
+        }
+        current.kv[key2] = parseScalarValue(val);
+      }
+    }
+    if (multilineKey !== null && current) {
+      current.kv[multilineKey] = multilineBuf.join("\n");
+    }
+    return { sections };
+  }
+
   // src/core_expression.ts
   var precedence = {
     "??": 1,
@@ -1943,8 +2820,49 @@ var __RuneWeb = (() => {
       return Array.from({ length: n }, () => value);
     },
     hex: (n, width = 0) => Math.trunc(n).toString(16).padStart(width, "0"),
+    now: () => Date.now(),
+    to_number: (v, fallback = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    },
+    round_to: (v, digits = 0) => {
+      const f = 10 ** Number(digits || 0);
+      const r = Math.round(Number(v) * f) / f;
+      return Object.is(r, -0) ? 0 : r;
+    },
+    deep_clone: (v) => cloneData(v),
+    entries: (obj) => obj && typeof obj === "object" && !Array.isArray(obj) ? Object.entries(obj).map(([key2, value]) => ({ key: key2, value })) : [],
+    insert_at: (arr, idx, val) => {
+      if (!Array.isArray(arr)) return [];
+      const copy = arr.slice();
+      const pos = Math.max(0, Math.min(copy.length, Math.trunc(Number(idx) || 0)));
+      copy.splice(pos, 0, val);
+      return copy;
+    },
+    remove_at: (arr, idx) => {
+      if (!Array.isArray(arr)) return [];
+      const copy = arr.slice();
+      const pos = Math.trunc(Number(idx));
+      if (pos >= 0 && pos < copy.length) copy.splice(pos, 1);
+      return copy;
+    },
+    replace_all: (s, from, to) => String(s ?? "").split(String(from)).join(String(to)),
+    regex_replace: (s, pattern, replacement) => String(s ?? "").replace(new RegExp(String(pattern), "g"), String(replacement)),
+    regex_match: (s, pattern) => {
+      const match = String(s ?? "").match(new RegExp(String(pattern)));
+      return match ? Array.from(match) : null;
+    },
     "json.stringify": JSON.stringify,
-    "json.parse": JSON.parse
+    "json.parse": JSON.parse,
+    "json.try_parse": (s) => {
+      try {
+        return JSON.parse(String(s));
+      } catch {
+        return null;
+      }
+    },
+    "rune.format": (s, width) => formatRuneSource(String(s ?? ""), width === void 0 ? 100 : Number(width)),
+    "rune.parse": (s) => parseRuneSource(String(s ?? ""))
   };
   var forbidden = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
   function safeKey(key2) {
@@ -2001,7 +2919,7 @@ var __RuneWeb = (() => {
         i += id[0].length;
         continue;
       }
-      const op = tail.match(/^(?:\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
+      const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
       if (!op) throw new Error(`Unexpected token: ${tail.slice(0, 20)}`);
       out.push({ kind: "op", value: op[0] });
       i += op[0].length;
@@ -2053,7 +2971,10 @@ var __RuneWeb = (() => {
       } else if (t.value === "[") {
         const items = [];
         while (peek() !== "]") {
-          items.push(expression());
+          if (peek() === "...") {
+            take();
+            items.push({ kind: "spread", items: [expression()] });
+          } else items.push(expression());
           if (peek() !== ",") break;
           take();
         }
@@ -2062,6 +2983,13 @@ var __RuneWeb = (() => {
       } else if (t.value === "{") {
         const items = [];
         while (peek() !== "}") {
+          if (peek() === "...") {
+            take();
+            items.push(["...", expression()]);
+            if (peek() !== ",") break;
+            take();
+            continue;
+          }
           const key2 = take();
           if (!["id", "string"].includes(key2.kind)) throw new Error("Invalid object key");
           let value;
@@ -2184,11 +3112,27 @@ var __RuneWeb = (() => {
         return scope[e.value];
       case "array":
         return e.items.flatMap((item) => {
+          if (item.kind === "spread") {
+            const value2 = ev(item.items[0]);
+            return Array.isArray(value2) ? value2 : [];
+          }
           const value = ev(item);
           return expandsCollection(item) && Array.isArray(value) ? value : [value];
         });
-      case "object":
-        return Object.fromEntries(e.items.map(([k, v]) => [k, ev(v)]));
+      case "object": {
+        const obj = {};
+        for (const [k, v] of e.items) {
+          if (k === "...") {
+            const src = ev(v);
+            if (src && typeof src === "object" && !Array.isArray(src)) {
+              for (const [sk, sv] of Object.entries(src)) obj[safeKey(sk)] = sv;
+            }
+          } else {
+            obj[k] = ev(v);
+          }
+        }
+        return obj;
+      }
       case "member":
         return ev(e.items[0])?.[safeKey(ev(e.items[1]))];
       case "lookup": {
@@ -2236,8 +3180,8 @@ var __RuneWeb = (() => {
         if (name2 && Object.prototype.hasOwnProperty.call(functions, name2)) return functions[name2](...args);
         if (a.kind === "member") {
           const receiver = ev(a.items[0]), key2 = safeKey(ev(a.items[1]));
-          const arrays = ["push", "pop", "join", "slice", "map", "filter", "find", "some", "every", "includes", "indexOf"];
-          const strings = ["join", "slice", "includes", "indexOf", "split", "toLowerCase", "toUpperCase", "padStart"];
+          const arrays = ["push", "pop", "join", "slice", "concat", "map", "filter", "find", "findIndex", "some", "every", "includes", "indexOf"];
+          const strings = ["join", "slice", "includes", "indexOf", "split", "trim", "startsWith", "endsWith", "replace", "toLowerCase", "toUpperCase", "padStart"];
           if (Array.isArray(receiver) && arrays.includes(key2) || typeof receiver === "string" && strings.includes(key2)) {
             const result = receiver[key2](...args);
             if (key2 === "push" || key2 === "pop") entitiesChanged(receiver);
@@ -2265,9 +3209,9 @@ var __RuneWeb = (() => {
           case "%":
             return x % y;
           case "==":
-            return String(x) === String(y);
+            return x == null && y == null || String(x) === String(y);
           case "!=":
-            return String(x) !== String(y);
+            return !(x == null && y == null) && String(x) !== String(y);
           case "<":
             return x < y;
           case ">":
@@ -2313,8 +3257,8 @@ var __RuneWeb = (() => {
           const callee = e.items[0];
           if (callee.kind !== "member" || callee.items[1].kind !== "literal") return false;
           const method = String(callee.items[1].value);
-          if (!["join", "slice", "map", "filter", "find", "some", "every", "includes", "indexOf", "split", "toLowerCase", "toUpperCase", "padStart"].includes(method)) return false;
-          if (["map", "filter", "find", "some", "every"].includes(method) && e.items[1]?.kind !== "lambda") return false;
+          if (!["push", "pop", "join", "slice", "concat", "map", "filter", "find", "findIndex", "some", "every", "includes", "indexOf", "split", "trim", "startsWith", "endsWith", "replace", "toLowerCase", "toUpperCase", "padStart"].includes(method)) return false;
+          if (["map", "filter", "find", "findIndex", "some", "every"].includes(method) && e.items[1]?.kind !== "lambda") return false;
         }
         if (e.kind === "object") return e.items.every(([, value]) => supported2(value));
         return !("items" in e) || e.items.every(supported2);
@@ -2508,14 +3452,20 @@ var __RuneWeb = (() => {
   }
 
   // src/interpolation.ts
-  function interpolate(template, scope) {
+  function interpolate(template, scope, nested = false) {
     const OPEN = "\uE000";
     const CLOSE = "\uE001";
-    return expandPercentI18n(decodeEscapes(String(template || ""))).replace(/\{([^}]+)\}/g, function(_match, expr) {
+    return expandPercentI18n(decodeEscapes(String(template || ""))).replace(/\{([^}]+)\}/g, function(match, expr) {
       const path = expr.trim();
+      if (nested && (/^["']/.test(path) || path.includes(":") && !path.includes("?") || path.includes("\n"))) {
+        return match;
+      }
       const i18nValue = /^i18n(?:\.[A-Za-z0-9_$-]+)+$/.test(path) ? resolvePath(path, scope) : void 0;
+      if (nested && i18nValue === void 0 && /^[A-Za-z_$][\w$.[\]-]*$/.test(path) && resolvePath(path, scope) === void 0) {
+        return match;
+      }
       const resolved = valueToString(i18nValue === void 0 ? evaluateExpression(expr, scope) : i18nValue);
-      return resolved.includes("{") && resolved.includes("}") ? interpolate(resolved, scope) : resolved;
+      return resolved.includes("{") && resolved.includes("}") ? interpolate(resolved, scope, true) : resolved;
     }).replace(new RegExp(OPEN, "g"), "{").replace(new RegExp(CLOSE, "g"), "}");
   }
 
@@ -2822,6 +3772,10 @@ var __RuneWeb = (() => {
       }
       const scope2 = {};
       for (const name2 of names) {
+        if (name2 === "history" && c.history && !(locals && Object.prototype.hasOwnProperty.call(locals, "history"))) {
+          scope2.history = c.history.view();
+          continue;
+        }
         for (const source of [locals, c.app.derived, c.app.state]) {
           if (source && Object.prototype.propertyIsEnumerable.call(source, name2)) {
             scope2[name2] = source === c.app.state && moduleState(name2) ? readonlyModuleValue(source[name2], name2) : source[name2];
@@ -2831,7 +3785,8 @@ var __RuneWeb = (() => {
       }
       return scope2;
     }
-    const scope = Object.assign({}, c.app.state, c.app.derived, locals || {});
+    const historyBase = c.history ? { history: c.history.view() } : {};
+    const scope = Object.assign(historyBase, c.app.state, c.app.derived, locals || {});
     for (const name2 of moduleStateNames()) {
       if (scope[name2] === c.app.state[name2]) scope[name2] = readonlyModuleValue(scope[name2], name2);
     }
@@ -2879,6 +3834,7 @@ var __RuneWeb = (() => {
         const rawValue2 = value !== null && typeof value === "object" && value.__raw ? value.__raw : value;
         if (target[prop] === rawValue2) return true;
         target[prop] = rawValue2;
+        context.stateVersion = (context.stateVersion || 0) + 1;
         const navigator2 = context.navigator;
         if (typeof prop === "string" && navigator2 && (prop === navigator2.bind || prop === navigator2.fragment)) {
           handleNavigatorStateChange(prop, rawValue2);
@@ -2888,6 +3844,7 @@ var __RuneWeb = (() => {
       },
       deleteProperty(target, prop) {
         delete target[prop];
+        context.stateVersion = (context.stateVersion || 0) + 1;
         scheduleRender();
         return true;
       }
@@ -3944,845 +4901,6 @@ var __RuneWeb = (() => {
       pickups,
       boss
     };
-  }
-
-  // src/expression.ts
-  var MAX_DEPTH = 64;
-  var voxelFunctions = {
-    voxel_world: (width, height, depth, materials, options) => voxelWorld(width, height, depth, materials, options),
-    side_level: (fg, bg, options) => sideLevel(fg, bg, options),
-    nearby: (entities, position, radius) => nearby(entities, position, radius),
-    entity_group: (entities) => entityGroup(entities),
-    voxel_generate: (seed, biome) => voxelGenerate(seed, biome),
-    voxel_move: (world, player, dx, dy, jump, movement) => voxelMove(world, player, dx, dy, jump, movement),
-    voxel_target: (world, player) => voxelTarget(world, player),
-    voxel_mine: (world, player) => voxelMine(world, player),
-    voxel_get: (world, x, y, z) => voxelRead(world, x, y, z),
-    voxel_fill: (world, from, size, block) => voxelFill(world, from, size, block)
-  };
-  var voxelArity = {
-    voxel_world: [4, 5],
-    side_level: [1, 3],
-    nearby: [3, 3],
-    entity_group: [0, 1],
-    voxel_generate: [1, 2],
-    voxel_move: [4, 6],
-    voxel_target: [2, 2],
-    voxel_mine: [2, 2],
-    voxel_get: [4, 4],
-    voxel_fill: [4, 4]
-  };
-  function tryParseLiteral(expr, scope) {
-    const trimmed = String(expr || "").trim();
-    if (trimmed === "") return void 0;
-    if (trimmed === "true") return true;
-    if (trimmed === "false") return false;
-    if (trimmed === "null") return null;
-    if (!Number.isNaN(Number(trimmed)) && /^-?\d+(\.\d+)?$/.test(trimmed))
-      return Number(trimmed);
-    if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
-      if (trimmed.startsWith('"')) {
-        try {
-          return JSON.parse(trimmed);
-        } catch (_) {
-        }
-      }
-      return normalizeLiteral(trimmed);
-    }
-    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-      try {
-        const keys = scope ? Object.keys(scope).filter(
-          (k) => k !== "this" && /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(k)
-        ) : [];
-        const vals = keys.map((k) => scope[k]);
-        return new Function(...keys, `return (${trimmed});`)(...vals);
-      } catch (_err) {
-        return void 0;
-      }
-    }
-    return void 0;
-  }
-  function resolvePath(expr, scope) {
-    const segments = splitPathSegments(expr);
-    if (!segments.length) return void 0;
-    let current = scope[segments[0]];
-    if (current === void 0) return void 0;
-    for (let i = 1; i < segments.length; i += 1) {
-      const segment = segments[i];
-      if (current === null || current === void 0) return void 0;
-      if (Array.isArray(current) && segment === "length") {
-        current = current.length;
-      } else if (Array.isArray(current) && segment.startsWith("[].(") && segment.endsWith(")")) {
-        const condition = segment.slice(4, -1);
-        const match = current.find((item) => {
-          const innerScope = Object.assign({}, scope, { it: item });
-          return Boolean(evaluateExpression(condition, innerScope, 0));
-        });
-        if (match !== void 0) current = match;
-        else return void 0;
-      } else if (segment.startsWith("[") && segment.endsWith("]")) {
-        const innerExpr = segment.slice(1, -1);
-        const lookup = evaluateExpression(innerExpr, scope, 0);
-        current = current[valueToString(lookup)];
-      } else {
-        current = current[segment];
-      }
-    }
-    return current;
-  }
-  function resolveValue(expr, scope) {
-    const literal = tryParseLiteral(expr, scope);
-    if (literal !== void 0) return literal;
-    const pathValue = resolvePath(expr, scope);
-    if (pathValue !== void 0) return pathValue;
-    if (expr.includes(".") || expr.includes("[")) return void 0;
-    return normalizeLiteral(expr);
-  }
-  var entityConstructionDepth = 0;
-  function parseHelperCall(expr) {
-    const trimmed = String(expr || "").trim();
-    if (!trimmed) return null;
-    const context = currentContext();
-    if (!context) return null;
-    const { helperDefinitions } = context;
-    const parenMatch = trimmed.match(/^([A-Za-z_][\w.-]*)\((.*)?\)$/);
-    if (parenMatch && helperDefinitions[callableName(parenMatch[1], "helper")]) {
-      return {
-        name: callableName(parenMatch[1], "helper"),
-        args: parenMatch[2] ? splitTopLevel(parenMatch[2], ",") : []
-      };
-    }
-    const firstSpace = trimmed.indexOf(" ");
-    if (firstSpace > 0) {
-      const name2 = trimmed.slice(0, firstSpace);
-      if (helperDefinitions[callableName(name2, "helper")]) {
-        return {
-          name: callableName(name2, "helper"),
-          args: trimmed.slice(firstSpace + 1).split(/\s+/).filter(Boolean)
-        };
-      }
-    }
-    if (helperDefinitions[callableName(trimmed, "helper")]) {
-      return { name: callableName(trimmed, "helper"), args: [] };
-    }
-    return null;
-  }
-  function callHelper(name2, args, scope, depth) {
-    const { helperDefinitions } = ctx();
-    const helper = helperDefinitions[name2];
-    if (!helper) return void 0;
-    if (helper.entity) {
-      if (args.length > 2) throw new Error(`${name2} accepts id and optional fields`);
-      if (typeof args[0] !== "string" || !args[0]) throw new Error(`${name2} requires a nonempty stable string id`);
-      const fields = args[1] === void 0 ? {} : args[1];
-      if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error(`${name2} fields must be a record`);
-      for (const key2 of Object.keys(fields)) {
-        if (!Object.prototype.hasOwnProperty.call(helper.entity, key2)) throw new Error(`Unknown ${name2} field: ${key2}`);
-      }
-      if (entityConstructionDepth >= MAX_DEPTH) throw new Error(`Entity composition is too deep or cyclic: ${name2}`);
-      entityConstructionDepth++;
-      try {
-        const value = { id: args[0], __type: name2 };
-        for (const [key2, expression] of Object.entries(helper.entity)) {
-          value[key2] = Object.prototype.hasOwnProperty.call(fields, key2) ? Reflect.get(fields, key2) : evaluateExpression(expression, { id: args[0] }, depth + 1);
-        }
-        return value;
-      } finally {
-        entityConstructionDepth--;
-      }
-    }
-    const helperLocals = helper.scope ? {} : Object.assign({}, scope);
-    (helper.params || []).forEach((param, index2) => {
-      helperLocals[param] = args[index2];
-    });
-    const result = inLogicScope(name2, helper, void 0, () => {
-      for (const line of helper.body || []) {
-        const trimmed = String(line || "").trim();
-        if (trimmed.startsWith("return ")) {
-          return evaluateExpression(
-            trimmed.slice(7),
-            buildScope(helperLocals),
-            depth
-          );
-        }
-      }
-      return void 0;
-    });
-    return helper.scope && ctx().logicOwner !== helper.scope ? readonlyModuleValue(result, helper.scope) : result;
-  }
-  var exprCache = /* @__PURE__ */ new Map();
-  var helperContextIds = /* @__PURE__ */ new WeakMap();
-  var nextHelperContextId = 1;
-  var MAX_CACHE_SIZE = 8192;
-  function compilePath(expr) {
-    const segments = splitPathSegments(expr);
-    if (!segments.length) return () => void 0;
-    if (segments.length === 1 && !segments[0].includes("[")) {
-      const key2 = segments[0];
-      return (scope) => scope?.[key2];
-    }
-    if (segments.length === 2 && !segments[0].includes("[") && !segments[1].includes("[")) {
-      const k0 = segments[0];
-      const k1 = segments[1];
-      if (k1 === "length") {
-        return (scope) => {
-          const obj = scope?.[k0];
-          return Array.isArray(obj) ? obj.length : obj?.length;
-        };
-      }
-      return (scope) => {
-        const obj = scope?.[k0];
-        return obj?.[k1];
-      };
-    }
-    if (segments.length === 3 && !segments[0].includes("[") && !segments[1].includes("[") && !segments[2].includes("[")) {
-      const k0 = segments[0];
-      const k1 = segments[1];
-      const k2 = segments[2];
-      if (k2 === "length") {
-        return (scope) => {
-          const o0 = scope?.[k0];
-          const obj = o0?.[k1];
-          return Array.isArray(obj) ? obj.length : obj?.length;
-        };
-      }
-      return (scope) => {
-        const o0 = scope?.[k0];
-        const o1 = o0?.[k1];
-        return o1?.[k2];
-      };
-    }
-    const compiledSteps = segments.map((segment) => {
-      if (segment === "length") {
-        return (current) => Array.isArray(current) ? current.length : current?.length;
-      }
-      if (segment.startsWith("[].(") && segment.endsWith(")")) {
-        const cond = compileExpression(segment.slice(4, -1));
-        return (current, scope) => {
-          if (!Array.isArray(current)) return void 0;
-          return current.find((item) => {
-            const innerScope = Object.assign({}, scope, { it: item });
-            return Boolean(cond(innerScope));
-          });
-        };
-      }
-      if (segment.startsWith("[") && segment.endsWith("]")) {
-        const inner = compileExpression(segment.slice(1, -1));
-        return (current, scope) => {
-          if (current === null || current === void 0) return void 0;
-          const lookup = inner(scope);
-          return current[valueToString(lookup)];
-        };
-      }
-      return (current) => {
-        if (current === null || current === void 0) return void 0;
-        return current[segment];
-      };
-    });
-    return (scope) => {
-      let current = scope;
-      for (let i = 0; i < compiledSteps.length; i++) {
-        if (current === null || current === void 0) return void 0;
-        current = compiledSteps[i](current, scope);
-      }
-      return current;
-    };
-  }
-  function compileResolveValue(expr) {
-    const trimmed = expr.trim();
-    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-      return (scope) => resolveValue(trimmed, scope);
-    }
-    const literal = tryParseLiteral(trimmed);
-    if (literal !== void 0) {
-      return () => literal;
-    }
-    if (trimmed.includes(".") || trimmed.includes("[")) {
-      const pathFn = compilePath(trimmed);
-      return (scope) => pathFn(scope);
-    }
-    const fallback = normalizeLiteral(trimmed);
-    return (scope) => {
-      if (scope && scope[trimmed] !== void 0) {
-        return scope[trimmed];
-      }
-      return fallback;
-    };
-  }
-  function compileExpression(expr, depth = 0) {
-    if (depth > MAX_DEPTH) return () => void 0;
-    const nextDepth = depth + 1;
-    let trimmed = String(expr || "").trim();
-    if (!trimmed) return () => void 0;
-    if (trimmed === "true") return () => true;
-    if (trimmed === "false") return () => false;
-    if (trimmed === "null") return () => null;
-    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
-      const n = Number(trimmed);
-      return () => n;
-    }
-    if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(trimmed)) {
-      const pathFn = compilePath(trimmed);
-      if (!trimmed.includes(".") && !trimmed.includes("[")) {
-        const fallback = normalizeLiteral(trimmed);
-        return (scope) => {
-          const val = pathFn(scope);
-          return val !== void 0 ? val : fallback;
-        };
-      }
-      return (scope) => pathFn(scope);
-    }
-    const core = compileCoreExpression(trimmed);
-    if (core) return core;
-    if (trimmed.startsWith('"')) {
-      try {
-        const literal = JSON.parse(trimmed);
-        if (typeof literal === "string") return () => literal;
-      } catch (_) {
-      }
-    }
-    if (trimmed.startsWith("@")) {
-      let selector = "";
-      let rest = "";
-      if (trimmed.startsWith("@[")) {
-        const closeIdx = trimmed.indexOf("]");
-        if (closeIdx > 1) {
-          selector = trimmed.slice(2, closeIdx);
-          rest = trimmed.slice(closeIdx + 1);
-        }
-      } else {
-        const match = trimmed.match(/^@([\w-]+)(.*)$/);
-        if (match) {
-          selector = "." + match[1];
-          rest = match[2];
-        }
-      }
-      if (selector) {
-        const cRest = rest ? compilePath(rest.startsWith(".") ? rest.slice(1) : rest) : null;
-        return () => {
-          if (typeof document !== "undefined") {
-            const el = document.querySelector(selector);
-            if (el) {
-              if (!cRest) return el;
-              return cRest(el);
-            }
-          }
-          return void 0;
-        };
-      }
-    }
-    let parenStripped = false;
-    while (trimmed.startsWith("(") && trimmed.endsWith(")")) {
-      let d = 0;
-      let matched = true;
-      for (let i = 0; i < trimmed.length - 1; i += 1) {
-        if (trimmed[i] === "(") d += 1;
-        if (trimmed[i] === ")") d -= 1;
-        if (d === 0) {
-          matched = false;
-          break;
-        }
-      }
-      if (!matched) break;
-      trimmed = trimmed.slice(1, -1).trim();
-      parenStripped = true;
-    }
-    if (parenStripped) {
-      return compileExpression(trimmed, nextDepth);
-    }
-    if (trimmed.startsWith("!")) {
-      const inner = compileExpression(trimmed.slice(1).trim(), nextDepth);
-      return (scope) => !Boolean(inner(scope));
-    }
-    for (const [name2, fn] of Object.entries(voxelFunctions)) {
-      if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
-        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
-        const [required, maximum] = voxelArity[name2];
-        if (parts.length < required || parts.length > maximum) throw new Error(`${name2} needs ${required}-${maximum} arguments`);
-        const args = parts.map((part) => compileExpression(part, nextDepth));
-        return (scope) => fn(...args.map((arg) => arg(scope)));
-      }
-    }
-    if (trimmed.startsWith("map_spawn(") && trimmed.endsWith(")")) {
-      const name2 = compileExpression(trimmed.slice(10, -1), nextDepth);
-      return (scope) => mapSpawn(String(name2(scope)));
-    }
-    if (trimmed.startsWith("collide(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(8, -1), ",");
-      if (parts.length >= 2) {
-        const cA = compileExpression(parts[0], nextDepth);
-        const cB = compileExpression(parts[1], nextDepth);
-        const cW = parts.length >= 3 ? compileExpression(parts[2], nextDepth) : null;
-        const cH = parts.length >= 4 ? compileExpression(parts[3], nextDepth) : null;
-        return (scope) => {
-          const a = cA(scope);
-          const b = cB(scope);
-          const w = cW ? Number(cW(scope)) : 20;
-          const h = cH ? Number(cH(scope)) : w;
-          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
-            return Math.abs(Number(a.x) - Number(b.x)) < w && Math.abs(Number(a.y) - Number(b.y)) < h;
-          }
-          return false;
-        };
-      }
-    }
-    if (trimmed.startsWith("clamp(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
-      if (parts.length === 3) {
-        const cV = compileExpression(parts[0], nextDepth);
-        const cMin = compileExpression(parts[1], nextDepth);
-        const cMax = compileExpression(parts[2], nextDepth);
-        return (scope) => {
-          const v = Number(cV(scope));
-          const min = Number(cMin(scope));
-          const max = Number(cMax(scope));
-          return Math.min(Math.max(v, min), max);
-        };
-      }
-    }
-    if (trimmed.startsWith("abs(") && trimmed.endsWith(")")) {
-      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
-      return (scope) => Math.abs(Number(cVal(scope)));
-    }
-    if (trimmed.startsWith("floor(") && trimmed.endsWith(")")) {
-      const cVal = compileExpression(trimmed.slice(6, -1), nextDepth);
-      return (scope) => Math.floor(Number(cVal(scope)));
-    }
-    if (trimmed.startsWith("sqrt(") && trimmed.endsWith(")")) {
-      const cVal = compileExpression(trimmed.slice(5, -1), nextDepth);
-      return (scope) => Math.sqrt(Number(cVal(scope)));
-    }
-    if (trimmed.startsWith("sin(") && trimmed.endsWith(")")) {
-      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
-      return (scope) => Math.sin(Number(cVal(scope)) * Math.PI / 180);
-    }
-    if (trimmed.startsWith("cos(") && trimmed.endsWith(")")) {
-      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
-      return (scope) => Math.cos(Number(cVal(scope)) * Math.PI / 180);
-    }
-    if (trimmed.startsWith("atan2(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
-      if (parts.length === 2) {
-        const cDy = compileExpression(parts[0], nextDepth);
-        const cDx = compileExpression(parts[1], nextDepth);
-        return (scope) => {
-          const dy = Number(cDy(scope));
-          const dx = Number(cDx(scope));
-          let deg = Math.atan2(dy, dx) * 180 / Math.PI;
-          if (deg < 0) deg += 360;
-          return deg;
-        };
-      }
-    }
-    if (trimmed.startsWith("distance(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
-      if (parts.length === 2) {
-        const cA = compileExpression(parts[0], nextDepth);
-        const cB = compileExpression(parts[1], nextDepth);
-        return (scope) => {
-          const a = cA(scope);
-          const b = cB(scope);
-          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
-            const dx = Number(a.x) - Number(b.x);
-            const dy = Number(a.y) - Number(b.y);
-            return Math.sqrt(dx * dx + dy * dy);
-          }
-          return 0;
-        };
-      } else if (parts.length === 4) {
-        const cAx = compileExpression(parts[0], nextDepth);
-        const cAy = compileExpression(parts[1], nextDepth);
-        const cBx = compileExpression(parts[2], nextDepth);
-        const cBy = compileExpression(parts[3], nextDepth);
-        return (scope) => {
-          const dx = Number(cAx(scope)) - Number(cBx(scope));
-          const dy = Number(cAy(scope)) - Number(cBy(scope));
-          return Math.sqrt(dx * dx + dy * dy);
-        };
-      }
-    }
-    if (trimmed.startsWith("angle_to(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
-      if (parts.length === 2) {
-        const cA = compileExpression(parts[0], nextDepth);
-        const cB = compileExpression(parts[1], nextDepth);
-        return (scope) => {
-          const a = cA(scope);
-          const b = cB(scope);
-          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
-            let deg = Math.atan2(Number(b.y) - Number(a.y), Number(b.x) - Number(a.x)) * 180 / Math.PI;
-            if (deg < 0) deg += 360;
-            return deg;
-          }
-          return 0;
-        };
-      }
-    }
-    if (trimmed.startsWith("slide(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
-      if (parts.length >= 4) {
-        const cPx = compileExpression(parts[0], nextDepth);
-        const cPy = compileExpression(parts[1], nextDepth);
-        const cDx = compileExpression(parts[2], nextDepth);
-        const cDy = compileExpression(parts[3], nextDepth);
-        const cR = parts.length >= 5 ? compileExpression(parts[4], nextDepth) : null;
-        return (scope) => {
-          const px = Number(cPx(scope));
-          const py = Number(cPy(scope));
-          const dx = Number(cDx(scope));
-          const dy = Number(cDy(scope));
-          const r = cR ? Number(cR(scope)) : 0.25;
-          return slide(px, py, dx, dy, r);
-        };
-      }
-    }
-    if (trimmed.startsWith("sees(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(5, -1), ",");
-      if (parts.length === 2) {
-        const cA = compileExpression(parts[0], nextDepth);
-        const cB = compileExpression(parts[1], nextDepth);
-        return (scope) => {
-          const a = cA(scope);
-          const b = cB(scope);
-          if (!a || !b) return false;
-          return sees(Number(a.x), Number(a.y), Number(b.x), Number(b.y));
-        };
-      } else if (parts.length >= 4) {
-        const cX1 = compileExpression(parts[0], nextDepth);
-        const cY1 = compileExpression(parts[1], nextDepth);
-        const cX2 = compileExpression(parts[2], nextDepth);
-        const cY2 = compileExpression(parts[3], nextDepth);
-        return (scope) => {
-          return sees(
-            Number(cX1(scope)),
-            Number(cY1(scope)),
-            Number(cX2(scope)),
-            Number(cY2(scope))
-          );
-        };
-      }
-    }
-    if (trimmed.startsWith("random(") && trimmed.endsWith(")")) {
-      const parts = splitTopLevel(trimmed.slice(7, -1), ",");
-      if (parts.length >= 2) {
-        const cMin = compileExpression(parts[0], nextDepth);
-        const cMax = compileExpression(parts[1], nextDepth);
-        const cSeed = parts.length >= 3 ? compileExpression(parts[2], nextDepth) : null;
-        return (scope) => {
-          const min = Number(cMin(scope));
-          const max = Number(cMax(scope));
-          return randomInt(min, max, cSeed ? Number(cSeed(scope)) : void 0);
-        };
-      }
-    }
-    for (const name2 of ["shuffle", "pick"]) {
-      if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
-        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
-        const cValues = compileExpression(parts[0], nextDepth);
-        const cSeed = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
-        return (scope) => {
-          const values = cValues(scope);
-          if (!Array.isArray(values)) return void 0;
-          const seed = cSeed ? Number(cSeed(scope)) : randomInt(0, 2147483647);
-          return name2 === "shuffle" ? shuffled(values, seed) : values.length ? values[randomInt(0, values.length - 1, seed)] : null;
-        };
-      }
-    }
-    if (trimmed.startsWith("url_encode(") && trimmed.endsWith(")")) {
-      const value = compileExpression(trimmed.slice(11, -1), nextDepth);
-      return (scope) => encodeURIComponent(String(value(scope) ?? ""));
-    }
-    if (trimmed.startsWith("min(") && trimmed.endsWith(")")) {
-      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
-      return (scope) => Math.min(...cParts.map((fn) => Number(fn(scope))));
-    }
-    if (trimmed.startsWith("max(") && trimmed.endsWith(")")) {
-      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
-      return (scope) => Math.max(...cParts.map((fn) => Number(fn(scope))));
-    }
-    if (trimmed.startsWith("storage.get(") || trimmed.startsWith("local_storage.get(") || trimmed.startsWith("localStorage.get(")) {
-      const callEnd = trimmed.lastIndexOf(")");
-      const callPart = trimmed.slice(0, callEnd + 1);
-      const trailingProp = trimmed.slice(callEnd + 1).trim();
-      const inner = callPart.slice(callPart.indexOf("(") + 1, -1);
-      const parts = splitTopLevel(inner, ",");
-      const cKey = compileExpression(parts[0], nextDepth);
-      const cDef = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
-      return (scope) => {
-        const key2 = String(cKey(scope));
-        const defVal = cDef ? cDef(scope) : null;
-        const item = getStorageItem(key2);
-        let result = defVal;
-        if (item !== null) {
-          try {
-            result = JSON.parse(item);
-          } catch {
-            result = item;
-          }
-        }
-        if (trailingProp.startsWith(".") && result && typeof result === "object") {
-          const prop = trailingProp.slice(1);
-          return result[prop];
-        }
-        return result;
-      };
-    }
-    if (trimmed.startsWith("storage.has(") || trimmed.startsWith("local_storage.has(") || trimmed.startsWith("localStorage.has(")) {
-      const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
-      const cKey = compileExpression(inner, nextDepth);
-      return (scope) => hasStorageItem(String(cKey(scope)));
-    }
-    const helperCall = parseHelperCall(trimmed);
-    if (helperCall) {
-      const cArgs = helperCall.args.map((arg) => compileExpression(arg, nextDepth));
-      const name2 = helperCall.name;
-      return (scope) => callHelper(name2, cArgs.map((fn) => fn(scope)), scope, nextDepth);
-    }
-    const methodMatch = trimmed.match(
-      /^(.+?)\.(any|mask|filter|find|max)(?:\((.*)\)|\s+(.+?))(?:\.(length))?$/
-    );
-    if (methodMatch) {
-      const [, receiver, method, parenArgs, spaceArgs, trailingProp] = methodMatch;
-      const argsStr = (parenArgs !== void 0 ? parenArgs : spaceArgs).trim();
-      const cReceiver = compileExpression(receiver, nextDepth);
-      if (method === "mask") {
-        const cArg = compileExpression(argsStr, nextDepth);
-        return (scope) => {
-          const collection = cReceiver(scope);
-          if (!Array.isArray(collection)) return void 0;
-          const player = valueToString(cArg(scope));
-          return collection.reduce(
-            (acc, cell, i) => {
-              return valueToString(cell) === player ? acc | 1 << i : acc;
-            },
-            0
-          );
-        };
-      }
-      const arrowMatch = argsStr.match(/^(\w+)\s*=>\s*(.+)$/);
-      const [paramName, predExpr] = arrowMatch ? [arrowMatch[1], arrowMatch[2]] : ["it", argsStr];
-      const cPred = compileExpression(predExpr, nextDepth);
-      return (scope) => {
-        const collection = cReceiver(scope);
-        if (!Array.isArray(collection)) return void 0;
-        let result = void 0;
-        if (method === "any") {
-          result = collection.some((item) => {
-            const innerScope = Object.assign({}, scope, { [paramName]: item });
-            return Boolean(cPred(innerScope));
-          });
-        } else if (method === "filter") {
-          result = collection.filter((item) => {
-            const innerScope = Object.assign({}, scope, { [paramName]: item });
-            return Boolean(cPred(innerScope));
-          });
-        } else if (method === "find") {
-          result = collection.find((item) => {
-            const innerScope = Object.assign({}, scope, { [paramName]: item });
-            return Boolean(cPred(innerScope));
-          });
-        } else if (method === "max") {
-          result = collection.reduce(
-            (max, item) => {
-              const innerScope = Object.assign({}, scope, { [paramName]: item });
-              const val = cPred(innerScope);
-              return max === void 0 || val > max ? val : max;
-            },
-            void 0
-          );
-        }
-        if (trailingProp === "length" && result !== void 0 && result.length !== void 0) {
-          return result.length;
-        }
-        return result;
-      };
-    }
-    if (includesTopLevel(trimmed, " ? ")) {
-      const parts = splitTopLevel(trimmed, " ? ");
-      const condition = parts[0];
-      const rest = parts.slice(1).join(" ? ");
-      if (includesTopLevel(rest, " : ")) {
-        const colonParts = splitTopLevel(rest, " : ");
-        const cCond = compileExpression(condition, nextDepth);
-        const cTrue = compileExpression(colonParts[0], nextDepth);
-        const cFalse = compileExpression(colonParts.slice(1).join(" : "), nextDepth);
-        return (scope) => Boolean(cCond(scope)) ? cTrue(scope) : cFalse(scope);
-      }
-    }
-    if (includesTopLevel(trimmed, " ?? ")) {
-      const parts = splitTopLevel(trimmed, " ?? ");
-      const leftRaw = parts[0].trim();
-      const cLeft = compileExpression(leftRaw, nextDepth);
-      const cRight = compileExpression(parts.slice(1).join(" ?? "), nextDepth);
-      return (scope) => {
-        let left = cLeft(scope);
-        if (typeof left === "string" && left === leftRaw && resolvePath(leftRaw, scope) === void 0 && tryParseLiteral(leftRaw, scope) === void 0) {
-          left = void 0;
-        }
-        if (left !== void 0 && left !== null && left !== "") {
-          return left;
-        }
-        return cRight(scope);
-      };
-    }
-    if (includesTopLevel(trimmed, " or ")) {
-      const cParts = splitTopLevel(trimmed, " or ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.some((fn) => Boolean(fn(scope)));
-    }
-    if (includesTopLevel(trimmed, " || ")) {
-      const cParts = splitTopLevel(trimmed, " || ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.some((fn) => Boolean(fn(scope)));
-    }
-    if (includesTopLevel(trimmed, " and ")) {
-      const cParts = splitTopLevel(trimmed, " and ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.every((fn) => Boolean(fn(scope)));
-    }
-    if (includesTopLevel(trimmed, " && ")) {
-      const cParts = splitTopLevel(trimmed, " && ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.every((fn) => Boolean(fn(scope)));
-    }
-    if (includesTopLevel(trimmed, " != ")) {
-      const [left, right] = splitTopLevel(trimmed, " != ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => valueToString(cL(scope)) !== valueToString(cR(scope));
-    }
-    if (includesTopLevel(trimmed, " == ")) {
-      const [left, right] = splitTopLevel(trimmed, " == ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => valueToString(cL(scope)) === valueToString(cR(scope));
-    }
-    if (includesTopLevel(trimmed, " >= ")) {
-      const [left, right] = splitTopLevel(trimmed, " >= ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => cL(scope) >= cR(scope);
-    }
-    if (includesTopLevel(trimmed, " <= ")) {
-      const [left, right] = splitTopLevel(trimmed, " <= ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => cL(scope) <= cR(scope);
-    }
-    if (includesTopLevel(trimmed, " > ")) {
-      const [left, right] = splitTopLevel(trimmed, " > ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => cL(scope) > cR(scope);
-    }
-    if (includesTopLevel(trimmed, " < ")) {
-      const [left, right] = splitTopLevel(trimmed, " < ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => cL(scope) < cR(scope);
-    }
-    if (includesTopLevel(trimmed, " + ")) {
-      const cParts = splitTopLevel(trimmed, " + ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.reduce((acc, fn, index2) => {
-        const value = fn(scope);
-        if (index2 === 0) return value;
-        if (typeof acc === "number" && typeof value === "number") return acc + value;
-        return `${valueToString(acc)}${valueToString(value)}`;
-      }, void 0);
-    }
-    if (includesTopLevel(trimmed, " - ")) {
-      const parts = splitTopLevel(trimmed, " - ");
-      const cFirst = compileExpression(parts[0], nextDepth);
-      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
-      return (scope) => {
-        const first = Number(cFirst(scope));
-        return cRest.reduce((acc, fn) => acc - Number(fn(scope)), first);
-      };
-    }
-    if (includesTopLevel(trimmed, " * ")) {
-      const cParts = splitTopLevel(trimmed, " * ").map((p) => compileExpression(p, nextDepth));
-      return (scope) => cParts.reduce((acc, fn, idx) => {
-        const val = Number(fn(scope));
-        return idx === 0 ? val : acc * val;
-      }, 1);
-    }
-    if (includesTopLevel(trimmed, " / ")) {
-      const parts = splitTopLevel(trimmed, " / ");
-      const cFirst = compileExpression(parts[0], nextDepth);
-      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
-      return (scope) => {
-        const first = Number(cFirst(scope));
-        return cRest.reduce((acc, fn) => acc / Number(fn(scope)), first);
-      };
-    }
-    if (includesTopLevel(trimmed, " % ")) {
-      const parts = splitTopLevel(trimmed, " % ");
-      const cFirst = compileExpression(parts[0], nextDepth);
-      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
-      return (scope) => {
-        const first = Number(cFirst(scope));
-        return cRest.reduce((acc, fn) => acc % Number(fn(scope)), first);
-      };
-    }
-    if (trimmed.startsWith("swap ")) {
-      const tokens2 = trimmed.split(/\s+/);
-      const cCurr = compileExpression(tokens2[1], nextDepth);
-      const cL = compileExpression(tokens2[2], nextDepth);
-      const cR = compileExpression(tokens2[3], nextDepth);
-      return (scope) => {
-        const current = valueToString(cCurr(scope));
-        const left = valueToString(cL(scope));
-        const right = valueToString(cR(scope));
-        return current === left ? right : left;
-      };
-    }
-    if (trimmed.startsWith("full ")) {
-      const cColl = compileExpression(trimmed.slice(5), nextDepth);
-      return (scope) => {
-        const collection = cColl(scope);
-        return Array.isArray(collection) && collection.every((item) => valueToString(item) !== "");
-      };
-    }
-    if (includesTopLevel(trimmed, " & ")) {
-      const [left, right] = splitTopLevel(trimmed, " & ");
-      const cL = compileExpression(left, nextDepth);
-      const cR = compileExpression(right, nextDepth);
-      return (scope) => cL(scope) & cR(scope);
-    }
-    if (trimmed.startsWith("-") && !trimmed.startsWith("--")) {
-      const operand = trimmed.slice(1).trim();
-      if (operand) {
-        const cOp = compileExpression(operand, nextDepth);
-        return (scope) => {
-          const val = cOp(scope);
-          if (typeof val === "number") return -val;
-          const num = Number(val);
-          if (!Number.isNaN(num)) return -num;
-          return void 0;
-        };
-      }
-    }
-    return compileResolveValue(trimmed);
-  }
-  function evaluateExpression(expr, scope, depth) {
-    if ((depth || 0) > MAX_DEPTH) return void 0;
-    const trimmed = String(expr || "").trim();
-    if (!trimmed) return void 0;
-    const context = currentContext();
-    let contextId = 0;
-    if (context) {
-      contextId = helperContextIds.get(context.helperDefinitions) ?? 0;
-      if (!contextId) {
-        contextId = nextHelperContextId++;
-        helperContextIds.set(context.helperDefinitions, contextId);
-      }
-    }
-    const cacheKey = `${contextId}:${context?.logicOwner ?? ""}\0${trimmed}`;
-    let compiled = exprCache.get(cacheKey);
-    if (!compiled) {
-      compiled = compileExpression(trimmed, depth || 0);
-      if (exprCache.size >= MAX_CACHE_SIZE) {
-        exprCache.clear();
-      }
-      exprCache.set(cacheKey, compiled);
-    }
-    return compiled(scope);
   }
 
   // src/testing/host.ts
@@ -6325,6 +6443,679 @@ var __RuneWeb = (() => {
     return { ticks, valid: true, lane, score: joined.join("\n") };
   }
 
+  // src/pixel3d/enhanced_lighting.ts
+  function blendColor(color, tint, alpha) {
+    const red = color & 255, green = color >>> 8 & 255, blue = color >>> 16 & 255;
+    return (4278190080 | red + ((tint & 255) - red) * alpha | green + ((tint >>> 8 & 255) - green) * alpha << 8 | blue + ((tint >>> 16 & 255) - blue) * alpha << 16) >>> 0;
+  }
+
+  // src/pixel3d/model.ts
+  function shade(color, factor) {
+    return (4278190080 | Math.floor((color & 255) * factor) | Math.floor((color >>> 8 & 255) * factor) << 8 | Math.floor((color >>> 16 & 255) * factor) << 16) >>> 0;
+  }
+  function fragmentNoise(x, y) {
+    const hash = Math.imul(Math.floor(x / 2), 73856093) ^ Math.imul(Math.floor(y / 2), 19349663);
+    return (Math.imul(hash ^ hash >>> 13, 1274126177) >>> 0) / 4294967296;
+  }
+  var geometryCache = /* @__PURE__ */ new WeakMap();
+  function geometry(block) {
+    let cached = geometryCache.get(block);
+    if (!cached || block.from[0] !== cached.from[0] || block.from[1] !== cached.from[1] || block.from[2] !== cached.from[2] || block.size[0] !== cached.size[0] || block.size[1] !== cached.size[1] || block.size[2] !== cached.size[2]) {
+      const [x, y, z] = block.from, [w, h, d] = block.size;
+      cached = {
+        from: [x, y, z],
+        size: [w, h, d],
+        max: [x + w, y + h, z + d],
+        center: [x + w / 2, y + h / 2, z + d / 2]
+      };
+      geometryCache.set(block, cached);
+    }
+    return cached;
+  }
+  function renderModel(model, instance, camera, dirX, dirY, fovScale, width, height, buffer, depth, emission, haze = 0, hazeColor = 0) {
+    const scale = instance.scale ?? 1;
+    const dissolve = instance.dissolve ?? 0;
+    if (!Number.isFinite(dissolve) || dissolve < 0 || dissolve > 1) throw new Error("Model dissolve must be between 0 and 1");
+    if (!Number.isFinite(scale) || scale <= 0) throw new Error("Model scale must be finite and positive");
+    if (![instance.x, instance.y, instance.z ?? 0, instance.angle ?? 0, instance.pitch ?? 0].every(Number.isFinite)) {
+      throw new Error("Model position and angle must be finite");
+    }
+    if (dissolve === 1) return;
+    const angle = (instance.angle ?? 0) * Math.PI / 180;
+    const eye = camera.height ?? 0.5, pitch = (camera.pitch ?? 0) * Math.PI / 180;
+    const cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const tilt = instance.axisTilt ?? (instance.pitch ?? 0) * Math.PI / 180, axialScale = instance.axialScale ?? 1;
+    const oriented = tilt !== 0 || axialScale !== 1;
+    const tc = oriented ? Math.cos(tilt) : 1, ts = oriented ? Math.sin(tilt) : 0;
+    const ox = camera.x - instance.x, oy = camera.y - instance.y;
+    const origin = [(ox * c + oy * s) / scale, (-ox * s + oy * c) / scale, (eye - (instance.z ?? 0)) / scale];
+    if (oriented) {
+      const [x, , z] = origin;
+      origin[0] = x * tc - z * ts;
+      origin[2] = (x * ts + z * tc) / axialScale;
+    }
+    for (const block of model.blocks) {
+      const { max, center } = geometry(block);
+      let left = width, right = 0, top = height, bottom = 0, clipped = false, frontCorners = 0;
+      let outsideLeft = 0, outsideRight = 0, outsideTop = 0, outsideBottom = 0;
+      for (let corner = 0; corner < 8; corner++) {
+        let lx = (corner & 1 ? max[0] : block.from[0]) * scale;
+        const ly = (corner & 2 ? max[1] : block.from[1]) * scale;
+        let z = (corner & 4 ? max[2] : block.from[2]) * scale;
+        if (oriented) {
+          const x2 = lx, height2 = z * axialScale;
+          lx = x2 * tc + height2 * ts;
+          z = -x2 * ts + height2 * tc;
+        }
+        z += instance.z ?? 0;
+        const x = instance.x + lx * c - ly * s - camera.x;
+        const y = instance.y + lx * s + ly * c - camera.y;
+        const forward = x * dirX + y * dirY;
+        const d = forward * cp + (z - eye) * sp;
+        const side = -x * dirY + y * dirX;
+        const up = (z - eye) * cp - forward * sp;
+        if (side < -d * fovScale - 1e-9) outsideLeft++;
+        if (side > d * fovScale + 1e-9) outsideRight++;
+        if (up > d * ((height >> 1) / height) + 1e-9) outsideTop++;
+        if (up < -d * ((height - (height >> 1)) / height) - 1e-9) outsideBottom++;
+        if (d <= 1e-3) {
+          clipped = true;
+          continue;
+        }
+        frontCorners++;
+        const sx = width / 2 * (1 + side / (d * fovScale));
+        const sy = (height >> 1) - up * height / d;
+        left = Math.min(left, sx);
+        right = Math.max(right, sx);
+        top = Math.min(top, sy);
+        bottom = Math.max(bottom, sy);
+      }
+      if (frontCorners === 0 || outsideLeft === 8 || outsideRight === 8 || outsideTop === 8 || outsideBottom === 8) continue;
+      const color = haze > 0 ? blendColor(block.color, hazeColor, haze) : block.color;
+      const colorX = shade(color, 0.8), colorY = shade(color, 0.65), colorZ = shade(color, 1);
+      const emitter = emission && block.emissive ? emission : void 0;
+      const emissiveColor = block.color & 16777215;
+      const x0 = clipped ? 0 : Math.max(0, Math.floor(left));
+      const x1 = clipped ? width : Math.min(width, Math.ceil(right));
+      const y0 = clipped ? 0 : Math.max(0, Math.floor(top));
+      const y1 = clipped ? height : Math.min(height, Math.ceil(bottom));
+      for (let x = x0; x < x1; x++) {
+        const cx = 2 * x / width - 1;
+        for (let y = y0; y < y1; y++) {
+          if (dissolve > 0 && fragmentNoise(x, y) < dissolve) continue;
+          const v = ((height >> 1) - y - 0.5) / height;
+          const rx = dirX * cp - dirY * fovScale * cx - dirX * sp * v;
+          const ry = dirY * cp + dirX * fovScale * cx - dirY * sp * v;
+          let rayX = (rx * c + ry * s) / scale;
+          const rayY = (-rx * s + ry * c) / scale;
+          let rayZ = (sp + cp * v) / scale;
+          if (oriented) {
+            const x2 = rayX;
+            rayX = x2 * tc - rayZ * ts;
+            rayZ = (x2 * ts + rayZ * tc) / axialScale;
+          }
+          let near = -Infinity, far = Infinity, face = 0, exitFace = 0, valid = true;
+          for (let axis = 0; axis < 3; axis++) {
+            const component = axis === 0 ? rayX : axis === 1 ? rayY : rayZ;
+            if (Math.abs(component) < 1e-12) {
+              if (origin[axis] < block.from[axis] || origin[axis] > max[axis]) valid = false;
+            } else {
+              const a = (block.from[axis] - origin[axis]) / component;
+              const b = (max[axis] - origin[axis]) / component;
+              const entry = Math.min(a, b);
+              if (entry > near) {
+                near = entry;
+                face = axis;
+              }
+              if (Math.max(a, b) < far) {
+                far = Math.max(a, b);
+                exitFace = axis;
+              }
+            }
+          }
+          let curvedShade;
+          if (block.shape === "sphere" || block.shape === "cylinder") {
+            const px = origin[0] - center[0], py = origin[1] - center[1], pz = origin[2] - center[2];
+            const sphere = block.shape === "sphere", radius = block.size[0] / 2;
+            const a = rayX * rayX + rayY * rayY + (sphere ? rayZ * rayZ : 0);
+            const b = px * rayX + py * rayY + (sphere ? pz * rayZ : 0);
+            const k = px * px + py * py + (sphere ? pz * pz : 0) - radius * radius;
+            if (a < 1e-20) {
+              if (k > 0) valid = false;
+            } else {
+              const discriminant = b * b - a * k;
+              if (discriminant < 0) valid = false;
+              else {
+                const root = Math.sqrt(discriminant);
+                near = Math.max(near, (-b - root) / a);
+                far = Math.min(far, (-b + root) / a);
+              }
+            }
+            const distance = near > 1e-3 ? near : far;
+            const nx = px + rayX * distance, ny = py + rayY * distance, nz = pz + rayZ * distance;
+            const cap = !sphere && Math.abs(Math.abs(nz) - block.size[2] / 2) < 1e-7;
+            const normalLength = sphere ? radius : Math.hypot(nx, ny);
+            const light = cap ? nz > 0 ? 0.75 : -0.75 : (-0.4 * nx - 0.5 * ny + (sphere ? 0.75 * nz : 0)) / normalLength;
+            curvedShade = 0.55 + 0.45 * Math.max(0, light);
+          } else if (block.shape === "ramp") {
+            const slope = block.size[2] / block.size[0];
+            const offset = origin[2] - block.from[2] - slope * (origin[0] - block.from[0]);
+            const rate = rayZ - slope * rayX;
+            if (Math.abs(rate) < 1e-12) {
+              if (offset > 0) valid = false;
+            } else if (rate < 0 && -offset / rate > near) {
+              near = -offset / rate;
+              face = 3;
+            } else if (rate > 0 && -offset / rate < far) {
+              far = -offset / rate;
+              exitFace = 3;
+            }
+          }
+          const index2 = y * width + x;
+          const hit = near > 1e-3 ? near : far;
+          if (near <= 1e-3) face = exitFace;
+          if (valid && far >= near && hit > 1e-3 && hit < depth[index2]) {
+            depth[index2] = hit;
+            buffer[index2] = curvedShade !== void 0 ? shade(color, curvedShade) : face === 3 ? shade(color, 0.9) : face === 2 ? colorZ : face === 0 ? colorX : colorY;
+            if (emitter) {
+              const tile = (y >> 2) * emitter.width + (x >> 2);
+              if (!emitter.colors[tile] || hit < emitter.depths[tile]) {
+                emitter.depths[tile] = hit;
+                emitter.pixels[tile] = index2;
+                emitter.colors[tile] = emissiveColor;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  // src/pixel3d_view.ts
+  var FOV_SCALE = 0.66;
+  var BG_TOP = 4280423440;
+  var BG_BOTTOM = 4279635209;
+  var GRID_MINOR = 4281738267;
+  var GRID_MAJOR = 4283578152;
+  var AXIS_X = 4284634111;
+  var AXIS_Y = 4286309186;
+  var AXIS_Z = 4294953016;
+  var AXIS_HIGHLIGHT = 4294967295;
+  var SHADOW_COLOR = 4278913296;
+  var WIREFRAME_COLOR = 4278248959;
+  var PLACE_PREVIEW_COLOR = 4279566137;
+  function clamp(v, lo, hi) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : lo;
+  }
+  function packHex(hex) {
+    const cleaned = String(hex || "").trim().toLowerCase();
+    const safe = /^#[0-9a-f]{6}$/.test(cleaned) ? cleaned : "#68e1e8";
+    const rgb = Number.parseInt(safe.slice(1), 16);
+    return (4278190080 | (rgb & 255) << 16 | rgb & 65280 | rgb >> 16 & 255) >>> 0;
+  }
+  function compileModelSpec(spec) {
+    const unit = clamp(spec.unit ?? 1, 1e-3, 4);
+    const blocks = [];
+    const ids = [];
+    const prims = Array.isArray(spec.primitives) ? spec.primitives : [];
+    for (let i = 0; i < prims.length && blocks.length < 256; i++) {
+      const p = prims[i];
+      if (!p || typeof p !== "object") continue;
+      const kind = p.kind || "box";
+      const color = packHex(p.color);
+      const emissive = p.emissive ? true : void 0;
+      const id = p.id ?? i;
+      if (kind === "box" || kind === "ramp") {
+        const f = Array.isArray(p.from) ? p.from : [0, 0, 0];
+        const s = Array.isArray(p.size) ? p.size : [1, 1, 1];
+        const from = [Number(f[0] || 0) * unit, Number(f[1] || 0) * unit, Number(f[2] || 0) * unit];
+        const size = [
+          Math.max(1e-3, Number(s[0] || 1) * unit),
+          Math.max(1e-3, Number(s[1] || 1) * unit),
+          Math.max(1e-3, Number(s[2] || 1) * unit)
+        ];
+        blocks.push({
+          from,
+          size,
+          color,
+          ...kind === "ramp" ? { shape: "ramp" } : {},
+          ...emissive ? { emissive } : {}
+        });
+        ids.push(id);
+      } else {
+        const c = Array.isArray(p.center) ? p.center : [0, 0, 0];
+        const r = Math.max(1e-3, Number(p.radius || 1) * unit);
+        const h = kind === "sphere" ? r * 2 : Math.max(1e-3, Number(p.height || 2) * unit);
+        const cx = Number(c[0] || 0) * unit;
+        const cy = Number(c[1] || 0) * unit;
+        const cz = Number(c[2] || 0) * unit;
+        blocks.push({
+          from: [cx - r, cy - r, cz - h / 2],
+          size: [r * 2, r * 2, h],
+          color,
+          shape: kind,
+          ...emissive ? { emissive } : {}
+        });
+        ids.push(id);
+      }
+    }
+    return {
+      model: {
+        blocks,
+        ...spec.contact_shadow && spec.contact_shadow > 0 ? { contactShadow: clamp(spec.contact_shadow, 0.05, 4) } : {}
+      },
+      ids
+    };
+  }
+  function buildCamera(yawDeg, pitchDeg, distance, targetZ, width, height) {
+    const yaw = yawDeg * Math.PI / 180;
+    const pitch = pitchDeg * Math.PI / 180;
+    const dirX = Math.cos(yaw);
+    const dirY = Math.sin(yaw);
+    const cp = Math.cos(pitch);
+    const sp = Math.sin(pitch);
+    const aspect = width / Math.max(1, height);
+    const fovScale = FOV_SCALE * (aspect / (16 / 10));
+    return {
+      x: -dirX * cp * distance,
+      y: -dirY * cp * distance,
+      height: targetZ - sp * distance,
+      angle: yawDeg,
+      pitch: pitchDeg,
+      dirX,
+      dirY,
+      cp,
+      sp,
+      fovScale
+    };
+  }
+  function projectPoint(wx, wy, wz, cam, width, height) {
+    const dx = wx - cam.x;
+    const dy = wy - cam.y;
+    const dz = wz - cam.height;
+    const forward = dx * cam.dirX + dy * cam.dirY;
+    const d = forward * cam.cp + dz * cam.sp;
+    if (d <= 0.05) return null;
+    const side = -dx * cam.dirY + dy * cam.dirX;
+    const up = dz * cam.cp - forward * cam.sp;
+    return [width / 2 * (1 + side / (d * cam.fovScale)), (height >> 1) - up * height / d];
+  }
+  function drawLine(buffer, width, height, x0, y0, x1, y1, color) {
+    let ix0 = Math.round(x0);
+    let iy0 = Math.round(y0);
+    const ix1 = Math.round(x1);
+    const iy1 = Math.round(y1);
+    const dx = Math.abs(ix1 - ix0);
+    const dy = Math.abs(iy1 - iy0);
+    const sx = ix0 < ix1 ? 1 : -1;
+    const sy = iy0 < iy1 ? 1 : -1;
+    let err = dx - dy;
+    let guard = width + height + 16;
+    while (guard-- > 0) {
+      if (ix0 >= 0 && ix0 < width && iy0 >= 0 && iy0 < height) buffer[iy0 * width + ix0] = color;
+      if (ix0 === ix1 && iy0 === iy1) break;
+      const e2 = err * 2;
+      if (e2 > -dy) {
+        err -= dy;
+        ix0 += sx;
+      }
+      if (e2 < dx) {
+        err += dx;
+        iy0 += sy;
+      }
+    }
+  }
+  function drawWireframe(buffer, block, inst, cam, width, height, color = WIREFRAME_COLOR) {
+    const scale = inst.scale ?? 1;
+    const angle = (inst.angle ?? 0) * Math.PI / 180;
+    const tilt = (inst.pitch ?? 0) * Math.PI / 180;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const tc = Math.cos(tilt);
+    const ts = Math.sin(tilt);
+    const max = [block.from[0] + block.size[0], block.from[1] + block.size[1], block.from[2] + block.size[2]];
+    const corners = [];
+    for (let corner = 0; corner < 8; corner++) {
+      let lx = (corner & 1 ? max[0] : block.from[0]) * scale;
+      const ly = (corner & 2 ? max[1] : block.from[1]) * scale;
+      let lz = (corner & 4 ? max[2] : block.from[2]) * scale;
+      if (tilt !== 0) {
+        const rx = lx;
+        lx = rx * tc + lz * ts;
+        lz = -rx * ts + lz * tc;
+      }
+      const wx = inst.x + lx * c - ly * s;
+      const wy = inst.y + lx * s + ly * c;
+      const wz = (inst.z ?? 0) + lz;
+      corners.push(projectPoint(wx, wy, wz, cam, width, height));
+    }
+    const edges = [
+      [0, 1],
+      [2, 3],
+      [4, 5],
+      [6, 7],
+      [0, 2],
+      [1, 3],
+      [4, 6],
+      [5, 7],
+      [0, 4],
+      [1, 5],
+      [2, 6],
+      [3, 7]
+    ];
+    for (const [a, b] of edges) {
+      const pa = corners[a];
+      const pb = corners[b];
+      if (pa && pb) drawLine(buffer, width, height, pa[0], pa[1], pb[0], pb[1], color);
+    }
+  }
+  function drawFilledDisc(buffer, width, height, cx, cy, r, color) {
+    const ir = Math.max(1, Math.round(r));
+    const icx = Math.round(cx);
+    const icy = Math.round(cy);
+    const r2 = ir * ir;
+    for (let dy = -ir; dy <= ir; dy++) {
+      const py = icy + dy;
+      if (py < 0 || py >= height) continue;
+      const row = py * width;
+      for (let dx = -ir; dx <= ir; dx++) {
+        if (dx * dx + dy * dy > r2) continue;
+        const px = icx + dx;
+        if (px >= 0 && px < width) buffer[row + px] = color;
+      }
+    }
+  }
+  function drawFilledRect(buffer, width, height, cx, cy, half, color) {
+    const h = Math.max(1, Math.round(half));
+    const icx = Math.round(cx);
+    const icy = Math.round(cy);
+    for (let dy = -h; dy <= h; dy++) {
+      const py = icy + dy;
+      if (py < 0 || py >= height) continue;
+      const row = py * width;
+      for (let dx = -h; dx <= h; dx++) {
+        const px = icx + dx;
+        if (px >= 0 && px < width) buffer[row + px] = color;
+      }
+    }
+  }
+  function drawThickLine(buffer, width, height, x0, y0, x1, y1, thickness, color) {
+    if (thickness <= 1) {
+      drawLine(buffer, width, height, x0, y0, x1, y1, color);
+      return;
+    }
+    const r = Math.floor(thickness / 2);
+    for (let oy = -r; oy <= r; oy++) {
+      for (let ox = -r; ox <= r; ox++) {
+        if (Math.abs(ox) + Math.abs(oy) <= r + 1) {
+          drawLine(buffer, width, height, x0 + ox, y0 + oy, x1 + ox, y1 + oy, color);
+        }
+      }
+    }
+  }
+  function localToWorldDir(lx, ly, lz, angleDeg, pitchDeg) {
+    const angle = angleDeg * Math.PI / 180;
+    const tilt = pitchDeg * Math.PI / 180;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const tc = Math.cos(tilt);
+    const ts = Math.sin(tilt);
+    let x = lx;
+    let z = lz;
+    if (tilt !== 0) {
+      x = lx * tc + lz * ts;
+      z = -lx * ts + lz * tc;
+    }
+    return [x * c - ly * s, x * s + ly * c, z];
+  }
+  function projectGizmoAxes(gizmo, cam, width, height) {
+    if (!gizmo || gizmo.mode === "none") return [];
+    const o = gizmo.origin || [0, 0, 0];
+    const o2 = projectPoint(o[0], o[1], o[2], cam, width, height);
+    if (!o2) return [];
+    const axisLen = clamp(gizmo.size ?? 0.72, 0.25, 3);
+    const ang = gizmo.angle ?? 0;
+    const pit = gizmo.pitch ?? 0;
+    const defs = [
+      { axis: "x", dir: localToWorldDir(1, 0, 0, ang, pit), color: AXIS_X },
+      { axis: "y", dir: localToWorldDir(0, 1, 0, ang, pit), color: AXIS_Y },
+      { axis: "z", dir: localToWorldDir(0, 0, 1, ang, pit), color: AXIS_Z }
+    ];
+    const out = [];
+    for (const d of defs) {
+      const t2 = projectPoint(
+        o[0] + d.dir[0] * axisLen,
+        o[1] + d.dir[1] * axisLen,
+        o[2] + d.dir[2] * axisLen,
+        cam,
+        width,
+        height
+      );
+      if (t2) {
+        out.push({ axis: d.axis, color: d.color, ox: o2[0], oy: o2[1], tx: t2[0], ty: t2[1], axisLen });
+      }
+    }
+    return out;
+  }
+  function drawGizmo(buffer, width, height, gizmo, cam, activeAxis) {
+    const axes = projectGizmoAxes(gizmo, cam, width, height);
+    if (axes.length === 0) return;
+    const scalePx = Math.max(1, width / 320);
+    const thickness = Math.max(2, Math.round(1.6 * scalePx));
+    const tipSize = Math.max(3, Math.round(3.6 * scalePx));
+    for (const a of axes) {
+      const isActive = activeAxis === a.axis;
+      const col = isActive ? AXIS_HIGHLIGHT : a.color;
+      drawThickLine(buffer, width, height, a.ox, a.oy, a.tx, a.ty, isActive ? thickness + 1 : thickness, col);
+      if (gizmo.mode === "resize") {
+        drawFilledRect(buffer, width, height, a.tx, a.ty, tipSize, col);
+        if (isActive) {
+          drawFilledRect(buffer, width, height, a.tx, a.ty, Math.max(1, tipSize - Math.round(scalePx)), a.color);
+        }
+      } else {
+        const dx = a.tx - a.ox;
+        const dy = a.ty - a.oy;
+        const len = Math.hypot(dx, dy);
+        if (len > 4) {
+          const ux = dx / len;
+          const uy = dy / len;
+          const headLen = Math.min(len * 0.45, Math.max(6, 7.5 * scalePx));
+          const headW = Math.max(3, 4.2 * scalePx);
+          const bx = a.tx - ux * headLen;
+          const by = a.ty - uy * headLen;
+          const lx = bx - uy * headW;
+          const ly = by + ux * headW;
+          const rx = bx + uy * headW;
+          const ry = by - ux * headW;
+          const steps = Math.max(4, Math.ceil(headLen));
+          for (let s = 0; s <= steps; s++) {
+            const f = s / steps;
+            const x1 = lx + (a.tx - lx) * f;
+            const y1 = ly + (a.ty - ly) * f;
+            const x2 = rx + (a.tx - rx) * f;
+            const y2 = ry + (a.ty - ry) * f;
+            drawThickLine(buffer, width, height, x1, y1, x2, y2, Math.max(1, Math.round(scalePx * 0.9)), col);
+          }
+        } else {
+          drawFilledDisc(buffer, width, height, a.tx, a.ty, tipSize, col);
+        }
+      }
+    }
+    drawFilledDisc(buffer, width, height, axes[0].ox, axes[0].oy, Math.max(2, Math.round(2.4 * scalePx)), AXIS_HIGHLIGHT);
+  }
+  function drawStage(buffer, depth, cam, width, height, showGrid, showAxes, shadows) {
+    const halfH = height >> 1;
+    const invW2 = 2 / width * cam.fovScale;
+    for (let y = 0; y < height; y++) {
+      const bg = blendColor(BG_TOP, BG_BOTTOM, y / Math.max(1, height - 1));
+      const row = y * width;
+      const v = (halfH - y - 0.5) / height;
+      const rz = cam.sp + cam.cp * v;
+      const hitFloor = Math.abs(rz) > 1e-6 && -cam.height / rz > 0.05;
+      const floorDist = hitFloor ? -cam.height / rz : Infinity;
+      if (!hitFloor || floorDist >= 28) {
+        buffer.fill(bg, row, row + width);
+        depth.fill(Infinity, row, row + width);
+        continue;
+      }
+      const heading = cam.cp - cam.sp * v;
+      const side0 = -cam.fovScale;
+      let wx = cam.x + (cam.dirX * heading - cam.dirY * side0) * floorDist;
+      let wy = cam.y + (cam.dirY * heading + cam.dirX * side0) * floorDist;
+      const dwx = -cam.dirY * invW2 * floorDist;
+      const dwy = cam.dirX * invW2 * floorDist;
+      for (let x = 0; x < width; x++) {
+        const idx = row + x;
+        let color = bg;
+        let pixelDepth = Infinity;
+        if (Math.abs(wx) <= 4.02 && Math.abs(wy) <= 4.02) {
+          const fade = Math.max(0, 1 - Math.hypot(wx, wy) / 5.4);
+          if (showGrid) {
+            const gx = Math.abs(wx - Math.round(wx));
+            const gy = Math.abs(wy - Math.round(wy));
+            const subX = Math.abs(wx * 2 - Math.round(wx * 2));
+            const subY = Math.abs(wy * 2 - Math.round(wy * 2));
+            if (showAxes && Math.abs(wy) < 0.032 && wx >= -0.02) {
+              color = blendColor(bg, AXIS_X, 0.85 * fade);
+              pixelDepth = floorDist;
+            } else if (showAxes && Math.abs(wx) < 0.032 && wy >= -0.02) {
+              color = blendColor(bg, AXIS_Y, 0.85 * fade);
+              pixelDepth = floorDist;
+            } else if (gx < 0.028 || gy < 0.028) {
+              color = blendColor(bg, GRID_MAJOR, 0.72 * fade);
+              pixelDepth = floorDist;
+            } else if (subX < 0.022 || subY < 0.022) {
+              color = blendColor(bg, GRID_MINOR, 0.42 * fade);
+              pixelDepth = floorDist;
+            }
+          }
+          for (const sh of shadows) {
+            const sdx = (wx - sh.x) / sh.r;
+            const sdy = (wy - sh.y) / (sh.r * 0.82);
+            const sfade = 1 - sdx * sdx - sdy * sdy;
+            if (sfade > 0) {
+              color = blendColor(color, SHADOW_COLOR, sfade * sh.strength);
+              if (pixelDepth === Infinity) pixelDepth = floorDist;
+            }
+          }
+        }
+        buffer[idx] = color;
+        depth[idx] = pixelDepth;
+        wx += dwx;
+        wy += dwy;
+      }
+    }
+    if (showAxes) {
+      const a = projectPoint(0, 0, 0, cam, width, height);
+      const b = projectPoint(0, 0, 2.2, cam, width, height);
+      if (a && b) drawLine(buffer, width, height, a[0], a[1], b[0], b[1], AXIS_Z);
+    }
+  }
+  var lastScenes = /* @__PURE__ */ new Map();
+  var mountedViews = /* @__PURE__ */ new Map();
+  function resizeView(view, width, height) {
+    if (view.width === width && view.height === height) return;
+    view.width = width;
+    view.height = height;
+    view.canvas.width = width;
+    view.canvas.height = height;
+    view.ctx2d.imageSmoothingEnabled = false;
+    view.buffer = new Uint32Array(width * height);
+    view.depth = new Float64Array(width * height);
+    view.image = new ImageData(new Uint8ClampedArray(view.buffer.buffer), width, height);
+  }
+  function renderSceneToView(view, scene) {
+    const width = Math.max(80, Math.min(1920, Math.round(scene.width ?? 320)));
+    const height = Math.max(60, Math.min(1200, Math.round(scene.height ?? 200)));
+    resizeView(view, width, height);
+    if (!view.dragging && scene.camera) {
+      if (scene.camera.yaw !== void 0) view.yaw = Number(scene.camera.yaw);
+      if (scene.camera.pitch !== void 0) view.pitch = Number(scene.camera.pitch);
+      if (scene.camera.zoom !== void 0) view.zoom = Number(scene.camera.zoom);
+    }
+    const targetZ = Number(scene.camera?.target_z ?? 0.85);
+    const cam = buildCamera(view.yaw, view.pitch, view.zoom, targetZ, width, height);
+    const shadows = [];
+    for (const m of scene.models || []) {
+      if (m.contact_shadow && m.contact_shadow > 0) {
+        const dissolve = clamp(m.dissolve ?? 0, 0, 1);
+        const scale = clamp(m.scale ?? 1, 0.05, 8);
+        const z = Number(m.z ?? 0);
+        const strength = 0.38 * Math.max(0, 1 - Math.max(0, z) * 0.45) * (1 - dissolve);
+        if (strength > 0.01) {
+          shadows.push({ x: Number(m.x ?? 0), y: Number(m.y ?? 0), r: m.contact_shadow * scale, strength });
+        }
+      }
+    }
+    drawStage(view.buffer, view.depth, cam, width, height, scene.grid !== false, scene.axes !== false, shadows);
+    const showGlow = scene.glow !== false;
+    const emission = showGlow ? view.lighting.begin(width, height) : void 0;
+    const wireframes = [];
+    for (const spec of scene.models || []) {
+      const compiled = compileModelSpec(spec);
+      const inst = {
+        x: Number(spec.x ?? 0),
+        y: Number(spec.y ?? 0),
+        z: Number(spec.z ?? 0),
+        angle: Number(spec.angle ?? 0),
+        pitch: Number(spec.pitch ?? 0),
+        scale: clamp(spec.scale ?? 1, 0.05, 8),
+        dissolve: clamp(spec.dissolve ?? 0, 0, 1)
+      };
+      renderModel(
+        compiled.model,
+        inst,
+        cam,
+        cam.dirX,
+        cam.dirY,
+        cam.fovScale,
+        width,
+        height,
+        view.buffer,
+        view.depth,
+        spec.pickable === false ? void 0 : emission
+      );
+      if (spec.selected_id !== void 0 && spec.selected_id !== null && spec.selected_id !== -1) {
+        const idx = compiled.ids.findIndex((id) => String(id) === String(spec.selected_id));
+        if (idx >= 0) wireframes.push({ block: compiled.model.blocks[idx], inst });
+      }
+    }
+    if (showGlow) {
+      view.lighting.finish(view.buffer, view.depth, cam, cam.dirX, cam.dirY, cam.fovScale, height >> 1, void 0, [], {});
+    }
+    for (const wf of wireframes) {
+      drawWireframe(view.buffer, wf.block, wf.inst, cam, width, height);
+    }
+    if (scene.place_preview && view.hoverPreview) {
+      drawWireframe(view.buffer, view.hoverPreview.block, view.hoverPreview.inst, cam, width, height, PLACE_PREVIEW_COLOR);
+    }
+    if (scene.gizmo && scene.gizmo.mode !== "none") {
+      const activeAxis = view.gizmoDrag ? view.gizmoDrag.axis : view.hoveredAxis;
+      drawGizmo(view.buffer, width, height, scene.gizmo, cam, activeAxis);
+    }
+    view.ctx2d.putImageData(view.image, 0, 0);
+    view.canvas.dataset.renderedYaw = String(Math.round(view.yaw));
+    view.canvas.dataset.renderedPitch = String(Math.round(view.pitch));
+    if (scene.hud !== void 0 && typeof document !== "undefined") {
+      const hud = document.querySelector(`[data-pixel3d-hud="${view.id}"]`);
+      if (hud) hud.textContent = String(scene.hud);
+    }
+  }
+  function drawPixel3DView(viewId, scene) {
+    const id = String(viewId || "main");
+    if (!scene || typeof scene !== "object") return;
+    lastScenes.set(id, scene);
+    if (typeof document === "undefined") return;
+    const mounted = mountedViews.get(id);
+    if (mounted && mounted.canvas.isConnected) {
+      if (!scene.place_preview) mounted.hoverPreview = null;
+      if (!scene.gizmo || scene.gizmo.mode === "none") mounted.hoveredAxis = null;
+      renderSceneToView(mounted, scene);
+    }
+  }
+
   // src/statement.ts
   function assignPath(pathExpr, value, locals) {
     const segments = splitPathSegments(pathExpr);
@@ -6348,6 +7139,7 @@ var __RuneWeb = (() => {
       current = state[baseKey];
       if (segments.length === 1) {
         state[baseKey] = value;
+        ctx().stateVersion = (ctx().stateVersion || 0) + 1;
         entitiesChanged(value);
         return;
       }
@@ -6881,6 +7673,16 @@ var __RuneWeb = (() => {
       }
       return true;
     }
+    if (trimmed.startsWith("pixel3d.draw(") && trimmed.endsWith(")")) {
+      const scope = buildScope(locals, trimmed);
+      const parts = splitTopLevel(trimmed.slice("pixel3d.draw(".length, -1), ",");
+      if (parts.length >= 2) {
+        const viewId = String(evaluateExpression(parts[0], scope) ?? "main");
+        const scene = evaluateExpression(parts[1], scope);
+        drawPixel3DView(viewId, scene);
+      }
+      return true;
+    }
     if (trimmed.startsWith("storage.set(") || trimmed.startsWith("storage.save(") || trimmed.startsWith("local_storage.set(") || trimmed.startsWith("localStorage.set(")) {
       const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
       const parts = splitTopLevel(inner, ",");
@@ -7117,12 +7919,61 @@ var __RuneWeb = (() => {
       assignPath(left, newVal, locals);
       return true;
     }
+    const historyStmt = trimmed.match(/^history\.(checkpoint|push|undo|redo|clear)(?:\(([\s\S]*)\)|\s+([\s\S]*))?$/);
+    if (historyStmt) {
+      const context = ctx();
+      const hist = context.history;
+      if (!hist) return true;
+      const cmd = historyStmt[1];
+      const rawArgs = (historyStmt[2] ?? historyStmt[3] ?? "").trim();
+      const evalArgs = rawArgs ? splitTopLevel(rawArgs, ",").map((a) => evaluateExpression(a.trim(), buildScope(locals, trimmed))) : [];
+      if (cmd === "checkpoint") {
+        const keys = Array.isArray(evalArgs[0]) ? evalArgs[0].map(String) : [];
+        const maxCap = evalArgs[1] !== void 0 ? Number(evalArgs[1]) : 50;
+        hist.checkpoint(context.app.state, keys, maxCap);
+      } else if (cmd === "push") {
+        const arg = evalArgs[0];
+        const maxCap = evalArgs[1] !== void 0 ? Number(evalArgs[1]) : 50;
+        if (Array.isArray(arg)) {
+          hist.checkpoint(context.app.state, arg.map(String), maxCap);
+        } else if (arg && typeof arg === "object" && "keys" in arg) {
+          hist.pushEntry(arg, maxCap);
+        }
+      } else if (cmd === "undo") {
+        hist.undo(context.app.state);
+      } else if (cmd === "redo") {
+        hist.redo(context.app.state);
+      } else if (cmd === "clear") {
+        hist.clear();
+      }
+      context.stateVersion = (context.stateVersion || 0) + 1;
+      return true;
+    }
     if (trimmed.includes("=") && !trimmed.match(/^.+?\.push\(/)) {
       const assignmentMatch = trimmed.match(/^(.*?)(?<![!<>=])=(?!=)([\s\S]*)$/);
       if (assignmentMatch) {
         const rawLeft = assignmentMatch[1].trim();
         const left = rawLeft.replace(/^(?:local|let)\s+/, "");
         const right = assignmentMatch[2].trim();
+        const histRhs = right.match(/^history\.(capture|undo|redo)\(([\s\S]*)\)$/);
+        if (histRhs && ctx().history) {
+          const hist = ctx().history;
+          const fn = histRhs[1];
+          const rawA = histRhs[2].trim();
+          const aVals = rawA ? splitTopLevel(rawA, ",").map((a) => evaluateExpression(a.trim(), buildScope(locals, trimmed))) : [];
+          let result = null;
+          if (fn === "capture") {
+            const keys = Array.isArray(aVals[0]) ? aVals[0].map(String) : [];
+            result = hist.captureOnly(ctx().app.state, keys);
+          } else if (fn === "undo") {
+            result = hist.undo(ctx().app.state);
+          } else if (fn === "redo") {
+            result = hist.redo(ctx().app.state);
+          }
+          if (left !== rawLeft) locals[left] = result;
+          else assignPath(left, result, locals);
+          return true;
+        }
         const builtinVal = handleBuiltin(right, locals);
         if (builtinVal == STOP) {
           return false;
@@ -7187,10 +8038,21 @@ var __RuneWeb = (() => {
       (error) => withContext(context, () => reportFetchFailure(error, pending.onError, locals))
     );
   }
-  function executeSteps(steps, locals, nested = false) {
+  function executeHelperSteps(steps, locals) {
+    const box = { returned: false, value: void 0 };
+    executeSteps(steps, locals, true, box);
+    return box.value;
+  }
+  function executeSteps(steps, locals, nested = false, returnBox) {
     for (let i = 0; i < steps.length; i++) {
       const step = steps[i];
       if (Object.prototype.hasOwnProperty.call(step, "Statement")) {
+        const stmt = String(step.Statement || "").trim();
+        if (returnBox && (stmt === "return" || stmt.startsWith("return "))) {
+          returnBox.returned = true;
+          returnBox.value = stmt === "return" ? void 0 : evaluateExpression(stmt.slice(7).trim(), buildScope(locals, stmt));
+          return false;
+        }
         const storage = storageAssignment(step.Statement);
         if (storage) {
           if (nested) throw new Error("Storage I/O must be a top-level action step");
@@ -7229,7 +8091,19 @@ var __RuneWeb = (() => {
             buildScope(locals, conditional.condition)
           )
         )) {
-          if (!executeSteps(conditional.steps || [], locals, true)) return false;
+          if (!executeSteps(conditional.steps || [], locals, true, returnBox)) return false;
+        } else {
+          let branchTaken = false;
+          for (const branch of conditional.else_branches || []) {
+            if (Boolean(evaluateExpression(branch.condition, buildScope(locals, branch.condition)))) {
+              branchTaken = true;
+              if (!executeSteps(branch.steps || [], locals, true, returnBox)) return false;
+              break;
+            }
+          }
+          if (!branchTaken && conditional.else_steps && conditional.else_steps.length > 0) {
+            if (!executeSteps(conditional.else_steps, locals, true, returnBox)) return false;
+          }
         }
       }
       if (Object.prototype.hasOwnProperty.call(step, "Match")) {
@@ -7260,7 +8134,7 @@ var __RuneWeb = (() => {
             }
           }
           if (matched) {
-            if (!executeSteps(c.steps || [], locals, true)) return false;
+            if (!executeSteps(c.steps || [], locals, true, returnBox)) return false;
             break;
           }
         }
@@ -7282,7 +8156,14 @@ var __RuneWeb = (() => {
             if (loop.index_name) {
               childLocals[loop.index_name] = i2;
             }
-            if (!executeSteps(loop.steps || [], childLocals, true)) {
+            const cont = executeSteps(loop.steps || [], childLocals, true, returnBox);
+            for (const key2 of Object.keys(locals)) {
+              if (key2 !== loop.item_name && key2 !== loop.index_name) {
+                locals[key2] = childLocals[key2];
+              }
+            }
+            if (!cont) {
+              if (returnBox?.returned) return false;
               break;
             }
           }
@@ -7691,7 +8572,943 @@ var __RuneWeb = (() => {
     state.selected_step_id = selected?.id ?? -1;
   }
 
+  // src/expression.ts
+  var MAX_DEPTH = 64;
+  var voxelFunctions = {
+    voxel_world: (width, height, depth, materials, options) => voxelWorld(width, height, depth, materials, options),
+    side_level: (fg, bg, options) => sideLevel(fg, bg, options),
+    nearby: (entities, position, radius) => nearby(entities, position, radius),
+    entity_group: (entities) => entityGroup(entities),
+    voxel_generate: (seed, biome) => voxelGenerate(seed, biome),
+    voxel_move: (world, player, dx, dy, jump, movement) => voxelMove(world, player, dx, dy, jump, movement),
+    voxel_target: (world, player) => voxelTarget(world, player),
+    voxel_mine: (world, player) => voxelMine(world, player),
+    voxel_get: (world, x, y, z) => voxelRead(world, x, y, z),
+    voxel_fill: (world, from, size, block) => voxelFill(world, from, size, block)
+  };
+  var voxelArity = {
+    voxel_world: [4, 5],
+    side_level: [1, 3],
+    nearby: [3, 3],
+    entity_group: [0, 1],
+    voxel_generate: [1, 2],
+    voxel_move: [4, 6],
+    voxel_target: [2, 2],
+    voxel_mine: [2, 2],
+    voxel_get: [4, 4],
+    voxel_fill: [4, 4]
+  };
+  function tryParseLiteral(expr, scope) {
+    const trimmed = String(expr || "").trim();
+    if (trimmed === "") return void 0;
+    if (trimmed === "true") return true;
+    if (trimmed === "false") return false;
+    if (trimmed === "null") return null;
+    if (!Number.isNaN(Number(trimmed)) && /^-?\d+(\.\d+)?$/.test(trimmed))
+      return Number(trimmed);
+    if (trimmed.startsWith('"') && trimmed.endsWith('"') || trimmed.startsWith("'") && trimmed.endsWith("'")) {
+      if (trimmed.startsWith('"')) {
+        try {
+          return JSON.parse(trimmed);
+        } catch (_) {
+        }
+      }
+      return normalizeLiteral(trimmed);
+    }
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      try {
+        const keys = scope ? Object.keys(scope).filter(
+          (k) => k !== "this" && /^[a-zA-Z_$][0-9a-zA-Z_$]*$/.test(k)
+        ) : [];
+        const vals = keys.map((k) => scope[k]);
+        return new Function(...keys, `return (${trimmed});`)(...vals);
+      } catch (_err) {
+        return void 0;
+      }
+    }
+    return void 0;
+  }
+  function resolvePath(expr, scope) {
+    const segments = splitPathSegments(expr);
+    if (!segments.length) return void 0;
+    let current = scope[segments[0]];
+    if (current === void 0) return void 0;
+    for (let i = 1; i < segments.length; i += 1) {
+      const segment = segments[i];
+      if (current === null || current === void 0) return void 0;
+      if ((Array.isArray(current) || typeof current === "string") && segment === "length") {
+        current = current.length;
+      } else if (Array.isArray(current) && segment.startsWith("[].(") && segment.endsWith(")")) {
+        const condition = segment.slice(4, -1);
+        const match = current.find((item) => {
+          const innerScope = Object.assign({}, scope, { it: item });
+          return Boolean(evaluateExpression(condition, innerScope, 0));
+        });
+        if (match !== void 0) current = match;
+        else return void 0;
+      } else if (segment.startsWith("[") && segment.endsWith("]")) {
+        const innerExpr = segment.slice(1, -1);
+        const lookup = evaluateExpression(innerExpr, scope, 0);
+        current = current[valueToString(lookup)];
+      } else {
+        current = current[segment];
+      }
+    }
+    return current;
+  }
+  function resolveValue(expr, scope) {
+    const literal = tryParseLiteral(expr, scope);
+    if (literal !== void 0) return literal;
+    const pathValue = resolvePath(expr, scope);
+    if (pathValue !== void 0) return pathValue;
+    if (expr.includes(".") || expr.includes("[")) return void 0;
+    return normalizeLiteral(expr);
+  }
+  var entityConstructionDepth = 0;
+  function parseHelperCall(expr) {
+    const trimmed = String(expr || "").trim();
+    if (!trimmed) return null;
+    const context = currentContext();
+    if (!context) return null;
+    const { helperDefinitions } = context;
+    const parenMatch = trimmed.match(/^([A-Za-z_][\w.-]*)\(([\s\S]*)\)$/);
+    if (parenMatch && helperDefinitions[callableName(parenMatch[1], "helper")]) {
+      let depth = 0;
+      let inQuote = null;
+      let singleCall = true;
+      const openIdx = parenMatch[1].length;
+      for (let i = openIdx; i < trimmed.length; i++) {
+        const ch = trimmed[i];
+        if (inQuote) {
+          if (ch === "\\") {
+            i++;
+            continue;
+          }
+          if (ch === inQuote) inQuote = null;
+          continue;
+        }
+        if (ch === '"' || ch === "'") {
+          inQuote = ch;
+          continue;
+        }
+        if (ch === "(") depth++;
+        else if (ch === ")") {
+          depth--;
+          if (depth === 0 && i < trimmed.length - 1) {
+            singleCall = false;
+            break;
+          }
+        }
+      }
+      if (singleCall) {
+        return {
+          name: callableName(parenMatch[1], "helper"),
+          args: parenMatch[2] ? splitTopLevel(parenMatch[2], ",") : []
+        };
+      }
+    }
+    const firstSpace = trimmed.indexOf(" ");
+    if (firstSpace > 0) {
+      const name2 = trimmed.slice(0, firstSpace);
+      if (helperDefinitions[callableName(name2, "helper")]) {
+        return {
+          name: callableName(name2, "helper"),
+          args: trimmed.slice(firstSpace + 1).split(/\s+/).filter(Boolean)
+        };
+      }
+    }
+    if (helperDefinitions[callableName(trimmed, "helper")]) {
+      return { name: callableName(trimmed, "helper"), args: [] };
+    }
+    return null;
+  }
+  function callHelper(name2, args, scope, depth) {
+    const { helperDefinitions } = ctx();
+    const helper = helperDefinitions[name2];
+    if (!helper) return void 0;
+    if (helper.entity) {
+      if (args.length > 2) throw new Error(`${name2} accepts id and optional fields`);
+      if (typeof args[0] !== "string" || !args[0]) throw new Error(`${name2} requires a nonempty stable string id`);
+      const fields = args[1] === void 0 ? {} : args[1];
+      if (!fields || typeof fields !== "object" || Array.isArray(fields)) throw new Error(`${name2} fields must be a record`);
+      for (const key2 of Object.keys(fields)) {
+        if (!Object.prototype.hasOwnProperty.call(helper.entity, key2)) throw new Error(`Unknown ${name2} field: ${key2}`);
+      }
+      if (entityConstructionDepth >= MAX_DEPTH) throw new Error(`Entity composition is too deep or cyclic: ${name2}`);
+      entityConstructionDepth++;
+      try {
+        const value = { id: args[0], __type: name2 };
+        for (const [key2, expression] of Object.entries(helper.entity)) {
+          value[key2] = Object.prototype.hasOwnProperty.call(fields, key2) ? Reflect.get(fields, key2) : evaluateExpression(expression, { id: args[0] }, depth + 1);
+        }
+        return value;
+      } finally {
+        entityConstructionDepth--;
+      }
+    }
+    const helperLocals = helper.scope ? {} : Object.assign({}, scope);
+    (helper.params || []).forEach((param, index2) => {
+      helperLocals[param] = args[index2];
+    });
+    const result = inLogicScope(name2, helper, void 0, () => {
+      if (helper.steps && helper.steps.length > 0) {
+        return executeHelperSteps(helper.steps, helperLocals);
+      }
+      for (const line of helper.body || []) {
+        const trimmed = String(line || "").trim();
+        if (trimmed.startsWith("return ")) {
+          return evaluateExpression(
+            trimmed.slice(7),
+            buildScope(helperLocals),
+            depth
+          );
+        }
+      }
+      return void 0;
+    });
+    return helper.scope && ctx().logicOwner !== helper.scope ? readonlyModuleValue(result, helper.scope) : result;
+  }
+  var exprCache = /* @__PURE__ */ new Map();
+  var helperContextIds = /* @__PURE__ */ new WeakMap();
+  var nextHelperContextId = 1;
+  var MAX_CACHE_SIZE = 8192;
+  function compilePath(expr) {
+    const segments = splitPathSegments(expr);
+    if (!segments.length) return () => void 0;
+    if (segments.length === 1 && !segments[0].includes("[")) {
+      const key2 = segments[0];
+      return (scope) => scope?.[key2];
+    }
+    if (segments.length === 2 && !segments[0].includes("[") && !segments[1].includes("[")) {
+      const k0 = segments[0];
+      const k1 = segments[1];
+      if (k1 === "length") {
+        return (scope) => {
+          const obj = scope?.[k0];
+          return Array.isArray(obj) ? obj.length : obj?.length;
+        };
+      }
+      return (scope) => {
+        const obj = scope?.[k0];
+        return obj?.[k1];
+      };
+    }
+    if (segments.length === 3 && !segments[0].includes("[") && !segments[1].includes("[") && !segments[2].includes("[")) {
+      const k0 = segments[0];
+      const k1 = segments[1];
+      const k2 = segments[2];
+      if (k2 === "length") {
+        return (scope) => {
+          const o0 = scope?.[k0];
+          const obj = o0?.[k1];
+          return Array.isArray(obj) ? obj.length : obj?.length;
+        };
+      }
+      return (scope) => {
+        const o0 = scope?.[k0];
+        const o1 = o0?.[k1];
+        return o1?.[k2];
+      };
+    }
+    const compiledSteps = segments.map((segment) => {
+      if (segment === "length") {
+        return (current) => Array.isArray(current) ? current.length : current?.length;
+      }
+      if (segment.startsWith("[].(") && segment.endsWith(")")) {
+        const cond = compileExpression(segment.slice(4, -1));
+        return (current, scope) => {
+          if (!Array.isArray(current)) return void 0;
+          return current.find((item) => {
+            const innerScope = Object.assign({}, scope, { it: item });
+            return Boolean(cond(innerScope));
+          });
+        };
+      }
+      if (segment.startsWith("[") && segment.endsWith("]")) {
+        const inner = compileExpression(segment.slice(1, -1));
+        return (current, scope) => {
+          if (current === null || current === void 0) return void 0;
+          const lookup = inner(scope);
+          return current[valueToString(lookup)];
+        };
+      }
+      return (current) => {
+        if (current === null || current === void 0) return void 0;
+        return current[segment];
+      };
+    });
+    return (scope) => {
+      let current = scope;
+      for (let i = 0; i < compiledSteps.length; i++) {
+        if (current === null || current === void 0) return void 0;
+        current = compiledSteps[i](current, scope);
+      }
+      return current;
+    };
+  }
+  function compileResolveValue(expr) {
+    const trimmed = expr.trim();
+    if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+      return (scope) => resolveValue(trimmed, scope);
+    }
+    const literal = tryParseLiteral(trimmed);
+    if (literal !== void 0) {
+      return () => literal;
+    }
+    if (trimmed.includes(".") || trimmed.includes("[")) {
+      const pathFn = compilePath(trimmed);
+      return (scope) => pathFn(scope);
+    }
+    const fallback = normalizeLiteral(trimmed);
+    return (scope) => {
+      if (scope && scope[trimmed] !== void 0) {
+        return scope[trimmed];
+      }
+      return fallback;
+    };
+  }
+  function compileExpression(expr, depth = 0) {
+    if (depth > MAX_DEPTH) return () => void 0;
+    const nextDepth = depth + 1;
+    let trimmed = String(expr || "").trim();
+    if (!trimmed) return () => void 0;
+    if (trimmed === "true") return () => true;
+    if (trimmed === "false") return () => false;
+    if (trimmed === "null") return () => null;
+    if (/^-?\d+(\.\d+)?$/.test(trimmed)) {
+      const n = Number(trimmed);
+      return () => n;
+    }
+    if (/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*|\[\d+\])*$/.test(trimmed)) {
+      const pathFn = compilePath(trimmed);
+      if (!trimmed.includes(".") && !trimmed.includes("[")) {
+        const fallback = normalizeLiteral(trimmed);
+        return (scope) => {
+          const val = pathFn(scope);
+          return val !== void 0 ? val : fallback;
+        };
+      }
+      return (scope) => pathFn(scope);
+    }
+    const core = compileCoreExpression(trimmed);
+    if (core) return core;
+    if (trimmed.startsWith('"')) {
+      try {
+        const literal = JSON.parse(trimmed);
+        if (typeof literal === "string") return () => literal;
+      } catch (_) {
+      }
+    }
+    if (trimmed.startsWith("@")) {
+      let selector = "";
+      let rest = "";
+      if (trimmed.startsWith("@[")) {
+        const closeIdx = trimmed.indexOf("]");
+        if (closeIdx > 1) {
+          selector = trimmed.slice(2, closeIdx);
+          rest = trimmed.slice(closeIdx + 1);
+        }
+      } else {
+        const match = trimmed.match(/^@([\w-]+)(.*)$/);
+        if (match) {
+          selector = "." + match[1];
+          rest = match[2];
+        }
+      }
+      if (selector) {
+        const cRest = rest ? compilePath(rest.startsWith(".") ? rest.slice(1) : rest) : null;
+        return () => {
+          if (typeof document !== "undefined") {
+            const el = document.querySelector(selector);
+            if (el) {
+              if (!cRest) return el;
+              return cRest(el);
+            }
+          }
+          return void 0;
+        };
+      }
+    }
+    let parenStripped = false;
+    while (trimmed.startsWith("(") && trimmed.endsWith(")")) {
+      let d = 0;
+      let matched = true;
+      for (let i = 0; i < trimmed.length - 1; i += 1) {
+        if (trimmed[i] === "(") d += 1;
+        if (trimmed[i] === ")") d -= 1;
+        if (d === 0) {
+          matched = false;
+          break;
+        }
+      }
+      if (!matched) break;
+      trimmed = trimmed.slice(1, -1).trim();
+      parenStripped = true;
+    }
+    if (parenStripped) {
+      return compileExpression(trimmed, nextDepth);
+    }
+    if (trimmed.startsWith("!")) {
+      const inner = compileExpression(trimmed.slice(1).trim(), nextDepth);
+      return (scope) => !Boolean(inner(scope));
+    }
+    for (const [name2, fn] of Object.entries(voxelFunctions)) {
+      if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
+        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
+        const [required, maximum] = voxelArity[name2];
+        if (parts.length < required || parts.length > maximum) throw new Error(`${name2} needs ${required}-${maximum} arguments`);
+        const args = parts.map((part) => compileExpression(part, nextDepth));
+        return (scope) => fn(...args.map((arg) => arg(scope)));
+      }
+    }
+    if (trimmed.startsWith("map_spawn(") && trimmed.endsWith(")")) {
+      const name2 = compileExpression(trimmed.slice(10, -1), nextDepth);
+      return (scope) => mapSpawn(String(name2(scope)));
+    }
+    if (trimmed.startsWith("collide(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(8, -1), ",");
+      if (parts.length >= 2) {
+        const cA = compileExpression(parts[0], nextDepth);
+        const cB = compileExpression(parts[1], nextDepth);
+        const cW = parts.length >= 3 ? compileExpression(parts[2], nextDepth) : null;
+        const cH = parts.length >= 4 ? compileExpression(parts[3], nextDepth) : null;
+        return (scope) => {
+          const a = cA(scope);
+          const b = cB(scope);
+          const w = cW ? Number(cW(scope)) : 20;
+          const h = cH ? Number(cH(scope)) : w;
+          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
+            return Math.abs(Number(a.x) - Number(b.x)) < w && Math.abs(Number(a.y) - Number(b.y)) < h;
+          }
+          return false;
+        };
+      }
+    }
+    if (trimmed.startsWith("clamp(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      if (parts.length === 3) {
+        const cV = compileExpression(parts[0], nextDepth);
+        const cMin = compileExpression(parts[1], nextDepth);
+        const cMax = compileExpression(parts[2], nextDepth);
+        return (scope) => {
+          const v = Number(cV(scope));
+          const min = Number(cMin(scope));
+          const max = Number(cMax(scope));
+          return Math.min(Math.max(v, min), max);
+        };
+      }
+    }
+    if (trimmed.startsWith("abs(") && trimmed.endsWith(")")) {
+      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
+      return (scope) => Math.abs(Number(cVal(scope)));
+    }
+    if (trimmed.startsWith("floor(") && trimmed.endsWith(")")) {
+      const cVal = compileExpression(trimmed.slice(6, -1), nextDepth);
+      return (scope) => Math.floor(Number(cVal(scope)));
+    }
+    if (trimmed.startsWith("sqrt(") && trimmed.endsWith(")")) {
+      const cVal = compileExpression(trimmed.slice(5, -1), nextDepth);
+      return (scope) => Math.sqrt(Number(cVal(scope)));
+    }
+    if (trimmed.startsWith("sin(") && trimmed.endsWith(")")) {
+      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
+      return (scope) => Math.sin(Number(cVal(scope)) * Math.PI / 180);
+    }
+    if (trimmed.startsWith("cos(") && trimmed.endsWith(")")) {
+      const cVal = compileExpression(trimmed.slice(4, -1), nextDepth);
+      return (scope) => Math.cos(Number(cVal(scope)) * Math.PI / 180);
+    }
+    if (trimmed.startsWith("atan2(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      if (parts.length === 2) {
+        const cDy = compileExpression(parts[0], nextDepth);
+        const cDx = compileExpression(parts[1], nextDepth);
+        return (scope) => {
+          const dy = Number(cDy(scope));
+          const dx = Number(cDx(scope));
+          let deg = Math.atan2(dy, dx) * 180 / Math.PI;
+          if (deg < 0) deg += 360;
+          return deg;
+        };
+      }
+    }
+    if (trimmed.startsWith("distance(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
+      if (parts.length === 2) {
+        const cA = compileExpression(parts[0], nextDepth);
+        const cB = compileExpression(parts[1], nextDepth);
+        return (scope) => {
+          const a = cA(scope);
+          const b = cB(scope);
+          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
+            const dx = Number(a.x) - Number(b.x);
+            const dy = Number(a.y) - Number(b.y);
+            return Math.sqrt(dx * dx + dy * dy);
+          }
+          return 0;
+        };
+      } else if (parts.length === 4) {
+        const cAx = compileExpression(parts[0], nextDepth);
+        const cAy = compileExpression(parts[1], nextDepth);
+        const cBx = compileExpression(parts[2], nextDepth);
+        const cBy = compileExpression(parts[3], nextDepth);
+        return (scope) => {
+          const dx = Number(cAx(scope)) - Number(cBx(scope));
+          const dy = Number(cAy(scope)) - Number(cBy(scope));
+          return Math.sqrt(dx * dx + dy * dy);
+        };
+      }
+    }
+    if (trimmed.startsWith("angle_to(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(9, -1), ",");
+      if (parts.length === 2) {
+        const cA = compileExpression(parts[0], nextDepth);
+        const cB = compileExpression(parts[1], nextDepth);
+        return (scope) => {
+          const a = cA(scope);
+          const b = cB(scope);
+          if (a && b && typeof a === "object" && typeof b === "object" && a.x !== void 0 && a.y !== void 0 && b.x !== void 0 && b.y !== void 0) {
+            let deg = Math.atan2(Number(b.y) - Number(a.y), Number(b.x) - Number(a.x)) * 180 / Math.PI;
+            if (deg < 0) deg += 360;
+            return deg;
+          }
+          return 0;
+        };
+      }
+    }
+    if (trimmed.startsWith("slide(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(6, -1), ",");
+      if (parts.length >= 4) {
+        const cPx = compileExpression(parts[0], nextDepth);
+        const cPy = compileExpression(parts[1], nextDepth);
+        const cDx = compileExpression(parts[2], nextDepth);
+        const cDy = compileExpression(parts[3], nextDepth);
+        const cR = parts.length >= 5 ? compileExpression(parts[4], nextDepth) : null;
+        return (scope) => {
+          const px = Number(cPx(scope));
+          const py = Number(cPy(scope));
+          const dx = Number(cDx(scope));
+          const dy = Number(cDy(scope));
+          const r = cR ? Number(cR(scope)) : 0.25;
+          return slide(px, py, dx, dy, r);
+        };
+      }
+    }
+    if (trimmed.startsWith("sees(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(5, -1), ",");
+      if (parts.length === 2) {
+        const cA = compileExpression(parts[0], nextDepth);
+        const cB = compileExpression(parts[1], nextDepth);
+        return (scope) => {
+          const a = cA(scope);
+          const b = cB(scope);
+          if (!a || !b) return false;
+          return sees(Number(a.x), Number(a.y), Number(b.x), Number(b.y));
+        };
+      } else if (parts.length >= 4) {
+        const cX1 = compileExpression(parts[0], nextDepth);
+        const cY1 = compileExpression(parts[1], nextDepth);
+        const cX2 = compileExpression(parts[2], nextDepth);
+        const cY2 = compileExpression(parts[3], nextDepth);
+        return (scope) => {
+          return sees(
+            Number(cX1(scope)),
+            Number(cY1(scope)),
+            Number(cX2(scope)),
+            Number(cY2(scope))
+          );
+        };
+      }
+    }
+    if (trimmed.startsWith("random(") && trimmed.endsWith(")")) {
+      const parts = splitTopLevel(trimmed.slice(7, -1), ",");
+      if (parts.length >= 2) {
+        const cMin = compileExpression(parts[0], nextDepth);
+        const cMax = compileExpression(parts[1], nextDepth);
+        const cSeed = parts.length >= 3 ? compileExpression(parts[2], nextDepth) : null;
+        return (scope) => {
+          const min = Number(cMin(scope));
+          const max = Number(cMax(scope));
+          return randomInt(min, max, cSeed ? Number(cSeed(scope)) : void 0);
+        };
+      }
+    }
+    for (const name2 of ["shuffle", "pick"]) {
+      if (trimmed.startsWith(name2 + "(") && trimmed.endsWith(")")) {
+        const parts = splitTopLevel(trimmed.slice(name2.length + 1, -1), ",");
+        const cValues = compileExpression(parts[0], nextDepth);
+        const cSeed = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
+        return (scope) => {
+          const values = cValues(scope);
+          if (!Array.isArray(values)) return void 0;
+          const seed = cSeed ? Number(cSeed(scope)) : randomInt(0, 2147483647);
+          return name2 === "shuffle" ? shuffled(values, seed) : values.length ? values[randomInt(0, values.length - 1, seed)] : null;
+        };
+      }
+    }
+    if (trimmed.startsWith("url_encode(") && trimmed.endsWith(")")) {
+      const value = compileExpression(trimmed.slice(11, -1), nextDepth);
+      return (scope) => encodeURIComponent(String(value(scope) ?? ""));
+    }
+    if (trimmed.startsWith("min(") && trimmed.endsWith(")")) {
+      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
+      return (scope) => Math.min(...cParts.map((fn) => Number(fn(scope))));
+    }
+    if (trimmed.startsWith("max(") && trimmed.endsWith(")")) {
+      const cParts = splitTopLevel(trimmed.slice(4, -1), ",").map((p) => compileExpression(p, nextDepth));
+      return (scope) => Math.max(...cParts.map((fn) => Number(fn(scope))));
+    }
+    if (trimmed.startsWith("storage.get(") || trimmed.startsWith("local_storage.get(") || trimmed.startsWith("localStorage.get(")) {
+      const callEnd = trimmed.lastIndexOf(")");
+      const callPart = trimmed.slice(0, callEnd + 1);
+      const trailingProp = trimmed.slice(callEnd + 1).trim();
+      const inner = callPart.slice(callPart.indexOf("(") + 1, -1);
+      const parts = splitTopLevel(inner, ",");
+      const cKey = compileExpression(parts[0], nextDepth);
+      const cDef = parts.length > 1 ? compileExpression(parts[1], nextDepth) : null;
+      return (scope) => {
+        const key2 = String(cKey(scope));
+        const defVal = cDef ? cDef(scope) : null;
+        const item = getStorageItem(key2);
+        let result = defVal;
+        if (item !== null) {
+          try {
+            result = JSON.parse(item);
+          } catch {
+            result = item;
+          }
+        }
+        if (trailingProp.startsWith(".") && result && typeof result === "object") {
+          const prop = trailingProp.slice(1);
+          return result[prop];
+        }
+        return result;
+      };
+    }
+    if (trimmed.startsWith("storage.has(") || trimmed.startsWith("local_storage.has(") || trimmed.startsWith("localStorage.has(")) {
+      const inner = trimmed.slice(trimmed.indexOf("(") + 1, -1);
+      const cKey = compileExpression(inner, nextDepth);
+      return (scope) => hasStorageItem(String(cKey(scope)));
+    }
+    const helperCall = parseHelperCall(trimmed);
+    if (helperCall) {
+      const cArgs = helperCall.args.map((arg) => compileExpression(arg, nextDepth));
+      const name2 = helperCall.name;
+      return (scope) => callHelper(name2, cArgs.map((fn) => fn(scope)), scope, nextDepth);
+    }
+    const methodMatch = trimmed.match(
+      /^(.+?)\.(any|mask|filter|find|max)(?:\((.*)\)|\s+(.+?))(?:\.(length))?$/
+    );
+    if (methodMatch) {
+      const [, receiver, method, parenArgs, spaceArgs, trailingProp] = methodMatch;
+      const argsStr = (parenArgs !== void 0 ? parenArgs : spaceArgs).trim();
+      const cReceiver = compileExpression(receiver, nextDepth);
+      if (method === "mask") {
+        const cArg = compileExpression(argsStr, nextDepth);
+        return (scope) => {
+          const collection = cReceiver(scope);
+          if (!Array.isArray(collection)) return void 0;
+          const player = valueToString(cArg(scope));
+          return collection.reduce(
+            (acc, cell, i) => {
+              return valueToString(cell) === player ? acc | 1 << i : acc;
+            },
+            0
+          );
+        };
+      }
+      const arrowMatch = argsStr.match(/^(\w+)\s*=>\s*(.+)$/);
+      const [paramName, predExpr] = arrowMatch ? [arrowMatch[1], arrowMatch[2]] : ["it", argsStr];
+      const cPred = compileExpression(predExpr, nextDepth);
+      return (scope) => {
+        const collection = cReceiver(scope);
+        if (!Array.isArray(collection)) return void 0;
+        let result = void 0;
+        if (method === "any") {
+          result = collection.some((item) => {
+            const innerScope = Object.assign({}, scope, { [paramName]: item });
+            return Boolean(cPred(innerScope));
+          });
+        } else if (method === "filter") {
+          result = collection.filter((item) => {
+            const innerScope = Object.assign({}, scope, { [paramName]: item });
+            return Boolean(cPred(innerScope));
+          });
+        } else if (method === "find") {
+          result = collection.find((item) => {
+            const innerScope = Object.assign({}, scope, { [paramName]: item });
+            return Boolean(cPred(innerScope));
+          });
+        } else if (method === "max") {
+          result = collection.reduce(
+            (max, item) => {
+              const innerScope = Object.assign({}, scope, { [paramName]: item });
+              const val = cPred(innerScope);
+              return max === void 0 || val > max ? val : max;
+            },
+            void 0
+          );
+        }
+        if (trailingProp === "length" && result !== void 0 && result.length !== void 0) {
+          return result.length;
+        }
+        return result;
+      };
+    }
+    if (includesTopLevel(trimmed, " ? ")) {
+      const parts = splitTopLevel(trimmed, " ? ");
+      const condition = parts[0];
+      const rest = parts.slice(1).join(" ? ");
+      if (includesTopLevel(rest, " : ")) {
+        const colonParts = splitTopLevel(rest, " : ");
+        const cCond = compileExpression(condition, nextDepth);
+        const cTrue = compileExpression(colonParts[0], nextDepth);
+        const cFalse = compileExpression(colonParts.slice(1).join(" : "), nextDepth);
+        return (scope) => Boolean(cCond(scope)) ? cTrue(scope) : cFalse(scope);
+      }
+    }
+    if (includesTopLevel(trimmed, " ?? ")) {
+      const parts = splitTopLevel(trimmed, " ?? ");
+      const leftRaw = parts[0].trim();
+      const cLeft = compileExpression(leftRaw, nextDepth);
+      const cRight = compileExpression(parts.slice(1).join(" ?? "), nextDepth);
+      return (scope) => {
+        let left = cLeft(scope);
+        if (typeof left === "string" && left === leftRaw && resolvePath(leftRaw, scope) === void 0 && tryParseLiteral(leftRaw, scope) === void 0) {
+          left = void 0;
+        }
+        if (left !== void 0 && left !== null && left !== "") {
+          return left;
+        }
+        return cRight(scope);
+      };
+    }
+    if (includesTopLevel(trimmed, " or ")) {
+      const cParts = splitTopLevel(trimmed, " or ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.some((fn) => Boolean(fn(scope)));
+    }
+    if (includesTopLevel(trimmed, " || ")) {
+      const cParts = splitTopLevel(trimmed, " || ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.some((fn) => Boolean(fn(scope)));
+    }
+    if (includesTopLevel(trimmed, " and ")) {
+      const cParts = splitTopLevel(trimmed, " and ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.every((fn) => Boolean(fn(scope)));
+    }
+    if (includesTopLevel(trimmed, " && ")) {
+      const cParts = splitTopLevel(trimmed, " && ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.every((fn) => Boolean(fn(scope)));
+    }
+    if (includesTopLevel(trimmed, " != ")) {
+      const [left, right] = splitTopLevel(trimmed, " != ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => valueToString(cL(scope)) !== valueToString(cR(scope));
+    }
+    if (includesTopLevel(trimmed, " == ")) {
+      const [left, right] = splitTopLevel(trimmed, " == ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => valueToString(cL(scope)) === valueToString(cR(scope));
+    }
+    if (includesTopLevel(trimmed, " >= ")) {
+      const [left, right] = splitTopLevel(trimmed, " >= ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => cL(scope) >= cR(scope);
+    }
+    if (includesTopLevel(trimmed, " <= ")) {
+      const [left, right] = splitTopLevel(trimmed, " <= ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => cL(scope) <= cR(scope);
+    }
+    if (includesTopLevel(trimmed, " > ")) {
+      const [left, right] = splitTopLevel(trimmed, " > ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => cL(scope) > cR(scope);
+    }
+    if (includesTopLevel(trimmed, " < ")) {
+      const [left, right] = splitTopLevel(trimmed, " < ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => cL(scope) < cR(scope);
+    }
+    if (includesTopLevel(trimmed, " + ")) {
+      const cParts = splitTopLevel(trimmed, " + ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.reduce((acc, fn, index2) => {
+        const value = fn(scope);
+        if (index2 === 0) return value;
+        if (typeof acc === "number" && typeof value === "number") return acc + value;
+        return `${valueToString(acc)}${valueToString(value)}`;
+      }, void 0);
+    }
+    if (includesTopLevel(trimmed, " - ")) {
+      const parts = splitTopLevel(trimmed, " - ");
+      const cFirst = compileExpression(parts[0], nextDepth);
+      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
+      return (scope) => {
+        const first = Number(cFirst(scope));
+        return cRest.reduce((acc, fn) => acc - Number(fn(scope)), first);
+      };
+    }
+    if (includesTopLevel(trimmed, " * ")) {
+      const cParts = splitTopLevel(trimmed, " * ").map((p) => compileExpression(p, nextDepth));
+      return (scope) => cParts.reduce((acc, fn, idx) => {
+        const val = Number(fn(scope));
+        return idx === 0 ? val : acc * val;
+      }, 1);
+    }
+    if (includesTopLevel(trimmed, " / ")) {
+      const parts = splitTopLevel(trimmed, " / ");
+      const cFirst = compileExpression(parts[0], nextDepth);
+      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
+      return (scope) => {
+        const first = Number(cFirst(scope));
+        return cRest.reduce((acc, fn) => acc / Number(fn(scope)), first);
+      };
+    }
+    if (includesTopLevel(trimmed, " % ")) {
+      const parts = splitTopLevel(trimmed, " % ");
+      const cFirst = compileExpression(parts[0], nextDepth);
+      const cRest = parts.slice(1).map((p) => compileExpression(p, nextDepth));
+      return (scope) => {
+        const first = Number(cFirst(scope));
+        return cRest.reduce((acc, fn) => acc % Number(fn(scope)), first);
+      };
+    }
+    if (trimmed.startsWith("swap ")) {
+      const tokens2 = trimmed.split(/\s+/);
+      const cCurr = compileExpression(tokens2[1], nextDepth);
+      const cL = compileExpression(tokens2[2], nextDepth);
+      const cR = compileExpression(tokens2[3], nextDepth);
+      return (scope) => {
+        const current = valueToString(cCurr(scope));
+        const left = valueToString(cL(scope));
+        const right = valueToString(cR(scope));
+        return current === left ? right : left;
+      };
+    }
+    if (trimmed.startsWith("full ")) {
+      const cColl = compileExpression(trimmed.slice(5), nextDepth);
+      return (scope) => {
+        const collection = cColl(scope);
+        return Array.isArray(collection) && collection.every((item) => valueToString(item) !== "");
+      };
+    }
+    if (includesTopLevel(trimmed, " & ")) {
+      const [left, right] = splitTopLevel(trimmed, " & ");
+      const cL = compileExpression(left, nextDepth);
+      const cR = compileExpression(right, nextDepth);
+      return (scope) => cL(scope) & cR(scope);
+    }
+    if (trimmed.startsWith("-") && !trimmed.startsWith("--")) {
+      const operand = trimmed.slice(1).trim();
+      if (operand) {
+        const cOp = compileExpression(operand, nextDepth);
+        return (scope) => {
+          const val = cOp(scope);
+          if (typeof val === "number") return -val;
+          const num = Number(val);
+          if (!Number.isNaN(num)) return -num;
+          return void 0;
+        };
+      }
+    }
+    return compileResolveValue(trimmed);
+  }
+  function evaluateExpression(expr, scope, depth) {
+    if ((depth || 0) > MAX_DEPTH) return void 0;
+    const trimmed = String(expr || "").trim();
+    if (!trimmed) return void 0;
+    const context = currentContext();
+    let contextId = 0;
+    if (context) {
+      contextId = helperContextIds.get(context.helperDefinitions) ?? 0;
+      if (!contextId) {
+        contextId = nextHelperContextId++;
+        helperContextIds.set(context.helperDefinitions, contextId);
+      }
+    }
+    const cacheKey = `${contextId}:${context?.logicOwner ?? ""}\0${trimmed}`;
+    let compiled = exprCache.get(cacheKey);
+    if (!compiled) {
+      compiled = compileExpression(trimmed, depth || 0);
+      if (exprCache.size >= MAX_CACHE_SIZE) {
+        exprCache.clear();
+      }
+      exprCache.set(cacheKey, compiled);
+    }
+    return compiled(scope);
+  }
+
   // src/logic.ts
+  function serializeWatched(val) {
+    if (val === void 0) return "undefined";
+    if (val === null) return "null";
+    const t = typeof val;
+    if (t === "string" || t === "number" || t === "boolean") return `${t}:${String(val)}`;
+    try {
+      return JSON.stringify(val);
+    } catch {
+      return String(val);
+    }
+  }
+  function readWatchedValue(key2) {
+    const context = ctx();
+    if (Object.prototype.hasOwnProperty.call(context.app.state, key2)) {
+      return context.app.state[key2];
+    }
+    return context.app.derived[key2];
+  }
+  function snapshotWatchers() {
+    const context = ctx();
+    const watchers = context.watcherDefinitions;
+    if (!watchers || watchers.length === 0) return;
+    if (!context.watcherSnapshots) context.watcherSnapshots = /* @__PURE__ */ new Map();
+    for (const w of watchers) {
+      for (const target of w.targets) {
+        context.watcherSnapshots.set(target, serializeWatched(readWatchedValue(target)));
+      }
+    }
+  }
+  function flushWatchers() {
+    const context = ctx();
+    const watchers = context.watcherDefinitions;
+    if (!watchers || watchers.length === 0 || context.runningWatchers) return;
+    if (!context.watcherSnapshots) {
+      snapshotWatchers();
+      return;
+    }
+    const triggered = [];
+    const nextVals = /* @__PURE__ */ new Map();
+    for (const w of watchers) {
+      let changed = false;
+      for (const target of w.targets) {
+        let cur = nextVals.get(target);
+        if (cur === void 0) {
+          cur = serializeWatched(readWatchedValue(target));
+          nextVals.set(target, cur);
+        }
+        const prev = context.watcherSnapshots.get(target);
+        if (prev !== cur) changed = true;
+      }
+      if (changed) triggered.push(w);
+    }
+    for (const [k, v] of nextVals) {
+      context.watcherSnapshots.set(k, v);
+    }
+    if (triggered.length === 0) return;
+    context.runningWatchers = true;
+    try {
+      for (const w of triggered) {
+        executeSteps(w.steps || [], {});
+      }
+    } finally {
+      context.runningWatchers = false;
+    }
+  }
   function createLogicApp(render) {
     return {
       state: {},
@@ -7703,6 +9520,11 @@ var __RuneWeb = (() => {
       resumeMusic,
       computeDerived() {
         const context = ctx();
+        const ver = context.stateVersion || 0;
+        if (context.computedVersion !== void 0 && context.computedVersion === ver) {
+          return;
+        }
+        context.computedVersion = ver;
         const baseScope = buildScope({});
         for (const [name2, def] of Object.entries(
           context.derivedDefinitions
@@ -7721,6 +9543,13 @@ var __RuneWeb = (() => {
             }
           }
           this.derived[name2] = resolved;
+        }
+        for (const comp of context.computedDefinitions || []) {
+          try {
+            this.derived[comp.name] = evaluateExpression(comp.expression, buildScope({}));
+          } catch {
+            this.derived[comp.name] = void 0;
+          }
         }
       },
       render,
@@ -7751,7 +9580,20 @@ var __RuneWeb = (() => {
         (def.params || []).forEach((param, index2) => {
           scopedLocals[param] = args[index2];
         });
-        inLogicScope(name2, def, receiver, () => executeSteps(def.steps || [], scopedLocals));
+        const depth = context.actionDepth || 0;
+        if (depth === 0 && context.watcherDefinitions && context.watcherDefinitions.length > 0 && !context.watcherSnapshots) {
+          snapshotWatchers();
+        }
+        context.actionDepth = depth + 1;
+        try {
+          inLogicScope(name2, def, receiver, () => executeSteps(def.steps || [], scopedLocals));
+        } finally {
+          context.actionDepth = depth;
+        }
+        if (depth === 0) {
+          this.computeDerived();
+          flushWatchers();
+        }
       }
     };
   }
@@ -7769,11 +9611,14 @@ var __RuneWeb = (() => {
     initContext({
       pageTree: config.pageTree,
       derivedDefinitions: config.derivedDefinitions,
+      computedDefinitions: config.computedDefinitions || [],
+      watcherDefinitions: config.watcherDefinitions || [],
       helperDefinitions: config.helperDefinitions,
       actionDefinitions: config.actionDefinitions,
       i18nData: config.i18nData,
       // Match the game hosts: snapshot only bindings referenced by each expression.
       app,
+      history: new StateHistory(),
       isRendering: false,
       compactScopes: true,
       memorySubscriptions: {},

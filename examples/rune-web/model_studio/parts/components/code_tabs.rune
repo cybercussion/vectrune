@@ -1,0 +1,24 @@
+@Component/ModelCodeTabs
+view:
+    section .ms-code-cabinet aria-label="Rune code export and import":
+        div .ms-tab-bar:
+            button .ms-tab-btn {.active when active_lower_tab == 'export'} type=button click="setLowerTab('export')" "Generated .rune code"
+            button .ms-tab-btn {.active when active_lower_tab == 'import'} type=button click="setLowerTab('import')" "Import .rune model"
+
+        div .ms-tab-body:
+            if active_lower_tab == 'export':
+                div .ms-code-toolbar:
+                    label .ms-check-inline:
+                        input type=checkbox checked="{export_include_logic}" change="toggleExportLogic"
+                        span "Include @Logic animation clip"
+                    div .ms-code-actions:
+                        button .ms-btn-sm type=button click="copyRuneCode" "Copy .rune"
+                        button .ms-btn-sm .ms-btn-export type=button click="exportRune" "Download .rune"
+                pre .ms-code-preview tabindex=0 "{exported_rune}"
+
+            if active_lower_tab == 'import':
+                div .ms-import-box:
+                    p .ms-import-hint "Paste any Pixel-3D @Palette and @Model declarations (blocks:, shapes:, unit, emissive, contact_shadow) from a Vectrune game to edit or animate them here."
+                    textarea #ms-import-textarea .ms-import-textarea rows=10 data-preserve-draft=true placeholder="@Palette/hero\ncolors = {\"c\":\"#00e5ff\"}\n\n@Model/hero\npalette = hero\nunit = 0.125\nblocks:\n    {\"from\":[-2,-2,0],\"size\":[4,4,6],\"color\":\"c\"}" on_input="setImportCode(this.value)" aria-label="Paste Rune model code" "{import_code}"
+                    div .ms-import-actions:
+                        button .ms-btn-storage .ms-btn-accent type=button click="importRuneCode" "Load into Model Studio"

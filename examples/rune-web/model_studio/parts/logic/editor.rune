@@ -1,0 +1,628 @@
+@Logic/model_studio
+
+func history_keys():
+    return ["model_id", "model_title", "palette_name", "unit", "contact_shadow", "fps", "playback_mode", "interpolate_transforms", "palette", "frames", "active_frame_index", "selected_primitive_id", "active_color"]
+
+func capture_snapshot(m_id, m_title, p_name, m_unit, m_shadow, m_fps, m_mode, m_interp, pal, frms, a_idx, sel_id, a_col):
+    return {"model_id": m_id, "model_title": m_title, "palette_name": p_name, "unit": m_unit, "contact_shadow": m_shadow, "fps": m_fps, "playback_mode": m_mode, "interpolate_transforms": m_interp, "palette": deep_clone(pal), "frames": deep_clone(frms), "active_frame_index": a_idx, "selected_primitive_id": sel_id, "active_color": a_col}
+
+func build_prim_rows(frame, pal, sel_id):
+    if frame == null:
+        return []
+    local rows = []
+    for p, idx in frame.primitives:
+        local sw = pal.find(c => c.symbol == p.color)
+        rows.push({"id": p.id, "index": idx, "kind": p.kind, "name": p.name, "color": p.color, "hex": sw != null ? sw.hex : "#68e1e8", "emissive": sw != null ? sw.emissive : false, "is_selected": p.id == sel_id})
+    return rows
+
+func build_frame_rows(frms, a_idx):
+    local rows = []
+    for f, idx in frms:
+        rows.push({"id": f.id, "index": idx, "number": idx + 1, "label": f.label, "count": f.primitives.length, "is_active": idx == a_idx})
+    return rows
+
+func next_prim_id(prims):
+    local best = 0
+    for p in prims:
+        if p.id > best:
+            best = p.id
+    return best + 1
+
+func next_frame_id(frms):
+    local best = 0
+    for f in frms:
+        if f.id > best:
+            best = f.id
+    return best + 1
+
+func next_palette_symbol(pal):
+    local used = ""
+    for entry in pal:
+        used += entry.symbol
+    for ch in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789".split(""):
+        if !used.includes(ch):
+            return ch
+    return ""
+
+action applySnapshot(snap):
+    model_id = snap.model_id
+    model_title = snap.model_title
+    palette_name = snap.palette_name
+    unit = snap.unit
+    contact_shadow = snap.contact_shadow
+    fps = snap.fps
+    playback_mode = snap.playback_mode
+    interpolate_transforms = snap.interpolate_transforms
+    palette = deep_clone(snap.palette)
+    frames = deep_clone(snap.frames)
+    active_frame_index = clamp(floor(to_number(snap.active_frame_index, 0)), 0, max(0, frames.length - 1))
+    selected_primitive_id = to_number(snap.selected_primitive_id, -1)
+    active_color = snap.active_color
+
+action pushUndo:
+    history.checkpoint(history_keys(), 40)
+
+action syncStudio:
+    if frames.length == 0:
+        local preset = build_preset("dungeon_knight")
+        call applySnapshot preset
+    active_frame_index = clamp(floor(to_number(active_frame_index, 0)), 0, frames.length - 1)
+    local frame = frames[active_frame_index]
+    if palette.find(c => c.symbol == active_color) == null and palette.length > 0:
+        active_color = palette[0].symbol
+    local sel = frame.primitives.find(p => p.id == selected_primitive_id)
+    if sel == null:
+        selected_primitive_id = frame.primitives.length > 0 ? frame.primitives[0].id : -1
+
+action initStudio:
+    call loadModelLibrary
+    if frames.length == 0:
+        local preset = build_preset("dungeon_knight")
+        call applySnapshot preset
+    call syncStudio
+    call renderViewport
+
+action toggleFullscreen:
+    fullscreen.toggle()
+    is_fullscreen = !is_fullscreen
+    status_message = is_fullscreen ? "Entered fullscreen workspace" : "Exited fullscreen workspace"
+
+action undoEdit:
+    if !history.can_undo:
+        stop
+    history.undo()
+    status_message = "Undid last edit"
+    call syncStudio
+
+action redoEdit:
+    if !history.can_redo:
+        stop
+    history.redo()
+    status_message = "Redid edit"
+    call syncStudio
+
+action addPrimitive(kind):
+    local frame = frames[active_frame_index]
+    if frame.primitives.length >= 256:
+        status_message = "Pixel-3D models support up to 256 blocks and shapes."
+        stop
+    call pushUndo
+    local nid = next_prim_id(frame.primitives)
+    local sel = frame.primitives.find(p => p.id == selected_primitive_id)
+    local oz = 0
+    if sel != null:
+        match sel.kind:
+            "box", "ramp":
+                oz = sel.from[2] + sel.size[2]
+            "sphere", "cylinder":
+                oz = round(sel.center[2] + sel.radius)
+    local col = active_color != "" ? active_color : palette[0].symbol
+    local label = kind.slice(0, 1).toUpperCase() + kind.slice(1) + " " + nid
+    local sz = kind == "ramp" ? [6, 4, 3] : [4, 4, 4]
+    local p = make_prim(nid, kind, label, col, [-2, -2, clamp(round(oz), -24, 24)], sz, [0, 0, clamp(round_to(oz + 2, 2), -24, 24)], 2.5, 4)
+    frames[active_frame_index].primitives = [...frame.primitives, p]
+    selected_primitive_id = nid
+    status_message = "Added " + label
+    call syncStudio
+
+action selectPrimitive(id):
+    local num_id = to_number(id, -1)
+    local found = frames[active_frame_index].primitives.find(p => p.id == num_id)
+    if found == null:
+        stop
+    selected_primitive_id = found.id
+    active_color = found.color
+    status_message = "Selected " + found.name + " (" + found.kind + ")"
+
+action deletePrimitive(id):
+    local frame = frames[active_frame_index]
+    if frame.primitives.length <= 1:
+        status_message = "Each frame needs at least one block or shape."
+        stop
+    local num_id = to_number(id, selected_primitive_id)
+    local idx = frame.primitives.findIndex(p => p.id == num_id)
+    if idx < 0:
+        stop
+    call pushUndo
+    local removed = frame.primitives[idx]
+    local next_list = remove_at(frame.primitives, idx)
+    frames[active_frame_index].primitives = next_list
+    selected_primitive_id = next_list[min(idx, next_list.length - 1)].id
+    status_message = "Deleted " + removed.name
+
+action duplicatePrimitive(id):
+    local frame = frames[active_frame_index]
+    if frame.primitives.length >= 256:
+        status_message = "Reached 256 primitive limit."
+        stop
+    local src = frame.primitives.find(p => p.id == to_number(id, selected_primitive_id))
+    if src == null:
+        stop
+    call pushUndo
+    local nid = next_prim_id(frame.primitives)
+    local copy = deep_clone(src)
+    local created = make_prim(nid, copy.kind, src.name + " copy", copy.color, [clamp(copy.from[0] + 1, -32, 32), copy.from[1], copy.from[2]], copy.size, [clamp(copy.center[0] + 1, -32, 32), copy.center[1], copy.center[2]], copy.radius, copy.height)
+    frames[active_frame_index].primitives = [...frame.primitives, created]
+    selected_primitive_id = nid
+    status_message = "Duplicated " + src.name
+
+action mirrorPrimitive(id, axis):
+    local frame = frames[active_frame_index]
+    if frame.primitives.length >= 256:
+        status_message = "Reached 256 primitive limit."
+        stop
+    local src = frame.primitives.find(p => p.id == to_number(id, selected_primitive_id))
+    if src == null:
+        stop
+    call pushUndo
+    local nid = next_prim_id(frame.primitives)
+    local copy = deep_clone(src)
+    local ax = axis.toLowerCase()
+    match ax:
+        "x":
+            copy.from[0] = -(src.from[0] + src.size[0])
+            copy.center[0] = -src.center[0]
+        "y":
+            copy.from[1] = -(src.from[1] + src.size[1])
+            copy.center[1] = -src.center[1]
+        "z":
+            copy.from[2] = -(src.from[2] + src.size[2])
+            copy.center[2] = -src.center[2]
+    local created = make_prim(nid, copy.kind, src.name + " (" + ax.toUpperCase() + " mirror)", copy.color, copy.from, copy.size, copy.center, copy.radius, copy.height)
+    frames[active_frame_index].primitives = [...frame.primitives, created]
+    selected_primitive_id = nid
+    status_message = "Mirrored " + src.name + " across " + ax.toUpperCase()
+
+action setPrimitiveKind(next_kind):
+    local frame = frames[active_frame_index]
+    local idx = frame.primitives.findIndex(p => p.id == selected_primitive_id)
+    if idx < 0:
+        stop
+    local prim = frame.primitives[idx]
+    if prim.kind == next_kind:
+        stop
+    call pushUndo
+    local copy = deep_clone(prim)
+    if (prim.kind == "box" or prim.kind == "ramp") and (next_kind == "sphere" or next_kind == "cylinder"):
+        copy.center = [round_to(prim.from[0] + prim.size[0] / 2, 3), round_to(prim.from[1] + prim.size[1] / 2, 3), round_to(prim.from[2] + prim.size[2] / 2, 3)]
+        copy.radius = round_to(max(0.5, min(prim.size[0], prim.size[1]) / 2), 3)
+        copy.height = round_to(max(0.5, prim.size[2]), 3)
+    else if (prim.kind == "sphere" or prim.kind == "cylinder") and (next_kind == "box" or next_kind == "ramp"):
+        local d = max(1, round(prim.radius * 2))
+        local h = next_kind == "box" ? max(1, round(prim.kind == "sphere" ? d : prim.height)) : max(0.5, prim.height)
+        copy.from = [round(prim.center[0] - d / 2), round(prim.center[1] - d / 2), round(prim.center[2] - h / 2)]
+        copy.size = [d, d, h]
+    local updated = make_prim(copy.id, next_kind, copy.name, copy.color, copy.from, copy.size, copy.center, copy.radius, copy.height)
+    frames[active_frame_index].primitives[idx] = updated
+    status_message = "Changed " + updated.name + " to " + next_kind
+
+action setPrimitiveColor(sym):
+    local swatch = palette.find(c => c.symbol == sym)
+    if swatch == null:
+        stop
+    active_color = sym
+    local frame = frames[active_frame_index]
+    local idx = frame.primitives.findIndex(p => p.id == selected_primitive_id)
+    if idx >= 0 and frame.primitives[idx].color != sym:
+        call pushUndo
+        frames[active_frame_index].primitives[idx].color = sym
+        status_message = "Painted " + frame.primitives[idx].name + " with '" + sym + "'"
+
+action selectColor(sym):
+    if tool_mode == "paint" or tool_mode == "place":
+        local swatch = palette.find(c => c.symbol == sym)
+        if swatch == null:
+            stop
+        active_color = sym
+        if tool_mode == "paint":
+            hud_hint = "Click any part to paint with active swatch '" + active_color + "' · Drag to orbit"
+        status_message = "Active swatch: '" + sym + "' (" + swatch.hex + ")"
+    else:
+        call setPrimitiveColor sym
+
+action setPrimitiveField(field, val):
+    local frame = frames[active_frame_index]
+    local idx = frame.primitives.findIndex(p => p.id == selected_primitive_id)
+    if idx < 0:
+        stop
+    if field == "name":
+        frames[active_frame_index].primitives[idx].name = val.slice(0, 32)
+        stop
+    local num = to_number(val, 0)
+    call pushUndo
+    local p = deep_clone(frame.primitives[idx])
+    match field:
+        "from_x":
+            p.from[0] = num
+        "from_y":
+            p.from[1] = num
+        "from_z":
+            p.from[2] = num
+        "size_x":
+            p.size[0] = num
+        "size_y":
+            p.size[1] = num
+        "size_z":
+            p.size[2] = num
+        "center_x":
+            p.center[0] = num
+        "center_y":
+            p.center[1] = num
+        "center_z":
+            p.center[2] = num
+        "radius":
+            p.radius = num
+        "height":
+            p.height = num
+    frames[active_frame_index].primitives[idx] = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+
+action nudgePrimitive(field, delta):
+    local frame = frames[active_frame_index]
+    local idx = frame.primitives.findIndex(p => p.id == selected_primitive_id)
+    if idx < 0:
+        stop
+    local d = to_number(delta, 0)
+    call pushUndo
+    local p = deep_clone(frame.primitives[idx])
+    match field:
+        "from_x":
+            p.from[0] += d
+        "from_y":
+            p.from[1] += d
+        "from_z":
+            p.from[2] += d
+        "size_x":
+            p.size[0] += d
+        "size_y":
+            p.size[1] += d
+        "size_z":
+            p.size[2] += d
+        "center_x":
+            p.center[0] += d
+        "center_y":
+            p.center[1] += d
+        "center_z":
+            p.center[2] += d
+        "radius":
+            p.radius += d
+        "height":
+            p.height += d
+    frames[active_frame_index].primitives[idx] = make_prim(p.id, p.kind, p.name, p.color, p.from, p.size, p.center, p.radius, p.height)
+
+action setNewColorHex(hex):
+    new_color_hex = sanitize_hex(hex, "#ff5db5")
+
+action addPaletteColor:
+    if palette.length >= 32:
+        status_message = "Palette reached 32 colors."
+        stop
+    local sym = next_palette_symbol(palette)
+    if sym == "":
+        stop
+    call pushUndo
+    local hx = sanitize_hex(new_color_hex, "#ff5db5")
+    palette = [...palette, {"symbol": sym, "hex": hx, "name": "Color " + sym.toUpperCase(), "emissive": false}]
+    active_color = sym
+    status_message = "Added color '" + sym + "' (" + hx + ")"
+
+action updateColorHex(sym, hex):
+    local idx = palette.findIndex(c => c.symbol == sym)
+    if idx < 0:
+        stop
+    local hx = sanitize_hex(hex, palette[idx].hex)
+    palette[idx].hex = hx
+    status_message = "Updated '" + sym + "' to " + hx
+
+action toggleEmissive(sym):
+    local idx = palette.findIndex(c => c.symbol == sym)
+    if idx < 0:
+        stop
+    call pushUndo
+    local next_em = !palette[idx].emissive
+    palette[idx].emissive = next_em
+    status_message = next_em ? ("Glow enabled on '" + sym + "'") : ("Glow disabled on '" + sym + "'")
+
+action deleteColor(sym):
+    if palette.length <= 1:
+        status_message = "Palette needs at least one color."
+        stop
+    local idx = palette.findIndex(c => c.symbol == sym)
+    if idx < 0:
+        stop
+    call pushUndo
+    palette = remove_at(palette, idx)
+    local fallback_sym = palette[0].symbol
+    for f, f_idx in frames:
+        for p, p_idx in f.primitives:
+            if p.color == sym:
+                frames[f_idx].primitives[p_idx].color = fallback_sym
+    if active_color == sym:
+        active_color = fallback_sym
+    status_message = "Removed color '" + sym + "'"
+
+action setModelUnit(val):
+    local n = to_number(val, 0)
+    if n <= 0 or n > 1:
+        stop
+    call pushUndo
+    unit = round_to(n, 4)
+    status_message = "Model unit set to " + unit
+
+action setContactShadow(val):
+    local n = to_number(val, 0)
+    call pushUndo
+    contact_shadow = round_to(clamp(n, 0, 4), 2)
+    status_message = contact_shadow > 0 ? ("Contact shadow radius: " + contact_shadow) : "Contact shadow disabled"
+
+action onViewportOrbit(yaw, pitch, zoom):
+    camera_yaw = round(to_number(yaw, camera_yaw))
+    camera_pitch = round(clamp(to_number(pitch, camera_pitch), -82, 60))
+    camera_zoom = round_to(clamp(to_number(zoom, camera_zoom), 1.4, 14), 2)
+    if turntable:
+        spin_start_ms = now()
+
+action setCameraPreset(preset):
+    match preset:
+        "iso":
+            camera_yaw = -135
+            camera_pitch = -24
+            camera_zoom = 4.2
+            status_message = "Camera: Isometric"
+        "front":
+            camera_yaw = 180
+            camera_pitch = -10
+            camera_zoom = 4.0
+            status_message = "Camera: Front (+X facing)"
+        "side":
+            camera_yaw = -90
+            camera_pitch = -10
+            camera_zoom = 4.0
+            status_message = "Camera: Side"
+        "back":
+            camera_yaw = 0
+            camera_pitch = -14
+            camera_zoom = 4.0
+            status_message = "Camera: Rear"
+        "top":
+            camera_yaw = -90
+            camera_pitch = -78
+            camera_zoom = 4.6
+            status_message = "Camera: Top-down"
+    if turntable:
+        spin_start_ms = now()
+
+action zoomCamera(delta):
+    camera_zoom = round_to(clamp(camera_zoom + to_number(delta, 0), 1.6, 12.0), 2)
+
+action toggleGrid:
+    show_grid = !show_grid
+
+action toggleAxes:
+    show_axes = !show_axes
+
+action toggleGlow:
+    show_glow = !show_glow
+
+action toggleOnionSkin:
+    show_onion_skin = !show_onion_skin
+    status_message = show_onion_skin ? "Onion skin on — showing previous pose ghost" : "Onion skin off"
+
+action toggleTurntable:
+    if turntable:
+        local elapsed = (now() - spin_start_ms) / 1000
+        camera_yaw = round(((camera_yaw + elapsed * 36 + 540) % 360) - 180)
+        turntable = false
+        status_message = "Turntable rotation paused"
+        call syncPlaybackTimer
+    else:
+        turntable = true
+        spin_start_ms = now()
+        status_message = "Turntable rotation enabled"
+        call syncPlaybackTimer
+
+action setViewportResolution(res):
+    viewport_resolution = res
+    status_message = "Viewport resolution: " + res
+
+action setToolMode(mode):
+    tool_mode = mode
+    match mode:
+        "select":
+            hud_hint = "Click part to select · Drag to orbit · Wheel zoom · Keys 1–6 switch tools"
+            status_message = "Tool: Select — click any part in the 3D view to inspect it"
+        "move":
+            hud_hint = "Drag X / Y / Z arrows to move selected part · Click part to select · Right-drag orbits"
+            status_message = "Tool: Move — drag the red (X), green (Y), or blue (Z) arrow"
+        "resize":
+            hud_hint = "Drag X / Y / Z square handles to resize selected part · Click part to select"
+            status_message = "Tool: Resize — drag the X, Y, or Z handle to scale dimensions"
+        "place":
+            hud_hint = "Click any face or floor grid to snap-place a " + place_kind + " · Drag to orbit"
+            status_message = "Tool: Place (" + place_kind + ") — click a face or the floor grid"
+        "paint":
+            hud_hint = "Click any part to paint with active swatch '" + active_color + "' · Drag to orbit"
+            status_message = "Tool: Paint — click parts in 3D to paint with swatch '" + active_color + "'"
+        "erase":
+            hud_hint = "Click any part to erase it (Undoable) · Drag to orbit"
+            status_message = "Tool: Erase — click any part in 3D to remove it"
+
+action setPlaceKind(kind):
+    place_kind = kind
+    call setToolMode "place"
+
+action onViewportHit(hit):
+    if hit == null:
+        stop
+    match tool_mode:
+        "select", "move", "resize":
+            if hit.id != null:
+                call selectPrimitive hit.id
+        "paint":
+            if hit.id != null:
+                local frame = frames[active_frame_index]
+                local prim = frame.primitives.find(p => p.id == hit.id)
+                if prim == null:
+                    stop
+                if prim.color == active_color:
+                    call selectPrimitive hit.id
+                else:
+                    call pushUndo
+                    prim.color = active_color
+                    selected_primitive_id = prim.id
+                    status_message = "Painted " + prim.name + " with swatch '" + active_color + "'"
+        "erase":
+            if hit.id != null:
+                call deletePrimitive hit.id
+        "place":
+            if !hit.hit_floor and hit.id == null:
+                stop
+            local frame = frames[active_frame_index]
+            if frame.primitives.length >= 256:
+                status_message = "Maximum 256 primitives per model reached."
+                stop
+            call pushUndo
+            local nid = next_prim_id(frame.primitives)
+            local gx = to_number(hit.grid[0], 0)
+            local gy = to_number(hit.grid[1], 0)
+            local gz = to_number(hit.grid[2], 0)
+            local nx = to_number(hit.face[0], 0)
+            local ny = to_number(hit.face[1], 0)
+            local nz = to_number(hit.face[2], 1)
+
+            local min_x = gx
+            local max_x = gx
+            local min_y = gy
+            local max_y = gy
+            local min_z = gz
+            local max_z = gz
+            if hit.id != null:
+                local target = frame.primitives.find(p => p.id == hit.id)
+                if target != null:
+                    match target.kind:
+                        "box", "ramp":
+                            min_x = target.from[0]
+                            max_x = target.from[0] + target.size[0]
+                            min_y = target.from[1]
+                            max_y = target.from[1] + target.size[1]
+                            min_z = target.from[2]
+                            max_z = target.from[2] + target.size[2]
+                        else:
+                            local pr = target.radius
+                            local ph = target.kind == "sphere" ? pr * 2 : target.height
+                            min_x = target.center[0] - pr
+                            max_x = target.center[0] + pr
+                            min_y = target.center[1] - pr
+                            max_y = target.center[1] + pr
+                            min_z = target.center[2] - ph * 0.5
+                            max_z = target.center[2] + ph * 0.5
+
+            local placed = null
+            match place_kind:
+                "box":
+                    local fx = hit.id != null ? (nx > 0 ? round(max_x) : (nx < 0 ? round(min_x) - 2 : round(gx - 1))) : round(gx - 1)
+                    local fy = hit.id != null ? (ny > 0 ? round(max_y) : (ny < 0 ? round(min_y) - 2 : round(gy - 1))) : round(gy - 1)
+                    local fz = hit.id != null ? (nz > 0 ? round(max_z) : (nz < 0 ? round(min_z) - 2 : round(gz - 1))) : 0
+                    placed = box_prim(nid, "Box " + nid, active_color, [clamp(fx, -32, 32), clamp(fy, -32, 32), clamp(fz, -32, 32)], [2, 2, 2])
+                "ramp":
+                    local fx = hit.id != null ? (nx > 0 ? round(max_x) : (nx < 0 ? round(min_x) - 2 : round(gx - 1))) : round(gx - 1)
+                    local fy = hit.id != null ? (ny > 0 ? round(max_y) : (ny < 0 ? round(min_y) - 2 : round(gy - 1))) : round(gy - 1)
+                    local fz = hit.id != null ? (nz > 0 ? round(max_z) : (nz < 0 ? round(min_z) - 2 : round(gz - 1))) : 0
+                    placed = ramp_prim(nid, "Ramp " + nid, active_color, [clamp(fx, -32, 32), clamp(fy, -32, 32), clamp(fz, -32, 32)], [2, 2, 2])
+                "sphere":
+                    local r = 1.5
+                    local cx = hit.id != null ? (nx > 0 ? max_x + r : (nx < 0 ? min_x - r : round_to(gx * 2, 0) * 0.5)) : round_to(gx * 2, 0) * 0.5
+                    local cy = hit.id != null ? (ny > 0 ? max_y + r : (ny < 0 ? min_y - r : round_to(gy * 2, 0) * 0.5)) : round_to(gy * 2, 0) * 0.5
+                    local cz = hit.id != null ? (nz > 0 ? max_z + r : (nz < 0 ? min_z - r : round_to(gz * 2, 0) * 0.5)) : r
+                    placed = sphere_prim(nid, "Sphere " + nid, active_color, [clamp(round_to(cx, 2), -32, 32), clamp(round_to(cy, 2), -32, 32), clamp(round_to(cz, 2), -32, 32)], r)
+                "cylinder":
+                    local r = 1.5
+                    local h = 3
+                    local cx = hit.id != null ? (nx > 0 ? max_x + r : (nx < 0 ? min_x - r : round_to(gx * 2, 0) * 0.5)) : round_to(gx * 2, 0) * 0.5
+                    local cy = hit.id != null ? (ny > 0 ? max_y + r : (ny < 0 ? min_y - r : round_to(gy * 2, 0) * 0.5)) : round_to(gy * 2, 0) * 0.5
+                    local cz = hit.id != null ? (nz > 0 ? max_z + h * 0.5 : (nz < 0 ? min_z - h * 0.5 : round_to(gz * 2, 0) * 0.5)) : h * 0.5
+                    placed = cyl_prim(nid, "Cylinder " + nid, active_color, [clamp(round_to(cx, 2), -32, 32), clamp(round_to(cy, 2), -32, 32), clamp(round_to(cz, 2), -32, 32)], r, h)
+
+            if placed != null:
+                frames[active_frame_index].primitives = [...frame.primitives, placed]
+                selected_primitive_id = nid
+                status_message = "Placed " + placed.name
+
+action onViewportGizmo(evt):
+    if evt == null or frames.length == 0:
+        stop
+    local frame = frames[active_frame_index]
+    local prim = frame.primitives.find(p => p.id == selected_primitive_id)
+    if prim == null:
+        stop
+    match evt.phase:
+        "start":
+            drag_snapshot = history.capture(history_keys())
+            drag_orig_prim = deep_clone(prim)
+        "drag":
+            if drag_orig_prim == null:
+                stop
+            local d = to_number(evt.delta, 0)
+            match evt.mode:
+                "move":
+                    match prim.kind:
+                        "box", "ramp":
+                            match evt.axis:
+                                "x":
+                                    prim.from = [clamp(round(drag_orig_prim.from[0] + d), -32, 32), drag_orig_prim.from[1], drag_orig_prim.from[2]]
+                                "y":
+                                    prim.from = [drag_orig_prim.from[0], clamp(round(drag_orig_prim.from[1] + d), -32, 32), drag_orig_prim.from[2]]
+                                "z":
+                                    prim.from = [drag_orig_prim.from[0], drag_orig_prim.from[1], clamp(round(drag_orig_prim.from[2] + d), -32, 32)]
+                        else:
+                            match evt.axis:
+                                "x":
+                                    prim.center = [clamp(round_to(drag_orig_prim.center[0] + d, 2), -32, 32), drag_orig_prim.center[1], drag_orig_prim.center[2]]
+                                "y":
+                                    prim.center = [drag_orig_prim.center[0], clamp(round_to(drag_orig_prim.center[1] + d, 2), -32, 32), drag_orig_prim.center[2]]
+                                "z":
+                                    prim.center = [drag_orig_prim.center[0], drag_orig_prim.center[1], clamp(round_to(drag_orig_prim.center[2] + d, 2), -32, 32)]
+                    status_message = "Moved " + prim.name + " (" + evt.axis + " " + (d >= 0 ? "+" : "") + d + ")"
+                "resize":
+                    match prim.kind:
+                        "box", "ramp":
+                            match evt.axis:
+                                "x":
+                                    prim.size = [clamp(round(drag_orig_prim.size[0] + d), 1, 32), drag_orig_prim.size[1], drag_orig_prim.size[2]]
+                                "y":
+                                    prim.size = [drag_orig_prim.size[0], clamp(round(drag_orig_prim.size[1] + d), 1, 32), drag_orig_prim.size[2]]
+                                "z":
+                                    prim.size = [drag_orig_prim.size[0], drag_orig_prim.size[1], clamp(round(drag_orig_prim.size[2] + d), 1, 32)]
+                        "sphere":
+                            prim.radius = clamp(round_to(drag_orig_prim.radius + d, 2), 0.5, 16)
+                        "cylinder":
+                            match evt.axis:
+                                "z":
+                                    prim.height = clamp(round_to(drag_orig_prim.height + d, 2), 0.5, 32)
+                                else:
+                                    prim.radius = clamp(round_to(drag_orig_prim.radius + d, 2), 0.5, 16)
+                    status_message = "Resized " + prim.name + " (" + evt.axis + " " + (d >= 0 ? "+" : "") + d + ")"
+        "end":
+            if drag_snapshot != null and to_number(evt.delta, 0) != 0:
+                history.push(drag_snapshot, 40)
+            drag_snapshot = null
+            drag_orig_prim = null

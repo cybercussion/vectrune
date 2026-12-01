@@ -1,0 +1,61 @@
+@Component/ModelInspectorPanel
+view:
+    aside .ms-panel .ms-inspector-panel aria-label="Selected part inspector":
+        div .ms-section:
+            div .ms-section-head:
+                h2 .ms-panel-title "Parts · {frame_label}"
+                span .ms-count "{primitive_count}"
+            div .ms-parts-list:
+                for prim in active_primitives:
+                    div .ms-part-item {.selected when prim.is_selected}:
+                        button .ms-part-select type=button click="selectPrimitive(prim.id)" title="{prim.name}":
+                            span .ms-part-dot style="background: {prim.hex};"
+                            span .ms-part-name "{prim.name}"
+                            span .ms-part-meta "{prim.kind}"
+                        div .ms-part-quick:
+                            button .ms-mini-btn type=button click="duplicatePrimitive(prim.id)" title="Duplicate part" "⧉"
+                            button .ms-mini-btn .danger type=button click="deletePrimitive(prim.id)" title="Delete part" "×"
+
+        if has_selection:
+            div .ms-section .ms-prop-section:
+                div .ms-section-head:
+                    h2 .ms-panel-title "Inspector"
+                    div .ms-prop-actions:
+                        button .ms-btn-xs type=button click="duplicatePrimitive(selected_primitive_id)" title="Duplicate selected" "Dup"
+                        button .ms-btn-xs type=button click="mirrorPrimitive(selected_primitive_id, 'y')" title="Mirror across Y axis" "Flip Y"
+                        button .ms-btn-xs type=button click="mirrorPrimitive(selected_primitive_id, 'x')" title="Mirror across X axis" "Flip X"
+
+                div .ms-kind-row:
+                    button .ms-pill {.active when sel_kind == 'box'} type=button click="setPrimitiveKind('box')" "Box"
+                    button .ms-pill {.active when sel_kind == 'sphere'} type=button click="setPrimitiveKind('sphere')" "Sphere"
+                    button .ms-pill {.active when sel_kind == 'cylinder'} type=button click="setPrimitiveKind('cylinder')" "Cyl"
+                    button .ms-pill {.active when sel_kind == 'ramp'} type=button click="setPrimitiveKind('ramp')" "Ramp"
+
+                div .ms-prop-name-row:
+                    span .ms-prop-lbl "Name"
+                    input #ms-part-name .ms-input-sm type=text maxlength=32 value="{sel_name}" data-preserve-draft=true on_input="setPrimitiveField('name', this.value)" aria-label="Part name"
+
+                if sel_kind == 'box' or sel_kind == 'ramp':
+                    div .ms-vec-group:
+                        span .ms-vec-title "From (X · Y · Z)"
+                        AxisStepper tag="X" axis_class="x" value="{sel_from_x}" field="from_x" step="1"
+                        AxisStepper tag="Y" axis_class="y" value="{sel_from_y}" field="from_y" step="1"
+                        AxisStepper tag="Z" axis_class="z" value="{sel_from_z}" field="from_z" step="1"
+
+                    div .ms-vec-group:
+                        span .ms-vec-title "Size (W · D · H)"
+                        AxisStepper tag="W" axis_class="x" value="{sel_size_x}" field="size_x" step="1"
+                        AxisStepper tag="D" axis_class="y" value="{sel_size_y}" field="size_y" step="1"
+                        AxisStepper tag="H" axis_class="z" value="{sel_size_z}" field="size_z" step="1"
+                else:
+                    div .ms-vec-group:
+                        span .ms-vec-title "Center (X · Y · Z)"
+                        AxisStepper tag="X" axis_class="x" value="{sel_center_x}" field="center_x" step="0.5"
+                        AxisStepper tag="Y" axis_class="y" value="{sel_center_y}" field="center_y" step="0.5"
+                        AxisStepper tag="Z" axis_class="z" value="{sel_center_z}" field="center_z" step="0.5"
+
+                    div .ms-vec-group:
+                        span .ms-vec-title "Dimensions"
+                        AxisStepper tag="R" axis_class="r" value="{sel_radius}" field="radius" step="0.5"
+                        if sel_kind == 'cylinder':
+                            AxisStepper tag="H" axis_class="z" value="{sel_height}" field="height" step="0.5"

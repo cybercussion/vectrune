@@ -1,0 +1,69 @@
+@Component/ModelViewportPanel
+view:
+    section .ms-viewport-panel aria-label="Pixel-3D preview viewport":
+        div .ms-toolbox-bar role=toolbar aria-label="3D viewport tools":
+            div .ms-toolbox-modes:
+                button .ms-tool-btn {.active when tool_mode == 'select'} type=button click="setToolMode('select')" aria-pressed="{tool_mode == 'select'}" title="Select tool (1) — Click a part to select; drag to orbit":
+                    span .ms-tool-icon "↖"
+                    span .ms-tool-lbl "Select"
+                button .ms-tool-btn {.active when tool_mode == 'move'} type=button click="setToolMode('move')" aria-pressed="{tool_mode == 'move'}" title="Move tool (2) — Drag X/Y/Z arrows to move selected part":
+                    span .ms-tool-icon "✥"
+                    span .ms-tool-lbl "Move"
+                button .ms-tool-btn {.active when tool_mode == 'resize'} type=button click="setToolMode('resize')" aria-pressed="{tool_mode == 'resize'}" title="Resize tool (3) — Drag X/Y/Z handles to scale selected part":
+                    span .ms-tool-icon "⤢"
+                    span .ms-tool-lbl "Resize"
+                button .ms-tool-btn {.active when tool_mode == 'place'} type=button click="setToolMode('place')" aria-pressed="{tool_mode == 'place'}" title="Place tool (4) — Click a face or floor grid to place a new primitive":
+                    span .ms-tool-icon "＋"
+                    span .ms-tool-lbl "Place"
+                button .ms-tool-btn {.active when tool_mode == 'paint'} type=button click="setToolMode('paint')" aria-pressed="{tool_mode == 'paint'}" title="Paint tool (5) — Click any part to paint with active color":
+                    span .ms-tool-icon "✎"
+                    span .ms-tool-lbl "Paint"
+                button .ms-tool-btn .danger {.active when tool_mode == 'erase'} type=button click="setToolMode('erase')" aria-pressed="{tool_mode == 'erase'}" title="Erase tool (6) — Click any part to remove it":
+                    span .ms-tool-icon "⌫"
+                    span .ms-tool-lbl "Erase"
+            div .ms-toolbox-context:
+                if tool_mode == 'place':
+                    button .ms-pill {.active when place_kind == 'box'} type=button click="setPlaceKind('box')" title="Place Box" "▣ Box"
+                    button .ms-pill {.active when place_kind == 'sphere'} type=button click="setPlaceKind('sphere')" title="Place Sphere" "● Sphere"
+                    button .ms-pill {.active when place_kind == 'cylinder'} type=button click="setPlaceKind('cylinder')" title="Place Cylinder" "▮ Cyl"
+                    button .ms-pill {.active when place_kind == 'ramp'} type=button click="setPlaceKind('ramp')" title="Place Ramp" "◢ Ramp"
+                if tool_mode == 'move' or tool_mode == 'resize':
+                    span .ms-gizmo-legend:
+                        span .ax-x "X"
+                        span .ax-y "Y"
+                        span .ax-z "Z"
+                        span .ms-gizmo-tip "Drag handle"
+                if tool_mode == 'paint':
+                    span .ms-paint-chip:
+                        span .ms-part-dot style="background: {active_color_hex};"
+                        span "Swatch {active_color}"
+
+        div .ms-viewport-toolbar:
+            div .ms-cam-presets:
+                button .ms-pill type=button click="setCameraPreset('iso')" "Iso"
+                button .ms-pill type=button click="setCameraPreset('front')" "Front"
+                button .ms-pill type=button click="setCameraPreset('side')" "Side"
+                button .ms-pill type=button click="setCameraPreset('back')" "Rear"
+                button .ms-pill type=button click="setCameraPreset('top')" "Top"
+                button .ms-pill type=button click="zoomCamera(-0.6)" aria-label="Zoom in" title="Zoom in" "+"
+                button .ms-pill type=button click="zoomCamera(0.6)" aria-label="Zoom out" title="Zoom out" "−"
+            div .ms-view-toggles:
+                button .ms-pill {.active when show_grid} type=button click="toggleGrid" aria-pressed="{show_grid}" "Grid"
+                button .ms-pill {.active when show_axes} type=button click="toggleAxes" aria-pressed="{show_axes}" "Axes"
+                button .ms-pill {.active when show_glow} type=button click="toggleGlow" aria-pressed="{show_glow}" "Glow"
+                button .ms-pill {.active when show_onion_skin} type=button click="toggleOnionSkin" aria-pressed="{show_onion_skin}" title="Show ghost of previous pose frame" "Onion"
+                button .ms-pill {.active when turntable} type=button click="toggleTurntable" aria-pressed="{turntable}" "Spin"
+                select .ms-select-sm aria-label="Viewport pixel resolution" change="setViewportResolution(this.value)":
+                    option value="240x150" selected="{viewport_resolution == '240x150'}" "240×150"
+                    option value="320x200" selected="{viewport_resolution == '320x200'}" "320×200"
+                    option value="480x300" selected="{viewport_resolution == '480x300'}" "480×300"
+                    option value="640x400" selected="{viewport_resolution == '640x400'}" "640×400"
+                    option value="768x480" selected="{viewport_resolution == '768x480'}" "768×480"
+                    option value="960x600" selected="{viewport_resolution == '960x600'}" "960×600"
+                    option value="1280x800" selected="{viewport_resolution == '1280x800'}" "1280×800"
+
+        div .ms-canvas-stage:
+            canvas .ms-viewport-canvas data-pixel3d-view=main data-pixel3d-orbit=onViewportOrbit data-pixel3d-hit=onViewportHit data-pixel3d-gizmo=onViewportGizmo tabindex=0 aria-label="Interactive Pixel-3D model viewport. Use toolbar modes to select, move, resize, place, paint, or erase parts. Drag empty space or right-drag to orbit."
+            div .ms-viewport-hud:
+                span .ms-hud-readout data-pixel3d-hud=main "Yaw {camera_yaw}° · Pitch {camera_pitch}° · Zoom {camera_zoom} · Frame {frame_number}/{frame_count}"
+                span .ms-hud-hint "{hud_hint}"

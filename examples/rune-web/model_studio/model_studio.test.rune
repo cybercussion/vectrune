@@ -1,0 +1,42 @@
+#!RUNE
+# Native web tests exercise the HTTP router and server-rendered markup.
+# Client actions and mocked effects are covered by model_studio.logic.test.rune.
+import "model_studio.rune"
+
+@Test/ModelStudio/Document
+run:
+    req = { path: "/" }
+    page = test-request req
+    assert page.status == 200
+    assert page.headers["content-type"] contains "text/html"
+    assert page.text contains "<!DOCTYPE html>"
+    assert page.text contains "<title>Rune Model Studio — Pixel-3D Model Editor &amp; Animator</title>"
+    assert page.text contains "<h1 class=\"ms-title\">RUNE MODEL STUDIO</h1>"
+
+@Test/ModelStudio/WorkspaceControls
+run:
+    req = { path: "/" }
+    page = test-request req
+    assert page.status == 200
+    assert page.text contains "data-pixel3d-view=\"main\""
+    assert page.text contains "Dungeon Knight"
+    assert page.text contains "Neon Hover Drone"
+    assert page.text contains "Lagoon Clownfish"
+    assert page.text contains "Neighborhood Pup"
+    assert page.text contains "Marble Sentry"
+    assert page.text contains "Export .rune"
+    assert page.text contains "Import .rune"
+    assert page.text contains "+ Duplicate Pose"
+
+@Test/ModelStudio/HeadAndErrors
+run:
+    req_head = { method: "HEAD", path: "/" }
+    head = test-request req_head
+    assert head.status == 200
+    assert head.text == ""
+    req_missing = { path: "/__missing_model_studio__" }
+    missing = test-request req_missing
+    assert missing.status == 404
+    req_bad = { method: "POST", path: "/" }
+    bad_method = test-request req_bad
+    assert bad_method.status == 405

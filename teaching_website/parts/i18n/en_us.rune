@@ -416,6 +416,8 @@ Nav {
     vect_breach = "Vect Breach"
     music = "Music"
     studio = "Rune Studio"
+    pixel3d_tools = "Pixel 3D"
+    model_studio = "Model Studio"
 }
 
 Lab {
@@ -489,6 +491,25 @@ Studio {
     instructions_songs = "Choose a preset and press Space to play or pause. Use the transport arrows to jump between bars. Edit notes in the piano roll and follow playback in STRIP view."
     instructions_storage = "Select New Song for a blank arrangement, name it, and choose Save. Open song lists saved arrangements and presets. Export .rune downloads a copy."
     try_it = "Press Space to play or pause. Drag the parked playhead to set the start, and stack pitches in one column to build a chord."
+}
+
+ModelStudio {
+    badge = "Pixel 3D Model Editor & Animator"
+    title = "Rune Model Studio: Pixel-3D Editor & Animator"
+    description = "Sculpt solid Pixel-3D models with blocks and analytic shapes, animate pose frames and transforms in real time, and export valid .rune code."
+    standalone = "Open Model Studio in a new tab"
+    try_it = "Drag the 3D viewport to orbit, click any part to select it, and press Play in the timeline to preview the pose animation."
+    feature_viewport_title = "Authentic Pixel-3D Viewport"
+    feature_viewport_desc = "Renders live models using Vectrune’s analytic Pixel-3D raycaster with curved shading, emissive bloom, contact shadows, onion skinning, and click-to-pick."
+    feature_primitives_title = "Blocks, Shapes & Emissive Palettes"
+    feature_primitives_desc = "Combine integer grid blocks with fractional spheres, cylinders, and wedge ramps, edit @Palette colors live, toggle emissive glow, and mirror parts across axes."
+    feature_animator_title = "Pose & Transform Animator"
+    feature_animator_desc = "Author multi-frame @Model poses alongside per-frame Z offset, rotation angle, pitch, scale, and pixel dissolve with Loop, Ping-Pong, and Once playback."
+    feature_export_title = "Round-Trip .rune Export & Import"
+    feature_export_desc = "Save projects in this browser, paste existing @Palette and @Model code to edit game models, and export clean .rune files with optional @Logic animation clips."
+    instructions_title = "How to Use"
+    instructions_sculpt = "Pick a preset or click New Model. Add boxes, spheres, cylinders, or ramps on the left, click any part in the 3D viewport to inspect or mirror it, and toggle ✦ on palette swatches for emissive glow."
+    instructions_animate = "Use + Duplicate Pose in the timeline to sculpt walk, swim, or attack frames, adjust per-frame angle/pitch/scale/dissolve, enable Onion to see the previous pose, then copy or download the generated .rune file."
 }
 
 Reference {

@@ -117,3 +117,27 @@ Sources: [compiler](../../src/apps/pixel3d/mod.rs),
 [example stairs](../../examples/games/rune_crypt/models.rune),
 [browser tests](../../runtime/rune-web/tests/pixel3d.test.ts),
 [compiler/native tests](../../tests/pixel3d_app.rs).
+
+## Visual authoring with Rune Model Studio
+
+[Rune Model Studio](../../examples/rune-web/model_studio/model_studio.rune) is a
+Rune-Web editor and animator hosted on the teaching site at `/model-studio` (with
+a `/models` alias). It renders live previews using the shared analytic Pixel-3D
+`renderModel` and `EnhancedLighting` bloom pipeline.
+
+- Sculpt with all four Pixel-3D primitives (`box` blocks plus `sphere`,
+  `cylinder`, and `ramp` shapes), edit `@Palette` colors and `emissive` glow
+  flags, adjust `unit` and `contact_shadow`, and mirror or duplicate parts with
+  undo/redo.
+- Animate pose frames (`@Model/<name>_f1`, `_f2`, ...) together with per-frame
+  instance transforms (`x`, `y`, `z`, `angle`, `pitch`, `scale`, `dissolve`),
+  onion skinning, and `loop`, `pingpong`, or `once` playback.
+- Paste existing `@Palette` and `@Model` declarations into **Import .rune** to
+  inspect or animate game models, save projects to browser storage, and export
+  ready-to-use `.rune` files (with an optional `@Logic` animation helper).
+
+```sh
+vectrune examples/rune-web/model_studio/model_studio.rune
+vectrune test examples/rune-web/model_studio
+python3 tests/browser/model_studio.py
+```

@@ -1,0 +1,161 @@
+@Logic/model_studio
+
+func sample_animation(frms, elapsed_sec, rate_fps, mode, interp):
+    local count = frms.length
+    if count == 0:
+        local empty_pose = {"frame_index": 0, "x": 0, "y": 0, "z": 0, "angle": 0, "pitch": 0, "scale": 1, "dissolve": 0}
+        return empty_pose
+    if count == 1:
+        local f = frms[0]
+        local single_pose = {"frame_index": 0, "x": f.x, "y": f.y, "z": f.z, "angle": f.angle, "pitch": f.pitch, "scale": f.scale, "dissolve": f.dissolve}
+        return single_pose
+
+    local rate = clamp(to_number(rate_fps, 6), 1, 30)
+    local raw = max(0, elapsed_sec) * rate
+    local idx_a = 0
+    local idx_b = 0
+    local t = 0
+
+    match mode:
+        "once":
+            local clamped = min(raw, count - 1)
+            idx_a = floor(clamped)
+            idx_b = min(count - 1, idx_a + 1)
+            t = clamped - idx_a
+        "pingpong":
+            local span = (count - 1) * 2
+            local pos = raw % span
+            local folded = pos <= count - 1 ? pos : span - pos
+            local lo = floor(folded)
+            if pos <= count - 1:
+                idx_a = lo
+                idx_b = min(count - 1, lo + 1)
+                t = folded - lo
+            if pos > count - 1:
+                local hi = min(count - 1, lo + 1)
+                t = hi - folded
+                idx_a = hi
+                idx_b = max(0, hi - 1)
+        else:
+            local wrapped = raw % count
+            idx_a = floor(wrapped)
+            idx_b = (idx_a + 1) % count
+            t = wrapped - idx_a
+
+    local a = frms[idx_a]
+    local b = frms[idx_b]
+    local mix = interp ? t : 0
+    local pose = {"frame_index": idx_a, "x": a.x + (b.x - a.x) * mix, "y": a.y + (b.y - a.y) * mix, "z": a.z + (b.z - a.z) * mix, "angle": a.angle + (b.angle - a.angle) * mix, "pitch": a.pitch + (b.pitch - a.pitch) * mix, "scale": max(0.05, a.scale + (b.scale - a.scale) * mix), "dissolve": clamp(a.dissolve + (b.dissolve - a.dissolve) * mix, 0, 1)}
+    return pose
+
+func build_model_spec(frame, pal, m_unit, m_shadow, sel_id, pickable, pose):
+    local fallback_hex = pal.length > 0 ? pal[0].hex : "#68e1e8"
+    local out_prims = []
+    for p in frame.primitives:
+        local swatch = pal.find(c => c.symbol == p.color)
+        local hx = swatch != null ? swatch.hex : fallback_hex
+        local glow = swatch != null ? swatch.emissive : false
+        local item = {"id": p.id, "kind": p.kind, "from": p.from, "size": p.size, "center": p.center, "radius": p.radius, "height": p.height, "color": hx, "emissive": glow}
+        out_prims = out_prims.concat([item])
+    local result = {"unit": m_unit, "x": pose.x, "y": pose.y, "z": pose.z, "angle": pose.angle, "pitch": pose.pitch, "scale": pose.scale, "dissolve": pose.dissolve, "contact_shadow": m_shadow, "pickable": pickable, "selected_id": sel_id, "primitives": out_prims}
+    return result
+
+func build_gizmo_spec(frame, sel_id, m_unit, mode):
+    if mode != "move" and mode != "resize":
+        return null
+    local sel = frame.primitives.find(p => p.id == sel_id)
+    if sel == null:
+        return null
+    local lx = 0
+    local ly = 0
+    local lz = 0
+    local step = 1
+    match sel.kind:
+        "box", "ramp":
+            lx = (sel.from[0] + sel.size[0] * 0.5) * m_unit
+            ly = (sel.from[1] + sel.size[1] * 0.5) * m_unit
+            lz = (sel.from[2] + sel.size[2] * 0.5) * m_unit
+            step = 1
+        else:
+            lx = sel.center[0] * m_unit
+            ly = sel.center[1] * m_unit
+            lz = sel.center[2] * m_unit
+            step = 0.5
+    local sc = clamp(frame.scale, 0.05, 8)
+    local sx = lx * sc
+    local sy = ly * sc
+    local sz = lz * sc
+    local tc = cos(frame.pitch)
+    local ts = sin(frame.pitch)
+    local rx = sx * tc + sz * ts
+    local rz = -sx * ts + sz * tc
+    local c = cos(frame.angle)
+    local s = sin(frame.angle)
+    local wx = frame.x + rx * c - sy * s
+    local wy = frame.y + rx * s + sy * c
+    local wz = frame.z + rz
+    local spec = {"mode": mode, "origin": [wx, wy, wz], "unit": m_unit, "step": step, "angle": frame.angle, "pitch": frame.pitch, "scale": sc, "size": 0.72}
+    return spec
+
+func viewport_size(res):
+    local parts = res.split("x")
+    local w = clamp(to_number(parts[0], 1280), 120, 1920)
+    local h = clamp(to_number(parts[1], 800), 80, 1200)
+    local dims = {"w": w, "h": h}
+    return dims
+
+action renderViewport:
+    if frames.length == 0:
+        stop
+    local sz = viewport_size(viewport_resolution)
+    local active_f = frames[active_frame_index]
+    local pose = {"x": active_f.x, "y": active_f.y, "z": active_f.z, "angle": active_f.angle, "pitch": active_f.pitch, "scale": active_f.scale, "dissolve": active_f.dissolve}
+    local models = []
+    if show_onion_skin and !is_playing and frames.length > 1:
+        local prev_idx = (active_frame_index - 1 + frames.length) % frames.length
+        local prev_f = frames[prev_idx]
+        local ghost_pose = {"x": prev_f.x, "y": prev_f.y, "z": prev_f.z, "angle": prev_f.angle, "pitch": prev_f.pitch, "scale": prev_f.scale, "dissolve": 0.72}
+        local ghost_model = build_model_spec(prev_f, palette, unit, 0, -1, false, ghost_pose)
+        models = models.concat([ghost_model])
+    local main_model = build_model_spec(active_f, palette, unit, contact_shadow, selected_primitive_id, true, pose)
+    models = models.concat([main_model])
+    local gizmo = is_playing ? null : build_gizmo_spec(active_f, selected_primitive_id, unit, tool_mode)
+    local place_prev = null
+    if !is_playing and tool_mode == "place":
+        place_prev = {"kind": place_kind, "size": [2, 2, 2], "radius": 1.5, "height": 3, "unit": unit, "model_x": active_f.x, "model_y": active_f.y, "model_z": active_f.z, "model_angle": active_f.angle, "model_pitch": active_f.pitch, "model_scale": active_f.scale}
+    local hud_text = "Yaw " + round(camera_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + " · Frame " + (active_frame_index + 1) + "/" + frames.length
+    local scene = {"width": sz.w, "height": sz.h, "camera": {"yaw": camera_yaw, "pitch": camera_pitch, "zoom": camera_zoom, "target_z": 0.85}, "grid": show_grid, "axes": show_axes, "glow": show_glow, "hud": hud_text, "gizmo": gizmo, "place_preview": place_prev, "models": models}
+    pixel3d.draw("main", scene)
+
+action tickPlayback:
+    if frames.length == 0:
+        stop
+    if !is_playing and !turntable:
+        stop
+    local sz = viewport_size(viewport_resolution)
+    local cur_yaw = camera_yaw
+    if turntable:
+        local spin_sec = (now() - spin_start_ms) / 1000
+        cur_yaw = ((camera_yaw + spin_sec * 36 + 540) % 360) - 180
+
+    local frame_idx = active_frame_index
+    local active_f = frames[active_frame_index]
+    local pose = {"x": active_f.x, "y": active_f.y, "z": active_f.z, "angle": active_f.angle, "pitch": active_f.pitch, "scale": active_f.scale, "dissolve": active_f.dissolve}
+    if is_playing:
+        local elapsed = (now() - play_start_ms) / 1000
+        local sampled = sample_animation(frames, elapsed, fps, playback_mode, interpolate_transforms)
+        frame_idx = sampled.frame_index
+        active_f = frames[frame_idx]
+        pose = sampled
+
+    local sel_id = is_playing ? -1 : selected_primitive_id
+    local main_model = build_model_spec(active_f, palette, unit, contact_shadow, sel_id, true, pose)
+    local hud_text = "Yaw " + round(cur_yaw) + "° · Pitch " + round(camera_pitch) + "° · Zoom " + round_to(camera_zoom, 1) + " · Frame " + (frame_idx + 1) + "/" + frames.length
+    local scene = {"width": sz.w, "height": sz.h, "camera": {"yaw": cur_yaw, "pitch": camera_pitch, "zoom": camera_zoom, "target_z": 0.85}, "grid": show_grid, "axes": show_axes, "glow": show_glow, "hud": hud_text, "models": [main_model]}
+    pixel3d.draw("main", scene)
+
+action syncPlaybackTimer:
+    if is_playing or turntable:
+        start-timer tickPlayback 33ms
+    if !is_playing and !turntable:
+        stop-timer
