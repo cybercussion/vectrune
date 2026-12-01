@@ -419,6 +419,14 @@ async fn execute_steps_outcome_inner(
                 crate::cli::testing::trace_step(step_str);
                 log(LogLevel::Debug, &format!("execute_steps_inner: processing step='{}'", step_str));
                 if let Some((var, op, rhs)) = find_compound_assignment(step_str) {
+                    if var.contains("[]")
+                        && matches!(
+                            crate::object_syntax::assignment_path(var, &|name| resolve_path(ctx, name, None)),
+                            Ok(None)
+                        )
+                    {
+                        continue;
+                    }
                     let existing = resolve_path(ctx, var, None);
                     if op == '+' && existing.as_ref().is_some_and(|v| v.is_string()) {
                         let rhs_val = resolve_path(ctx, rhs, None)
