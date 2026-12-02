@@ -7,6 +7,15 @@
 
 ---
 
+## Editor support
+
+The [IntelliJ IDEA plugin](../../intellij_plugin/README.md) and the
+[VS Code extension](../../rune-vscode/README.md) recognize `.vect` scripts
+and provide syntax highlighting and line commenting. Open
+[the interpolation example](../../examples/vect/interpolation.vect) and run
+`vectrune examples/vect/interpolation.vect` in the editor terminal from the
+repository root.
+
 ## File shape
 
 Every `.vect` file begins with the shebang `#!VECT`. Lines starting with `#` are comments and are ignored.

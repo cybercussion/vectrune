@@ -1,0 +1,35 @@
+<idea-plugin>
+    <id>com.vectrune.rune</id>
+    <name>Vectrune Language Support</name>
+    <vendor url="https://vectrune.com/">Vectrune</vendor>
+    <description>Syntax highlighting and line comments for Rune (.rune) and Vect (.vect) files, with a Structure view for Rune documents.</description>
+    <change-notes>Adds reference-based keyword and builtin highlighting, plus distinct colors for section paths, placeholders, and collection delimiters.</change-notes>
+    <depends>com.intellij.modules.platform</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType name="Rune File"
+                  language="Rune"
+                  extensions="rune"
+                  implementationClass="com.vectrune.RuneFileType"
+                  fieldName="INSTANCE"/>
+        <fileType name="Vect Script"
+                  language="Vect"
+                  extensions="vect"
+                  implementationClass="com.vectrune.VectFileType"
+                  fieldName="INSTANCE"/>
+        <lang.syntaxHighlighterFactory language="Rune"
+                                       implementationClass="com.vectrune.RuneSyntaxHighlighterFactory"/>
+        <lang.parserDefinition language="Rune"
+                               implementationClass="com.vectrune.RuneParserDefinition"/>
+        <lang.psiStructureViewFactory language="Rune"
+                                      implementationClass="com.vectrune.RuneStructureViewFactory"/>
+        <lang.commenter language="Rune"
+                        implementationClass="com.vectrune.RuneCommenter"/>
+        <lang.syntaxHighlighterFactory language="Vect"
+                                       implementationClass="com.vectrune.VectSyntaxHighlighterFactory"/>
+        <lang.parserDefinition language="Vect"
+                               implementationClass="com.vectrune.VectParserDefinition"/>
+        <lang.commenter language="Vect"
+                        implementationClass="com.vectrune.RuneCommenter"/>
+    </extensions>
+</idea-plugin>

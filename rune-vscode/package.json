@@ -1,8 +1,8 @@
 {
   "name": "rune",
   "displayName": "Vectrune Language Support",
-  "description": "Syntax highlighting and language support for Vectrune (.rune) files",
-  "version": "0.1.0",
+  "description": "Syntax highlighting and language support for Rune (.rune) and Vect (.vect) files",
+  "version": "0.1.1",
   "publisher": "vectrune",
   "repository": {
     "type": "git",
@@ -26,18 +26,60 @@
         "extensions": [
           ".rune"
         ],
-        "configuration": "./language-configuration.json"
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./images/vectrune.png",
+          "dark": "./images/vectrune.png"
+        }
+      },
+      {
+        "id": "vect",
+        "aliases": [
+          "Vect Script",
+          "Vect"
+        ],
+        "extensions": [
+          ".vect"
+        ],
+        "configuration": "./vect-language-configuration.json",
+        "icon": {
+          "light": "./images/vectrune.png",
+          "dark": "./images/vectrune.png"
+        }
       }
     ],
     "grammars": [
       {
         "language": "rune",
         "scopeName": "source.rune",
-        "path": "./.github/linguist/rune.tmLanguage"
+        "path": "./generated/rune.tmLanguage.json"
+      },
+      {
+        "language": "vect",
+        "scopeName": "source.vect",
+        "path": "./generated/vect.tmLanguage.json"
       }
     ]
-  }
+  },
+  "license": "MIT",
+  "files": [
+    "LICENSE",
+    "language-configuration.json",
+    "vect-language-configuration.json",
+    "generated/*.tmLanguage.json",
+    "images/vectrune.png"
+  ],
+  "scripts": {
+    "build": "node scripts/generate-grammars.cjs",
+    "pretest": "npm run build",
+    "test": "node --test",
+    "vscode:prepublish": "npm run build",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@vscode/vsce": "4.1.1",
+    "vscode-oniguruma": "2.0.1",
+    "vscode-textmate": "9.3.0"
+  },
+  "icon": "images/vectrune.png"
 }
-
-
-

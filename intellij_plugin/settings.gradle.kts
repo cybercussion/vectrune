@@ -1,1 +1,1 @@
-rootProject.name = "intellij_plugin"
+rootProject.name = "vectrune-intellij"

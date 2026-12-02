@@ -18,9 +18,8 @@ Cargo.lock
 users.csv
 sam.yaml
 
-intellij_plugin/libs/jflex-full-1.9.1.jar
-
 # Gradle
+/intellij_plugin/.intellijPlatform/
 .gradle/
 build/
 !gradle/wrapper/gradle-wrapper.jar
@@ -59,3 +58,7 @@ __pycache__/
 examples/**/*.html
 !examples/games/worm_game/assets/index.html
 native/tvos/runtime/target/
+
+# Local VS Code extension build output
+/rune-vscode/generated/
+/rune-vscode/*.vsix

@@ -14,6 +14,30 @@ Common entrypoints include:
 - `vectrune <script.rune> --merge-with <spec>`
 - `vectrune --ai <prompt>`
 
+## Editor workflow
+
+Install syntax highlighting for `.rune` documents and
+[`.vect` scripts](../language/vect-scripts.md#editor-support) from the
+[VS Code extension](../../rune-vscode/README.md) or
+[IntelliJ IDEA plugin](../../intellij_plugin/README.md). IntelliJ IDEA also
+lists sections and their unindented assignments in the Structure tool window.
+Both editor builds read `editor_keywords` from the
+[language reference](../reference/library.json) and generate builtin and alias
+lists from the same reference inventory that feeds the teaching site.
+
+Open [the sample REST app](../../examples/testing/app.rune) to try the editor
+support. With the CLI on your PATH, run these commands from the repository
+root in the editor terminal.
+
+```sh
+vectrune check examples/testing/app.rune
+vectrune test examples/testing/api.test.rune
+vectrune examples/testing/app.rune --watch
+```
+
+The server uses loopback and port 3000 by default. Visit
+`http://127.0.0.1:3000/health` and stop the server with Ctrl+C.
+
 ## Git dependencies (experimental)
 
 The native CLI installs direct and transitive Git dependencies. Git is required.

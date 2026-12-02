@@ -1,5 +1,20 @@
 {
   "status": "alpha",
+  "editor_keywords": {
+    "rune": [
+      "action", "and", "as", "assert", "break", "continue", "derive",
+      "elif", "else", "for", "from", "func", "if", "import",
+      "in", "keys", "let", "local", "match", "not", "or",
+      "presets", "return", "rules", "run", "setup", "state", "stop", "teardown",
+      "then", "tokens", "use", "view", "when"
+    ],
+    "vect": [
+      "action", "and", "as", "break", "contains", "continue", "default",
+      "elif", "else", "for", "from", "if", "in", "let",
+      "line", "match", "not", "or", "repeat", "return", "set",
+      "stdio", "stop", "while"
+    ]
+  },
   "categories": [
     {
       "id": "language",

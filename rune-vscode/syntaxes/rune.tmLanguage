@@ -1,0 +1,250 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>fileTypes</key>
+	<array>
+		<string>rune</string>
+	</array>
+	<key>name</key>
+	<string>Vectrune</string>
+	<key>scopeName</key>
+	<string>source.rune</string>
+	<key>uuid</key>
+	<string>D8D5E82E-3D5B-46B5-B38E-8C841C21347D</string>
+	<key>patterns</key>
+	<array>
+		<dict><key>include</key><string>#shebang</string></dict>
+		<dict><key>include</key><string>#comment</string></dict>
+		<dict><key>include</key><string>#import</string></dict>
+		<dict><key>include</key><string>#section</string></dict>
+		<dict><key>include</key><string>#block-keyword</string></dict>
+		<dict><key>include</key><string>#action-def</string></dict>
+		<dict><key>include</key><string>#func-def</string></dict>
+		<dict><key>include</key><string>#record-entry</string></dict>
+		<dict><key>include</key><string>#map-key</string></dict>
+		<dict><key>include</key><string>#record-marker</string></dict>
+		<dict><key>include</key><string>#css-selector</string></dict>
+		<dict><key>include</key><string>#keyword</string></dict>
+		<dict><key>include</key><string>#builtin</string></dict>
+		<dict><key>include</key><string>#string</string></dict>
+		<dict><key>include</key><string>#template-interpolation</string></dict>
+		<dict><key>include</key><string>#constant</string></dict>
+		<dict><key>include</key><string>#number</string></dict>
+		<dict><key>include</key><string>#collection-delimiter</string></dict>
+		<dict><key>include</key><string>#operator</string></dict>
+		<dict><key>include</key><string>#path-placeholder</string></dict>
+		<dict><key>include</key><string>#environment-placeholder</string></dict>
+	</array>
+	<key>repository</key>
+	<dict>
+
+		<!-- #!RUNE shebang -->
+		<key>shebang</key>
+		<dict>
+			<key>match</key>
+			<string>^#!RUNE\b.*$</string>
+			<key>name</key>
+			<string>comment.line.shebang.rune</string>
+		</dict>
+
+		<!-- # comment -->
+		<key>comment</key>
+		<dict>
+			<key>match</key>
+			<string>^[ \t]*#.*$</string>
+			<key>name</key>
+			<string>comment.line.number-sign.rune</string>
+		</dict>
+
+		<!-- import "parts" -->
+		<key>import</key>
+		<dict>
+			<key>match</key>
+			<string>^(import)\s+("(?:[^"\\]|\\.)*")</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>keyword.control.import.rune</string></dict>
+				<key>2</key><dict><key>name</key><string>string.quoted.double.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!--
+			@Section         e.g. @App, @Frontend
+			@Section/id      e.g. @Page/home, @Logic/game, @Style/game
+			@Section/VERB /path  e.g. @Route/GET /users/{id}, @Schema/User
+		-->
+		<key>section</key>
+		<dict>
+			<key>match</key>
+			<string>^(@)([^/\s]+)((?:[ \t]*/).*?)?[ \t]*$</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>punctuation.definition.section.rune</string></dict>
+				<key>2</key><dict><key>name</key><string>entity.name.type.section.rune</string></dict>
+				<key>3</key><dict><key>name</key><string>string.unquoted.section.path.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!-- action play(index): -->
+		<key>action-def</key>
+		<dict>
+			<key>match</key>
+			<string>^\s*(action)\s+([A-Za-z_][A-Za-z0-9_-]*)(\s*\([^)]*\))?\s*:?\s*$</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>keyword.declaration.action.rune</string></dict>
+				<key>2</key><dict><key>name</key><string>entity.name.function.action.rune</string></dict>
+				<key>3</key><dict><key>name</key><string>meta.parameters.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!-- func win(board, player): -->
+		<key>func-def</key>
+		<dict>
+			<key>match</key>
+			<string>^\s*(func)\s+([A-Za-z_][A-Za-z0-9_-]*)(\s*\([^)]*\))?\s*:?\s*$</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>keyword.declaration.function.rune</string></dict>
+				<key>2</key><dict><key>name</key><string>entity.name.function.rune</string></dict>
+				<key>3</key><dict><key>name</key><string>meta.parameters.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!--
+			key = value  — all key/value assignments:
+			  name = Tony Hawk
+			  board.[index] = turn
+			  score.[turn]++  (handled by operator)
+		-->
+		<key>record-entry</key>
+		<dict>
+			<key>match</key>
+			<string>^\s*([A-Za-z_][A-Za-z0-9_.:\[\]-]*)\s*(=)(?!=)</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>variable.other.property.rune</string></dict>
+				<key>2</key><dict><key>name</key><string>keyword.operator.assignment.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!-- + record entry marker (multi-record sections like @Skateboarder) -->
+		<key>record-marker</key>
+		<dict>
+			<key>match</key>
+			<string>^\s*(\+)\s</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>punctuation.definition.record.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!-- CSS-style selectors in @Style rules block: .board: body: -->
+		<key>css-selector</key>
+		<dict>
+			<key>match</key>
+			<string>^\s*(\.?[A-Za-z][A-Za-z0-9_-]*)\s*:\s*$</string>
+			<key>captures</key>
+			<dict>
+				<key>1</key><dict><key>name</key><string>entity.name.selector.rune</string></dict>
+			</dict>
+		</dict>
+
+		<!-- "double-quoted string" with interpolation inside -->
+		<key>string</key>
+		<dict>
+			<key>begin</key>
+			<string>"</string>
+			<key>end</key>
+			<string>"</string>
+			<key>name</key>
+			<string>string.quoted.double.rune</string>
+			<key>patterns</key>
+			<array>
+				<dict><key>include</key><string>#template-interpolation</string></dict>
+				<dict><key>include</key><string>#path-placeholder</string></dict>
+				<dict>
+					<key>match</key>
+					<string>\\.</string>
+					<key>name</key>
+					<string>constant.character.escape.rune</string>
+				</dict>
+			</array>
+		</dict>
+
+		<!-- {variable} interpolation outside strings (view templates, derive values) -->
+		<key>template-interpolation</key>
+		<dict>
+			<key>match</key>
+			<string>\{[A-Za-z_][A-Za-z0-9_.:\[\]-]*\}</string>
+			<key>name</key>
+			<string>variable.other.interpolated.rune</string>
+		</dict>
+
+		<!-- true false null draw -->
+		<key>constant</key>
+		<dict>
+			<key>match</key>
+			<string>\b(true|false|null|draw)\b</string>
+			<key>name</key>
+			<string>constant.language.rune</string>
+		</dict>
+
+		<!-- 0  42  3.14  -1 -->
+		<key>number</key>
+		<dict>
+			<key>match</key>
+			<string>\b-?(0|[1-9][0-9]*)(\.[0-9]+)?\b</string>
+			<key>name</key>
+			<string>constant.numeric.rune</string>
+		</dict>
+
+		<!-- Comparison, assignment, arithmetic, and logical operators -->
+		<key>operator</key>
+		<dict>
+			<key>match</key>
+			<string>(==|!=|&lt;-|=&gt;|&lt;=|&gt;=|\+\+|--|=|&lt;|&gt;|\+|-|\*|/|&amp;|\|)</string>
+			<key>name</key>
+			<string>keyword.operator.rune</string>
+		</dict>
+
+		<!-- %ROOT%  %PLACEHOLDER% path tokens -->
+		<key>path-placeholder</key>
+		<dict>
+			<key>match</key>
+			<string>%[A-Z][A-Z0-9_]*%</string>
+			<key>name</key>
+			<string>constant.other.placeholder.rune</string>
+		</dict>
+
+		<!-- Named maps and JSON collection punctuation -->
+		<key>map-key</key>
+		<dict>
+			<key>match</key><string>^[ \t]*((?!(?:return|local|let)[ \t])[A-Za-z_][A-Za-z0-9_.-]*)(?=[ \t]+\{[ \t]*$)</string>
+			<key>captures</key>
+			<dict><key>1</key><dict><key>name</key><string>variable.other.property.rune</string></dict></dict>
+		</dict>
+
+		<key>collection-delimiter</key>
+		<dict>
+			<key>patterns</key>
+			<array>
+				<dict><key>match</key><string>\[</string><key>name</key><string>punctuation.section.brackets.begin.rune</string></dict>
+				<dict><key>match</key><string>\]</string><key>name</key><string>punctuation.section.brackets.end.rune</string></dict>
+				<dict><key>match</key><string>\{</string><key>name</key><string>punctuation.section.braces.begin.rune</string></dict>
+				<dict><key>match</key><string>\}</string><key>name</key><string>punctuation.section.braces.end.rune</string></dict>
+				<dict><key>match</key><string>,</string><key>name</key><string>punctuation.separator.comma.rune</string></dict>
+			</array>
+		</dict>
+
+		<key>environment-placeholder</key>
+		<dict>
+			<key>match</key><string>\$[A-Za-z_][A-Za-z0-9_]*\$</string>
+			<key>name</key><string>variable.other.environment.rune</string>
+		</dict>
+
+	</dict>
+</dict>
+</plist>
+

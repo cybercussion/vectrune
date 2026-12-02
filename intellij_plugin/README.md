@@ -1,77 +1,43 @@
-# Rune Language Support for IntelliJ
+# Vectrune Language Support for IntelliJ IDEA
 
-This IntelliJ IDEA plugin provides syntax highlighting and language support for **Rune** files (`.rune`).
+Open `.rune` documents and `.vect` scripts with syntax highlighting and line
+commenting. Use the Structure tool window to jump to sections and their
+unindented assignments in `.rune` documents. Highlighting distinguishes section
+names and paths, keywords and builtins, `%ROOT%` and `$NAME$` placeholders,
+and array and object delimiters.
 
-## 🚀 Getting Started
+## Install
 
-### 1. Prerequisites
+Build with JDK 21 and Python 3.11 or newer from this directory. On Windows, use `.\gradlew.bat` in place of `./gradlew`.
 
-* **IntelliJ IDEA** (Community or Ultimate)
-* **Java 17 or 21** (matching your project configuration)
-* **JFlex JAR**: Ensure `libs/jflex-full-1.9.1.jar` is present in the project root.
-
-### 2. Generating the Lexer
-
-Before running the plugin for the first time or after modifying `Rune.flex`, you must generate the Java lexer:
-
-```bash
-./gradlew generateLexer
-
+```sh
+./gradlew test buildPlugin verifyPluginStructure
 ```
 
-This will generate the `_RuneLexer.java` file in `src/main/gen/com/vectrune`.
+Open **Settings → Plugins**, choose **Install Plugin from Disk** from the gear
+menu, and select `build/distributions/vectrune-intellij-0.1.2.zip`. Use the
+same menu to upgrade an existing local installation. Restart the IDE if
+prompted. The plugin targets IntelliJ IDEA 2025.2 through 2026.3.
 
-### 3. Running the Plugin
+Open [the sample REST app](../examples/testing/app.rune) and use **View →
+Tool Windows → Structure** to jump to `@Route/GET/health`. To validate the app,
+run `vectrune check examples/testing/app.rune` from the repository root with
+the [Vectrune CLI](../README.md#installation-options) installed.
 
-To test the plugin in a sandbox instance of IntelliJ:
+Open [the Vect interpolation example](../examples/vect/interpolation.vect)
+to see script highlighting. Run it from the repository root in the IDE
+terminal with `vectrune examples/vect/interpolation.vect`.
 
-1. Open the **Gradle** side panel in IntelliJ.
-2. Run **Tasks > intellij > runIde**.
-3. In the new IDE window that opens, create or open a `.rune` file to see syntax highlighting in action.
+## Develop
 
----
+`./gradlew runIde` opens a sandbox with the plugin installed. To use an
+existing IntelliJ IDEA installation for a build or sandbox, pass
+`-PlocalIdePath="/path/to/IntelliJ IDEA.app"` on macOS or the IDE installation
+directory on Linux or Windows.
 
-## 🛠 Project Structure
-
-* `src/main/lexer/Rune.flex`: The JFlex specification for the Rune language.
-* `src/main/gen/`: Generated lexer files (ignored by Git, but used for compilation).
-* `src/main/kotlin/`:
-* `RuneLanguage.kt`: Defines the language instance.
-* `RuneFileType.kt`: Associates the `.rune` extension.
-* `RuneLexerAdapter.kt`: Wraps the JFlex lexer for IntelliJ.
-* `RuneSyntaxHighlighter.kt`: Maps tokens (Comments, Keys, Sections) to colors.
-
-
-
----
-
-## 📝 Syntax Rules
-
-Currently supported patterns:
-| Element | Syntax |
-| :--- | :--- |
-| **Comments** | `# This is a comment` |
-| **Sections** | `@SectionName` |
-| **Keys** | `variable_name` |
-| **Assignments** | `=` |
-
----
-
-## 📦 Building for Distribution
-
-To create a plugin package that you can share or install in your primary IDE:
-
-```bash
-./gradlew buildPlugin
-
-```
-
-The resulting ZIP file will be located in: `build/distributions/rune-intellij-plugin-0.1.0.zip`.
-
-### Installation
-
-1. Go to **Settings/Preferences > Plugins**.
-2. Click the ⚙️ icon and select **Install Plugin from Disk...**.
-3. Select the ZIP file generated above.
-
----
+The build runs `generateHighlighting` to package the keyword and builtin lists.
+Edit `editor_keywords` in the [language reference](../knowledge/reference/library.json)
+to update keywords. Builtins and aliases come from the reference inventory,
+which reads the native and Rune-Web command registries and the documented
+names. Gradle regenerates the lists when those inputs change. To select a
+specific Python executable, pass `-PpythonExecutable=/path/to/python`.

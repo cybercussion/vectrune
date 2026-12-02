@@ -418,7 +418,7 @@ Useful contributions include small reproducible bug reports, runnable examples, 
 - [Report an issue](https://github.com/davethomas11/vectrune/issues) with your CLI version, source, command, and observed result.
 - Read the [contribution guide](CONTRIBUTING.md) before opening a pull request. AI-assisted contributions are welcome with disclosure and the same review requirements.
 - Run the checks relevant to your change and update the shared [knowledge source](knowledge/README.md) when public behavior changes.
-- Editor tooling lives in [`rune-vscode/`](rune-vscode/) and [`intellij_plugin/`](intellij_plugin/).
+- Install editor support from the [VS Code extension](rune-vscode/README.md) or [IntelliJ IDEA plugin](intellij_plugin/README.md).
 
 Contributors working on the reference can build and preview the site with a current checkout:
 

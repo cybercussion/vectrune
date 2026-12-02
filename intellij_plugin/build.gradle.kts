@@ -1,67 +1,62 @@
+import org.jetbrains.intellij.platform.gradle.TestFrameworkType
+
 plugins {
-    id("org.jetbrains.intellij") version "1.17.3"
-    id("org.jetbrains.grammarkit") version "2022.3.2"
-    kotlin("jvm") version "1.9.23"
+    id("org.jetbrains.intellij.platform") version "2.20.1"
+    kotlin("jvm") version "2.3.10"
 }
 
 group = "com.vectrune"
-version = "0.1.0"
+version = "0.1.2"
 
 repositories {
     mavenCentral()
-}
-
-intellij {
-    version.set("2023.3")
-    type.set("IC") // IntelliJ Community Edition
-    plugins.set(listOf())
-}
-
-grammarKit {
-    jflexRelease.set("1.9.1")
-    grammarKitRelease.set("2022.3.2")
-}
-
-tasks {
-    patchPluginXml {
-        sinceBuild.set("233")
-        untilBuild.set("241.*")
-    }
-
-    generateParser {
-        sourceFile.set(file("src/main/lexer/Rune.bnf"))
-        targetRoot.set("src/main/gen")
-        pathToParser.set("com/vectrune/parser/RuneParser.java")
-        pathToPsiRoot.set("com/vectrune/psi")
-        purgeOldFiles.set(true)
-    }
-
-    generateLexer {
-        sourceFile.set(file("src/main/lexer/Rune.flex"))
-        targetDir.set("src/main/gen/com/vectrune")
-        targetClass.set("_RuneLexer")
-        purgeOldFiles.set(true)
-        skeleton.set(file("src/main/lexer/idea-flex.skeleton"))
-    }
-
-    compileJava {
-        dependsOn(generateLexer, generateParser)
-    }
-
-    compileKotlin {
-        dependsOn(generateLexer, generateParser)
+    intellijPlatform {
+        defaultRepositories()
     }
 }
 
 dependencies {
-    implementation(kotlin("stdlib"))
+    intellijPlatform {
+        val idePath = providers.gradleProperty("localIdePath").orNull
+        if (idePath == null) {
+            intellijIdeaCommunity("2025.2.6")
+        } else {
+            local(idePath)
+        }
+        testFramework(TestFrameworkType.Platform)
+    }
+    testImplementation("junit:junit:4.13.2")
 }
 
-sourceSets {
-    main {
-        java.srcDirs("src/main/gen")
-        kotlin.srcDirs("src/main/kotlin")
-        resources.srcDirs("src/main/resources")
+kotlin {
+    jvmToolchain(21)
+}
+
+intellijPlatform {
+    pluginConfiguration {
+        ideaVersion {
+            sinceBuild = "252"
+            untilBuild = "263.*"
+        }
     }
 }
 
+val highlightingWords = layout.buildDirectory.file("generated/highlighting/highlighting.properties")
+val generateHighlighting by tasks.registering(Exec::class) {
+    val python = providers.gradleProperty("pythonExecutable").orElse(
+        if (System.getProperty("os.name").startsWith("Windows")) "python" else "python3"
+    )
+    val generator = layout.projectDirectory.file("generate_highlighting.py")
+    inputs.property("pythonExecutable", python)
+    inputs.files(generator, "../knowledge/reference/library.json", "../teaching_website/reference_inventory.py", "../src/builtins.rs")
+    inputs.files(fileTree("../runtime/rune-web/src/builtins") { include("*.ts") })
+    outputs.file(highlightingWords)
+    commandLine(python.get(), generator.asFile, highlightingWords.get().asFile)
+}
+
+tasks.processResources {
+    from(rootDir.resolve("../LICENSE")) {
+        into("META-INF")
+    }
+    from(generateHighlighting)
+}
