@@ -529,6 +529,25 @@ Optional usage:
 
 Use this command after updating shared knowledge/reference files so the served docs data and AI pack stay aligned.
 
+## MCP subcommand
+
+`vectrune mcp` runs a local, read-only Model Context Protocol (MCP) server over `stdio` backed by Vectrune's static reference index (`docs-index.json`).
+
+Options:
+- `--index <PATH>` (`VECTRUNE_DOCS_INDEX`): load a local `docs-index.json` file instead of fetching remotely.
+- `--url <URL>` (`VECTRUNE_DOCS_INDEX_URL`, default `https://vectrune.com/docs-index.json`): remote index URL to fetch and cache with `ETag` and `Cache-Control`.
+- `--cache-dir <DIR>`: override the local cache directory.
+- `--offline`: serve from the local file or cached index without network requests.
+- `--refresh`: revalidate the remote index even when the local cache is still fresh.
+
+Exposed read-only tools:
+- `search_vectrune_docs(query, runtime?, chapter?, limit?)`
+- `get_vectrune_entry(name)`
+- `list_vectrune_guides()`
+- `get_vectrune_guide(route)`
+
+The static docs build (`teaching_website/build_api_docs.py` / `teaching_website/build_ai_docs.py`) generates `/docs-index.json`, `/llms.txt`, and `/llms-full.txt` at the site root. An optional Cloudflare Worker (`tools/mcp-worker/`) serves the same read-only MCP tools over Streamable HTTP (`POST` JSON-RPC 2.0) for `mcp.vectrune.com`.
+
 ## AI integration notes
 
 The repository README currently describes environment variables for AI integration:

@@ -3,6 +3,7 @@ pub mod ascii;
 mod ai;
 pub mod developer;
 pub mod deps;
+pub mod mcp;
 pub mod native;
 pub mod package_tool;
 pub mod diagnostics;
