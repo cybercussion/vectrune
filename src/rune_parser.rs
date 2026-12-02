@@ -500,7 +500,8 @@ pub fn parse_rune_with_source(input: &str, source_file: Option<String>) -> Resul
                 let is_map_block = brace_idx
                     .map(|idx| {
                         let is_no_assignment = eq_idx.is_none() || eq_idx.unwrap() > idx;
-                        let opens_block = line[idx + 1..].trim().is_empty();
+                        let opens_block = line[idx + 1..].trim().is_empty()
+                            || line.trim_end().ends_with('}');
                         let is_simple_key = is_valid_map_block_key(line[..idx].trim());
                         is_no_assignment && opens_block && is_simple_key
                     })
