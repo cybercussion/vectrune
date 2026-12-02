@@ -395,4 +395,5 @@ This builds the compiler and browser runtime, then serves the site at `http://12
 
 ## License
 
-The crate declares the **MIT** license in [Cargo.toml](Cargo.toml).
+Vectrune is available under the [MIT license](LICENSE). Each release archive
+includes a copy at its root.

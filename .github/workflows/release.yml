@@ -159,7 +159,7 @@ jobs:
         run: |
           mkdir -p audio-source
           git archive --format=tar HEAD -o audio-source/vectrune-source.tar
-          cp Cargo.lock audio-source/
+          cp Cargo.lock LICENSE audio-source/
           cp target/linux-audio/x86_64-unknown-linux-gnu/alsa-lib-1.2.14.tar.bz2 audio-source/
           cp target/linux-audio/x86_64-unknown-linux-gnu/alsa-lib-1.2.14/COPYING audio-source/ALSA-LICENSE
           cp docs/native-audio-builds.md audio-source/README.md
@@ -207,14 +207,17 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Bundle offline manuals with every platform
+      - name: Bundle the license and offline manuals with every platform
         run: |
+          test -s LICENSE
           test -s artifacts/man/man1/vectrune.1
           test -s artifacts/man/man7/vectrune-language.7
+          cp LICENSE artifacts/
           for archive in artifacts/*.tar.gz; do
             gzip -d "$archive"
-            tar --append --file="${archive%.gz}" -C artifacts man
+            tar --append --file="${archive%.gz}" -C artifacts LICENSE man
             gzip -n "${archive%.gz}"
+            tar -tzf "$archive" | grep -Fx 'LICENSE'
             tar -tzf "$archive" | grep -Fx 'man/man1/vectrune.1'
             tar -tzf "$archive" | grep -Fx 'man/man7/vectrune-language.7'
           done

@@ -9,6 +9,7 @@ import tempfile
 import tarfile
 import textwrap
 import unittest
+import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'teaching_website'))
@@ -108,7 +109,7 @@ class ManPageTests(unittest.TestCase):
                 subprocess.run(['mandoc', '-Tlint', *map(str, pages)], check=True)
 
     @unittest.skipIf(os.name == 'nt', 'Release archive assembly runs on Linux')
-    def test_release_packaging_preserves_binaries_and_bundles_both_manuals(self):
+    def test_release_packaging_preserves_binaries_and_bundles_license_and_manuals(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         self.assertNotIn('export ALSA_STATIC=1', workflow)
         self.assertNotIn('goto-bus-stop/setup-zig', workflow)
@@ -120,12 +121,14 @@ class ManPageTests(unittest.TestCase):
         audio_build = (ROOT / '.github/scripts/build-linux-audio.sh').read_text(encoding='utf-8')
         self.assertIn('-lstatic=asound -lm -lpthread -ldl', audio_build)
         self.assertIn('CFLAGS="-Os -fPIC"', audio_build)
-        step = workflow.split('      - name: Bundle offline manuals with every platform\n', 1)[1]
+        step = workflow.split('      - name: Bundle the license and offline manuals with every platform\n', 1)[1]
         script = textwrap.dedent(step.split('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
         with tempfile.TemporaryDirectory() as folder:
             artifacts = Path(folder, 'artifacts')
             manuals = artifacts / 'man'
             build_man_pages(manuals, BINARY)
+            license_text = (ROOT / 'LICENSE').read_bytes()
+            Path(folder, 'LICENSE').write_bytes(license_text)
             for name in ['vectrune', 'vectrune.exe']:
                 binary = Path(folder, name)
                 binary.write_bytes(b'unchanged binary payload')
@@ -136,9 +139,35 @@ class ManPageTests(unittest.TestCase):
             for name in ['vectrune', 'vectrune.exe']:
                 with tarfile.open(artifacts / f'{name}-platform.tar.gz') as archive:
                     self.assertEqual(archive.extractfile(name).read(), b'unchanged binary payload')
+                    self.assertEqual(archive.extractfile('LICENSE').read(), license_text)
                     for page in ['man1/vectrune.1', 'man7/vectrune-language.7']:
                         self.assertEqual(archive.extractfile('man/' + page).read(),
                                          (manuals / page).read_bytes())
+
+    @unittest.skipUnless(shutil.which('bash') and shutil.which('zip'), 'Release packaging tools are required')
+    def test_audio_source_archive_bundles_vectrune_and_alsa_licenses(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        step = workflow.split('      - name: Package Linux audio rebuild sources\n', 1)[1]
+        script = textwrap.dedent(step.split('        run: |\n', 1)[1].split('\n      - name:', 1)[0])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            shutil.copyfile(ROOT / 'LICENSE', root / 'LICENSE')
+            (root / 'Cargo.lock').touch()
+            (root / 'docs').mkdir()
+            (root / 'docs/native-audio-builds.md').touch()
+            audio = root / 'target/linux-audio/x86_64-unknown-linux-gnu'
+            (audio / 'alsa-lib-1.2.14').mkdir(parents=True)
+            (audio / 'alsa-lib-1.2.14.tar.bz2').touch()
+            (audio / 'alsa-lib-1.2.14/COPYING').write_bytes(b'ALSA license')
+            subprocess.run(['git', 'init', '--quiet'], cwd=root, check=True)
+            subprocess.run(['git', 'add', 'LICENSE'], cwd=root, check=True)
+            subprocess.run(['git', '-c', 'user.name=Archive Test', '-c', 'user.email=test@example.invalid',
+                            '-c', 'commit.gpgsign=false', 'commit', '--quiet', '-m', 'Add license'],
+                           cwd=root, check=True)
+            subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', script], cwd=root, check=True)
+            with zipfile.ZipFile(root / 'vectrune-audio-source.zip') as archive:
+                self.assertEqual(archive.read('LICENSE'), (ROOT / 'LICENSE').read_bytes())
+                self.assertEqual(archive.read('ALSA-LICENSE'), b'ALSA license')
 
 
 if __name__ == '__main__':
