@@ -294,49 +294,59 @@ pub(crate) fn loose_cmp(a: &serde_json::Value, b: &serde_json::Value) -> Option<
     }
 }
 
-pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&serde_json::Value>) -> bool {
+fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
+    let mut rest = expr;
+    let mut depth = 0usize;
+    for token in crate::rune_parser::expression_tokens(expr) {
+        rest = rest.trim_start();
+        let offset = expr.len() - rest.len();
+        rest = &rest[token.len()..];
+        match token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => depth = depth.saturating_sub(1),
+            "==" | "!=" | ">=" | "<=" | ">" | "<" if depth == 0 => {
+                return Some((expr[..offset].trim_end(), token, rest.trim_start()));
+            }
+            _ => {}
+        }
+    }
+    None
+}
 
-    if let Some(pos) = expr.find("==") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[2..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Equal);
+fn comparison_operand(ctx: &Context, source: &str, it: Option<&JsonValue>) -> Option<JsonValue> {
+    if let Some(value) = resolve_path(ctx, source, it) {
+        return Some(value);
     }
-    if let Some(pos) = expr.find("!=") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[2..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return loose_cmp(&lv, &rv) != Some(std::cmp::Ordering::Equal);
+    match crate::object_syntax::CompiledExpression::compile(source) {
+        Ok(expression) if expression.is_arithmetic() => expression
+            .evaluate(&|name| resolve_path(ctx, name, it))
+            .ok()
+            .filter(JsonValue::is_number),
+        // A plain unresolved path can still be compared with null.
+        _ => Some(JsonValue::Null),
     }
-    if let Some(pos) = expr.find(">=") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[2..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return matches!(
-            loose_cmp(&lv, &rv),
-            Some(std::cmp::Ordering::Greater) | Some(std::cmp::Ordering::Equal)
-        );
-    }
-    if let Some(pos) = expr.find("<=") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[2..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return matches!(
-            loose_cmp(&lv, &rv),
-            Some(std::cmp::Ordering::Less) | Some(std::cmp::Ordering::Equal)
-        );
-    }
-    if let Some(pos) = expr.find(">") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[1..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Greater);
-    }
-    if let Some(pos) = expr.find("<") {
-        let (l, r) = expr.split_at(pos);
-        let lv = resolve_path(ctx, l.trim(), it).unwrap_or(serde_json::Value::Null);
-        let rv = resolve_path(ctx, r[1..].trim(), it).unwrap_or(serde_json::Value::Null);
-        return loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Less);
+}
+
+pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&JsonValue>) -> bool {
+    use std::cmp::Ordering::{Equal, Greater, Less};
+
+    if let Some((left, operator, right)) = split_comparison(expr) {
+        let Some(left) = comparison_operand(ctx, left, it) else {
+            return false;
+        };
+        let Some(right) = comparison_operand(ctx, right, it) else {
+            return false;
+        };
+        let ordering = loose_cmp(&left, &right);
+        return match operator {
+            "==" => ordering == Some(Equal),
+            "!=" => ordering != Some(Equal),
+            ">=" => matches!(ordering, Some(Greater | Equal)),
+            "<=" => matches!(ordering, Some(Less | Equal)),
+            ">" => ordering == Some(Greater),
+            "<" => ordering == Some(Less),
+            _ => unreachable!("comparison splitter returns only comparison operators"),
+        };
     }
     // `<lhs> contains <rhs>` — string substring test
     if let Some(pos) = expr.find(" contains ") {

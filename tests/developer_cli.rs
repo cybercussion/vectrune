@@ -66,6 +66,39 @@ fn json(command: &mut Command, success: bool) -> Value {
 }
 
 #[test]
+fn if_comparisons_evaluate_arithmetic_operands() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("app.rune"),
+        include_str!("../examples/language/arithmetic_comparisons.rune"),
+    )
+    .unwrap();
+    let suite = dir.path().join("scoring.test.rune");
+    fs::write(
+        &suite,
+        r#"import "app.rune"
+
+@Test/TwoArithmeticOperands
+run:
+    request = { path: "/score/below-threshold" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.passed == false
+
+@Test/ArithmeticAndPlainOperand
+run:
+    request = { path: "/score/above-threshold" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.passed == true
+"#,
+    )
+    .unwrap();
+    let report = json(cli().arg("test").arg(suite).arg("--json"), true);
+    assert_eq!(report["passed"], 2, "{report}");
+}
+
+#[test]
 fn explicit_app_paths_keep_directory_test_projects_isolated() {
     let dir = tempfile::tempdir().unwrap();
     let first = dir.path().join("first");

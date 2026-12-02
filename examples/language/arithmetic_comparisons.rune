@@ -1,0 +1,21 @@
+#!RUNE
+
+@App
+name = Arithmetic comparisons
+type = REST
+
+@Route/GET/score/below-threshold
+run:
+    a = 0
+    b = 55
+    if a * 100 >= b * 4:
+        respond 200 { passed: true }
+    respond 200 { passed: false }
+
+@Route/GET/score/above-threshold
+run:
+    a = 1
+    b = 55
+    if a * 100 >= b:
+        respond 200 { passed: true }
+    respond 200 { passed: false }

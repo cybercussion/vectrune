@@ -3,8 +3,24 @@
 
 #[cfg(test)]
 mod conditional_in_series_tests {
-    use rune_runtime::rune_ast::RuneDocument;
-    use rune_runtime::rune_parser::parse_rune;
+    use rune_runtime::{builtins::Context, core::eval_condition, rune_parser::parse_rune};
+    use serde_json::json;
+
+    #[test]
+    fn comparison_operands_handle_precedence_and_failed_arithmetic() {
+        let ctx = Context::from([
+            ("score".into(), json!(2)),
+            ("threshold".into(), json!(16)),
+            ("label".into(), json!("a>=b")),
+        ]);
+        assert!(eval_condition(&ctx, "score * (5 + 4) >= threshold + 1", None));
+        assert!(eval_condition(&ctx, "threshold < score * (5 + 4)", None));
+        assert!(eval_condition(&ctx, "label == \"a>=b\"", None));
+        assert!(eval_condition(&ctx, "label contains \">=\"", None));
+        assert!(eval_condition(&ctx, "missing == null", None));
+        assert!(!eval_condition(&ctx, "missing * 100 >= missing * 4", None));
+        assert!(!eval_condition(&ctx, "score / 0 == null", None));
+    }
 
     #[test]
     fn test_parse_conditional_in_run_series() {

@@ -660,6 +660,14 @@ impl CompiledExpression {
         parse(source).map(Self)
     }
 
+    pub(crate) fn is_arithmetic(&self) -> bool {
+        match &self.0 {
+            Expr::Unary(op, _) => matches!(op.as_str(), "+" | "-"),
+            Expr::Binary(op, _, _) => matches!(op.as_str(), "+" | "-" | "*" | "/" | "%"),
+            _ => false,
+        }
+    }
+
     pub fn evaluate(&self, resolve: &Resolver<'_>) -> Result<Value> {
         Ok(normalize(self.0.eval(resolve, &HashMap::new())?))
     }

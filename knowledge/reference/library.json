@@ -1943,15 +1943,14 @@
       "name": "if",
       "signature": "if condition:\n    statement",
       "summary": "Execute an indented conditional block.",
-      "sources": [
-        "src/core/mod.rs"
-      ],
+      "sources": ["src/core/mod.rs", "src/object_syntax.rs"],
       "returns": "",
       "errors": "",
-      "example": "if user == null:\n    respond 404 \"Not found\"",
+      "example": "if correct * 100 >= pass_percent * total:\n    respond 200 { passed: true }",
       "parameters": [],
       "aliases": [],
       "notes": [
+        "Native comparisons evaluate numeric arithmetic on either operand. A failed arithmetic calculation leaves the comparison false.",
         "Frontend actions also support conditionals, interpreted by the Rune-Web runtime."
       ],
       "fields": []
