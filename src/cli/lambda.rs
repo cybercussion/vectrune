@@ -7,7 +7,7 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
-use zip::write::FileOptions;
+use zip::write::SimpleFileOptions;
 
 const ZIP_SIZE_LIMIT_BYTES: u64 = 50 * 1024 * 1024;
 
@@ -304,7 +304,7 @@ fn create_zip_archive(staging_root: &Path, output_path: &Path) -> Result<()> {
     let file = fs::File::create(output_path)
         .with_context(|| format!("Unable to create {}", output_path.display()))?;
     let mut zip = zip::ZipWriter::new(file);
-    let options = FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     for entry in WalkDir::new(staging_root)
         .into_iter()
@@ -454,7 +454,10 @@ mod tests {
         let mut archive = zip::ZipArchive::new(fs::File::open(output).unwrap()).unwrap();
         assert!(archive.by_name("rune/app.rune").is_ok());
         assert!(archive.by_name("rune/parts/model.rune").is_ok());
-        let names = archive.file_names().map(str::to_string).collect::<Vec<_>>();
+        let names = archive
+            .file_names()
+            .map(|name| name.unwrap().into_owned())
+            .collect::<Vec<_>>();
         assert!(names.iter().all(|name| !name.to_ascii_lowercase().ends_with(".test.rune")), "{names:?}");
         let mut manifest = String::new();
         archive.by_name("manifest.json").unwrap().read_to_string(&mut manifest).unwrap();

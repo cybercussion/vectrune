@@ -1102,6 +1102,54 @@ fn split_path_segments(expr: &str) -> Vec<String> {
     segments.into_iter().map(|segment| segment.trim().to_string()).filter(|segment| !segment.is_empty()).collect()
 }
 
+fn is_nullish(value: Option<&JsonValue>) -> bool {
+    matches!(value, None | Some(JsonValue::Null))
+}
+
+/// Mirrors `core_expression.ts`'s `String(x)` coercion for loose `==` / `!=`
+/// so server-rendered views match browser hydration without flashing.
+fn js_loose_string(value: Option<&JsonValue>) -> String {
+    match value {
+        None => "undefined".to_string(),
+        Some(JsonValue::Null) => "null".to_string(),
+        Some(JsonValue::Bool(b)) => b.to_string(),
+        Some(JsonValue::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                i.to_string()
+            } else if let Some(u) = n.as_u64() {
+                u.to_string()
+            } else if let Some(f) = n.as_f64() {
+                if f == 0.0 {
+                    "0".to_string()
+                } else if f.fract() == 0.0 && f.abs() < 9_007_199_254_740_992.0 {
+                    (f as i64).to_string()
+                } else {
+                    n.to_string()
+                }
+            } else {
+                n.to_string()
+            }
+        }
+        Some(JsonValue::String(s)) => s.clone(),
+        Some(JsonValue::Array(items)) => items
+            .iter()
+            .map(|item| {
+                if item.is_null() {
+                    String::new()
+                } else {
+                    js_loose_string(Some(item))
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(","),
+        Some(JsonValue::Object(_)) => "[object Object]".to_string(),
+    }
+}
+
+fn ssr_loose_eq(left: Option<&JsonValue>, right: Option<&JsonValue>) -> bool {
+    (is_nullish(left) && is_nullish(right)) || js_loose_string(left) == js_loose_string(right)
+}
+
 fn evaluate_condition(condition: &str, data: &JsonMap<String, JsonValue>, locals: &JsonMap<String, JsonValue>) -> bool {
     let mut trimmed = condition.trim();
     while trimmed.starts_with('(') && trimmed.ends_with(')') {
@@ -1130,10 +1178,14 @@ fn evaluate_condition(condition: &str, data: &JsonMap<String, JsonValue>, locals
         }
     }
     if let Some((left, right)) = trimmed.split_once(" != ") {
-        return resolve_expression_value(left, data, locals) != resolve_expression_value(right, data, locals);
+        let left = resolve_expression_value(left, data, locals);
+        let right = resolve_expression_value(right, data, locals);
+        return !ssr_loose_eq(left.as_ref(), right.as_ref());
     }
     if let Some((left, right)) = trimmed.split_once(" == ") {
-        return resolve_expression_value(left, data, locals) == resolve_expression_value(right, data, locals);
+        let left = resolve_expression_value(left, data, locals);
+        let right = resolve_expression_value(right, data, locals);
+        return ssr_loose_eq(left.as_ref(), right.as_ref());
     }
     if let Some((left, right)) = trimmed.split_once(" >= ") {
         let lv = resolve_expression_value(left, data, locals).and_then(|v| v.as_f64()).unwrap_or(0.0);

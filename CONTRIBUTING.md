@@ -38,6 +38,12 @@ A pull request should describe:
 
 Run the relevant Vectrune tests before submitting a pull request.
 
+To keep local and CI `target/` directories small, `[profile.dev]` uses `debug = "line-tables-only"` and `[profile.test]` uses `debug = 0`. When a test fails and you want full debug symbols and line numbers in backtraces (or to attach a debugger), re-run that test with the `test-debug` profile alias:
+
+```sh
+RUST_BACKTRACE=1 cargo test-debug --test <suite> <test_name>
+```
+
 Native Linux builds require ALSA development headers for the shared game/ASCII
 audio backend (`sudo apt-get install libasound2-dev` on Debian/Ubuntu, or
 `sudo dnf install alsa-lib-devel` on Fedora). macOS and Windows use system audio

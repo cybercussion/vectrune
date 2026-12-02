@@ -294,7 +294,41 @@ pub(crate) fn loose_cmp(a: &serde_json::Value, b: &serde_json::Value) -> Option<
     }
 }
 
-fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
+fn strip_outer_parens(mut expr: &str) -> &str {
+    loop {
+        let trimmed = expr.trim();
+        if !(trimmed.starts_with('(') && trimmed.ends_with(')')) {
+            return trimmed;
+        }
+        let tokens = crate::rune_parser::expression_tokens(trimmed);
+        if tokens.len() < 2 || tokens[0] != "(" || *tokens.last().unwrap() != ")" {
+            return trimmed;
+        }
+        let mut depth = 0usize;
+        let mut wraps_all = true;
+        for (index, token) in tokens.iter().enumerate() {
+            match *token {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            if depth == 0 && index + 1 < tokens.len() {
+                wraps_all = false;
+                break;
+            }
+        }
+        if wraps_all && depth == 0 {
+            expr = &trimmed[1..trimmed.len() - 1];
+        } else {
+            return trimmed;
+        }
+    }
+}
+
+fn split_top_level_operator<'a>(
+    expr: &'a str,
+    operators: &[&str],
+) -> Option<(&'a str, &'a str, &'a str)> {
     let mut rest = expr;
     let mut depth = 0usize;
     for token in crate::rune_parser::expression_tokens(expr) {
@@ -304,13 +338,21 @@ fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
         match token {
             "(" | "[" | "{" => depth += 1,
             ")" | "]" | "}" => depth = depth.saturating_sub(1),
-            "===" | "!==" | "==" | "!=" | ">=" | "<=" | ">" | "<" if depth == 0 => {
-                return Some((expr[..offset].trim_end(), token, rest.trim_start()));
+            _ if depth == 0 && operators.contains(&token) => {
+                let left = expr[..offset].trim_end();
+                let right = rest.trim_start();
+                if !left.is_empty() && !right.is_empty() {
+                    return Some((left, token, right));
+                }
             }
             _ => {}
         }
     }
     None
+}
+
+fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
+    split_top_level_operator(expr, &["===", "!==", "==", "!=", ">=", "<=", ">", "<"])
 }
 
 fn comparison_operand(ctx: &Context, source: &str, it: Option<&JsonValue>) -> Option<JsonValue> {
@@ -330,7 +372,25 @@ fn comparison_operand(ctx: &Context, source: &str, it: Option<&JsonValue>) -> Op
 pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&JsonValue>) -> bool {
     use std::cmp::Ordering::{Equal, Greater, Less};
 
-    if let Some((left, operator, right)) = split_comparison(expr) {
+    let trimmed = strip_outer_parens(expr);
+    if trimmed.is_empty() {
+        return false;
+    }
+    if let Some((left, _, right)) = split_top_level_operator(trimmed, &["or", "||"]) {
+        return eval_condition(ctx, left, it) || eval_condition(ctx, right, it);
+    }
+    if let Some((left, _, right)) = split_top_level_operator(trimmed, &["and", "&&"]) {
+        return eval_condition(ctx, left, it) && eval_condition(ctx, right, it);
+    }
+    if trimmed.starts_with('!') && !trimmed.starts_with("!=") {
+        return !eval_condition(ctx, trimmed[1..].trim(), it);
+    }
+    if let Some(rest) = trimmed.strip_prefix("not") {
+        if rest.starts_with(|c: char| c.is_whitespace() || c == '(') {
+            return !eval_condition(ctx, rest.trim(), it);
+        }
+    }
+    if let Some((left, operator, right)) = split_comparison(trimmed) {
         let Some(left) = comparison_operand(ctx, left, it) else {
             return false;
         };
@@ -351,9 +411,7 @@ pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&JsonValue>) -> bool
         };
     }
     // `<lhs> contains <rhs>` — string substring test
-    if let Some(pos) = expr.find(" contains ") {
-        let lhs = expr[..pos].trim();
-        let rhs = expr[pos + " contains ".len()..].trim();
+    if let Some((lhs, _, rhs)) = split_top_level_operator(trimmed, &["contains"]) {
         let lv = resolve_path(ctx, lhs, it).unwrap_or(serde_json::Value::Null);
         let rv = resolve_path(ctx, rhs, it).unwrap_or(serde_json::Value::Null);
         let lstr = match &lv {
@@ -366,7 +424,14 @@ pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&JsonValue>) -> bool
         };
         return lstr.contains(&rstr);
     }
-    false
+    match resolve_path(ctx, trimmed, it) {
+        Some(JsonValue::Bool(value)) => value,
+        Some(JsonValue::Number(value)) => value.as_f64().unwrap_or(0.0) != 0.0,
+        Some(JsonValue::String(value)) => !value.is_empty(),
+        Some(JsonValue::Array(value)) => !value.is_empty(),
+        Some(JsonValue::Object(value)) => !value.is_empty(),
+        Some(JsonValue::Null) | None => false,
+    }
 }
 
 /// A step sequence's explicit control flow before HTTP response conversion.

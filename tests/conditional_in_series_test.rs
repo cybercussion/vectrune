@@ -23,6 +23,43 @@ mod conditional_in_series_tests {
     }
 
     #[test]
+    fn logical_operators_in_native_conditions() {
+        let ctx = Context::from([
+            ("body".into(), json!({ "a": 1, "b": 2, "flag": true, "off": false, "text": "a and b" })),
+            ("not_found".into(), json!(true)),
+        ]);
+
+        // and / &&
+        assert!(eval_condition(&ctx, "body.a == 1 and body.b == 2", None));
+        assert!(eval_condition(&ctx, "body.a == 1 && body.b == 2", None));
+        assert!(!eval_condition(&ctx, "body.a == 1 and body.b == 9", None));
+        assert!(!eval_condition(&ctx, "body.a == 9 && body.b == 2", None));
+
+        // or / ||
+        assert!(eval_condition(&ctx, "body.a == 1 or body.b == 9", None));
+        assert!(eval_condition(&ctx, "body.a == 9 || body.b == 2", None));
+        assert!(!eval_condition(&ctx, "body.a == 9 or body.b == 9", None));
+
+        // Precedence: `and` binds tighter than `or`, parentheses override
+        assert!(eval_condition(&ctx, "body.a == 1 or body.a == 9 and body.b == 9", None));
+        assert!(!eval_condition(&ctx, "(body.a == 1 or body.a == 9) and body.b == 9", None));
+        assert!(eval_condition(&ctx, "(body.a == 1) and (body.b == 2)", None));
+
+        // Negation and bare truthy values
+        assert!(eval_condition(&ctx, "body.flag", None));
+        assert!(!eval_condition(&ctx, "body.off", None));
+        assert!(eval_condition(&ctx, "not body.off", None));
+        assert!(eval_condition(&ctx, "!body.off", None));
+        assert!(eval_condition(&ctx, "not (body.a == 9)", None));
+        assert!(eval_condition(&ctx, "not body.off and body.flag", None));
+        assert!(eval_condition(&ctx, "not_found", None));
+
+        // Logical operators inside string literals must not split the condition
+        assert!(eval_condition(&ctx, "body.text == \"a and b\"", None));
+        assert!(eval_condition(&ctx, "body.text contains \"and\" and body.a === 1", None));
+    }
+
+    #[test]
     fn test_parse_conditional_in_run_series() {
         let rune_code = r#"
 @Event/ws_update/update_score
