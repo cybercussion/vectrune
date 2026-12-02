@@ -1,0 +1,28 @@
+@Component/ModelProjectBar
+view:
+    section .ms-project-bar aria-label="Model project":
+        div .ms-project-fields:
+            label .ms-field-inline for=ms-model-title:
+                span .ms-label "Title"
+                input #ms-model-title .ms-input-text type=text maxlength=60 value="{model_title}" data-preserve-draft=true on_input="renameModel(this.value)" aria-label="Model title"
+            label .ms-field-inline for=ms-model-id:
+                span .ms-label "@Model/"
+                input #ms-model-id .ms-input-id type=text maxlength=40 value="{model_id}" data-preserve-draft=true on_input="setModelId(this.value)" aria-label="Model identifier"
+        div .ms-project-actions:
+            button .ms-btn-storage .ms-btn-accent type=button click="newModel" "New Model"
+            select .ms-select aria-label="Open model or preset" change="openModel(this.value)":
+                option value="" selected=true disabled=true "Open preset / saved…"
+                option value=reload_saved "Reload current saved model"
+                if saved_models.length > 0:
+                    optgroup label="Saved models":
+                        for entry in saved_models:
+                            option value="{entry.key}" "{entry.title}"
+                optgroup label="Pixel-3D Presets":
+                    option value=dungeon_knight "Dungeon Knight (4f Sword Pose)"
+                    option value=neon_drone "Neon Hover Drone (Glow + Bob)"
+                    option value=lagoon_clownfish "Lagoon Clownfish (3f Swim)"
+                    option value=neighborhood_pup "Neighborhood Pup (4f Trot)"
+                    option value=marble_sentry "Marble Sentry (4f Spin Patrol)"
+            button .ms-btn-storage type=button click="saveToStorage" "Save"
+            button .ms-btn-storage type=button click="setLowerTab('import')" "Import .rune"
+            button .ms-btn-storage .ms-btn-export type=button click="exportRune" "Export .rune"

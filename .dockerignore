@@ -1,0 +1,25 @@
+.git
+.github
+target
+**/*.rs.bk
+.DS_Store
+
+# Local environment and temporary files
+.env
+.env.*
+*.swp
+*.swo
+*.tmp
+*~
+.venv
+_site
+dist
+
+# Node dependencies (rebuilt cleanly in the rune-web stage)
+node_modules
+runtime/rune-web/node_modules
+
+# Non-runtime repository directories
+teaching_website
+intellij_plugin
+rune-vscode

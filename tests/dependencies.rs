@@ -234,7 +234,7 @@ fn init_adds_the_mit_license_when_requested() {
         .success();
     let library = workspace.path().join("licensed");
     let license = fs::read_to_string(library.join("LICENSE")).unwrap();
-    assert!(license.starts_with("MIT License\n"));
+    assert_eq!(license.lines().next(), Some("MIT License"));
     assert!(license.lines().any(|line| line.starts_with("Copyright (c) ")
         && line.ends_with(" Example Author")));
     let manifest = fs::read_to_string(library.join("vectrune.toml")).unwrap();

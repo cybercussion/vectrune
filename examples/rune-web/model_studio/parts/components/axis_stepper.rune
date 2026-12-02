@@ -1,0 +1,8 @@
+@Component/AxisStepper
+props: [tag, axis_class, value, field, step]
+view:
+    div .ms-axis-row:
+        span .ms-axis-tag .ax-{axis_class} "{tag}"
+        button .ms-nudge type=button click="nudgePrimitive('{field}', -{step})" "−"
+        span .ms-axis-val "{value}"
+        button .ms-nudge type=button click="nudgePrimitive('{field}', {step})" "+"

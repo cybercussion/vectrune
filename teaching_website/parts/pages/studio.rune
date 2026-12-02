@@ -1,34 +1,37 @@
 @Component/RuneStudioPage
 view:
-    div .page .application-guide .studio-page:
-        section .card .showcase-intro:
-            div .section-heading:
+    div .page .application-guide .studio-page .tool-workspace-page:
+        header .tool-header-bar:
+            div .tool-header-main:
                 span .tag .tag-advanced "%i18n.Studio.badge%"
                 h1 "%i18n.Studio.title%"
-                p .lead "%i18n.Studio.description%"
-            
+                p .tool-header-desc "%i18n.Studio.description%"
+            div .tool-header-actions:
+                a .tool-standalone-link href="/assets/tools/rune-studio/index.html" target=_blank rel=noopener "%i18n.Studio.standalone% ↗"
+
+        WebExample title="{i18n.Studio.title}" preview="/assets/tools/rune-studio/index.html" files="{sources ../../../examples/rune-web/studio/rune_studio.rune}" show_heading=false tool=true
+
+        div .tool-below-fold:
             p .showcase-try "%i18n.Studio.try_it%"
 
-        WebExample title="{i18n.Studio.title}" preview="{preview ../../../examples/rune-web/studio/rune_studio.rune}" files="{sources ../../../examples/rune-web/studio/rune_studio.rune}" show_heading=false
+            details .card .showcase-notes:
+                summary "%i18n.Guide.how_it_works%"
+                div .features-grid:
+                    article .feature-card:
+                        h3 "🎹 %i18n.Studio.feature_chiptune_title%"
+                        p "%i18n.Studio.feature_chiptune_desc%"
+                    article .feature-card:
+                        h3 "🎼 %i18n.Studio.feature_multitrack_title%"
+                        p "%i18n.Studio.feature_multitrack_desc%"
+                    article .feature-card:
+                        h3 "💾 %i18n.Studio.feature_storage_title%"
+                        p "%i18n.Studio.feature_storage_desc%"
+                    article .feature-card:
+                        h3 "⚡ %i18n.Studio.feature_export_title%"
+                        p "%i18n.Studio.feature_export_desc%"
 
-        details .card .showcase-notes:
-            summary "%i18n.Guide.how_it_works%"
-            div .features-grid:
-                article .feature-card:
-                    h3 "🎹 %i18n.Studio.feature_chiptune_title%"
-                    p "%i18n.Studio.feature_chiptune_desc%"
-                article .feature-card:
-                    h3 "🎼 %i18n.Studio.feature_multitrack_title%"
-                    p "%i18n.Studio.feature_multitrack_desc%"
-                article .feature-card:
-                    h3 "💾 %i18n.Studio.feature_storage_title%"
-                    p "%i18n.Studio.feature_storage_desc%"
-                article .feature-card:
-                    h3 "⚡ %i18n.Studio.feature_export_title%"
-                    p "%i18n.Studio.feature_export_desc%"
+                h3 "%i18n.Studio.instructions_title%"
+                p "🎵 %i18n.Studio.instructions_songs%"
+                p "💾 %i18n.Studio.instructions_storage%"
 
-            h3 "%i18n.Studio.instructions_title%"
-            p "🎵 %i18n.Studio.instructions_songs%"
-            p "💾 %i18n.Studio.instructions_storage%"
-
-        RunExampleLocally example="rune_studio" source="examples/rune-web/studio/rune_studio.rune"
+            RunExampleLocally example="rune_studio" source="examples/rune-web/studio/rune_studio.rune"

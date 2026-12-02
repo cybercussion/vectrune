@@ -114,6 +114,36 @@ builtins:
     summary: Read JSON data from disk into runtime context.
     sources:
       - src/builtins/builtin/json.rs
+  - name: rune.parse
+    category: data
+    summary: Parse Rune source text into structured sections `{ sections: [{ kind, name, path, kv, series }] }`.
+    arguments:
+      - name: source
+        description: String or variable containing Rune source text.
+    writes_context:
+      - assigned variable
+      - ___last_exec_result___ (server only)
+    sources:
+      - src/builtins.rs
+      - runtime/rune-web/src/rune_parse.ts
+      - runtime/rune-web/src/core_expression.ts
+  - name: rune.format
+    category: data
+    summary: Conservatively format Rune source text matching `vectrune fmt` (default line width 100, minimum 20).
+    arguments:
+      - name: source
+        description: String or variable containing Rune source text.
+      - name: line_width
+        optional: true
+        default: 100
+    writes_context:
+      - assigned variable
+      - ___last_exec_result___ (server only)
+    sources:
+      - src/builtins.rs
+      - src/cli/formatting.rs
+      - runtime/rune-web/src/rune_fmt.ts
+      - runtime/rune-web/src/core_expression.ts
   - name: delete
     category: context
     summary: Remove a variable or nested path from runtime context.

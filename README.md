@@ -321,6 +321,41 @@ For AWS Lambda, use the [packaging guide](documents/feature/lambda_runner/lambda
 
 ## Installation options
 
+### Docker
+
+Multi-architecture (`linux/amd64`, `linux/arm64`) images are published to GitHub Container Registry in two variants:
+
+- `ghcr.io/davethomas11/vectrune:latest` (alias `:slim`): minimal Debian runtime with only the headless `vectrune` binary and CA certificates.
+- `ghcr.io/davethomas11/vectrune:full`: adds Node.js 22, Python 3, `uv`, and `git` for applications that invoke Node or Python tooling.
+
+Both images run as a non-root `vectrune` user with `WORKDIR /app`, bind to `0.0.0.0` by default (`VECTRUNE_HOST=0.0.0.0`), expose port `3000`, and use `ENTRYPOINT ["vectrune"]` with `CMD ["app.rune"]`.
+
+Run an application from the current directory:
+
+```sh
+docker run --rm -p 3000:3000 -v "$(pwd):/app" ghcr.io/davethomas11/vectrune:latest
+```
+
+Run with the full Node + Python runtime, or pass any CLI subcommand:
+
+```sh
+docker run --rm -p 3000:3000 -v "$(pwd):/app" ghcr.io/davethomas11/vectrune:full app.rune
+docker run --rm -v "$(pwd):/app" ghcr.io/davethomas11/vectrune:latest check .
+docker run --rm -v "$(pwd):/app" ghcr.io/davethomas11/vectrune:latest test . --json
+```
+
+Downstream applications can build directly on either image:
+
+```dockerfile
+FROM ghcr.io/davethomas11/vectrune:latest
+# Or use :full when your app needs Node.js, Python 3, or uv
+
+COPY --chown=vectrune:vectrune . /app
+CMD ["app.rune"]
+```
+
+Override the bind address or port with `VECTRUNE_HOST` / `VECTRUNE_PORT` (or `--host` / `--port`).
+
 ### Release downloads
 
 [GitHub Releases](https://github.com/davethomas11/vectrune/releases/latest) provides archives for macOS, Linux, and Windows. Choose the asset matching your operating system and CPU, extract it, and put the executable on your `PATH`.

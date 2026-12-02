@@ -91,6 +91,12 @@ view:
                             h3 "%i18n.Nav.music%"
                             a .nav-link href="{i18n.Common.base_path}studio" data-route-link=true aria-current="{activePage == 'studio' or activePage == 'music' ? 'page' : 'false'}" click="navigate('studio')" "%i18n.Nav.studio%"
                         div .nav-group:
+                            h3 "%i18n.Nav.pixel3d_tools%"
+                            a .nav-link href="{i18n.Common.base_path}model-studio" data-route-link=true aria-current="{activePage == 'model-studio' or activePage == 'models' ? 'page' : 'false'}" click="navigate('model-studio')" "%i18n.Nav.model_studio%"
+                        div .nav-group:
+                            h3 "%i18n.Nav.api_tools%"
+                            a .nav-link href="{i18n.Common.base_path}api-studio" data-route-link=true aria-current="{activePage == 'api-studio' or activePage == 'api' ? 'page' : 'false'}" click="navigate('api-studio')" "%i18n.Nav.api_studio%"
+                        div .nav-group:
                             h3 "%i18n.Examples.lab_eyebrow%"
                             a .nav-link href="{i18n.Common.base_path}examples" data-route-link=true aria-current="{activePage == 'examples' ? 'page' : 'false'}" click="openExample('app')" "%i18n.Examples.lab_title%"
         div .header-actions:

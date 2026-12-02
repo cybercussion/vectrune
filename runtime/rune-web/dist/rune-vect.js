@@ -36,6 +36,792 @@ var __RuneVect = (() => {
     if (Array.isArray(value)) for (const index of active?.indices.get(value)?.values() ?? []) index.dirty = true;
   }
 
+  // src/rune_fmt.ts
+  var WORD_START_RE = /^[\p{L}\p{N}_$"'`]/u;
+  var IDENT_CHAR_RE = /^[\p{L}\p{N}_$]$/u;
+  var INDEX_PREV_END_RE = /[\p{L}\p{N}_\])]$/u;
+  var TWO_CHAR_OPS = /* @__PURE__ */ new Set([
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "&&",
+    "||",
+    "+=",
+    "-=",
+    "*=",
+    "/=",
+    "++",
+    "--",
+    "=>",
+    "??",
+    "?."
+  ]);
+  var ASSIGN_OPS = /* @__PURE__ */ new Set(["=", "+=", "-=", "*=", "/="]);
+  var SPACED_OPS = /* @__PURE__ */ new Set([
+    "=",
+    "==",
+    "!=",
+    "<=",
+    ">=",
+    "<",
+    ">",
+    "&&",
+    "||",
+    "?",
+    "+",
+    "-",
+    "*",
+    "/",
+    "%"
+  ]);
+  var UNARY_PREV = /* @__PURE__ */ new Set(["", "(", "[", "{", ",", ":", "=", "?", "+", "-", "*", "/"]);
+  function charLen(s) {
+    let n = 0;
+    for (const _ of s) n++;
+    return n;
+  }
+  function splitRustLines(source) {
+    if (source.length === 0) return [];
+    const lines = source.split(/\r?\n/);
+    if (source.endsWith("\n")) lines.pop();
+    return lines;
+  }
+  function expressionTokens(source) {
+    const tokens = [];
+    let i = 0;
+    const len = source.length;
+    while (i < len) {
+      const ch = source[i];
+      if (/\s/.test(ch)) {
+        i++;
+        continue;
+      }
+      const start = i;
+      let end = i + 1;
+      if (ch === '"' || ch === "'" || ch === "`") {
+        let escaped = false;
+        i++;
+        while (i < len) {
+          const next = source[i];
+          i++;
+          end = i;
+          if (escaped) {
+            escaped = false;
+          } else if (next === "\\") {
+            escaped = true;
+          } else if (next === ch) {
+            break;
+          }
+        }
+        tokens.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (ch >= "0" && ch <= "9" || ch === "." && i + 1 < len && source[i + 1] >= "0" && source[i + 1] <= "9") {
+        if (ch === "0" && end < len && /[xXbBoO]/.test(source[end])) {
+          end++;
+          while (end < len && /[0-9a-fA-F_]/.test(source[end])) end++;
+        } else {
+          while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          if (ch !== "." && end < len && source[end] === ".") {
+            end++;
+            while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          }
+          if (end < len && (source[end] === "e" || source[end] === "E")) {
+            end++;
+            if (end < len && (source[end] === "+" || source[end] === "-")) end++;
+            while (end < len && source[end] >= "0" && source[end] <= "9") end++;
+          }
+        }
+        i = end;
+        tokens.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (IDENT_CHAR_RE.test(ch)) {
+        while (end < len && IDENT_CHAR_RE.test(source[end])) end++;
+        i = end;
+        tokens.push({ text: source.slice(start, end), start, end });
+        continue;
+      }
+      if (i + 1 < len && TWO_CHAR_OPS.has(source.slice(i, i + 2))) {
+        end = i + 2;
+      }
+      i = end;
+      tokens.push({ text: source.slice(start, end), start, end });
+    }
+    return tokens;
+  }
+  function expressionDepth(source) {
+    let depth = 0;
+    for (const tok of expressionTokens(source)) {
+      if (tok.text === "{" || tok.text === "[" || tok.text === "(") depth++;
+      else if (tok.text === "}" || tok.text === "]" || tok.text === ")") depth--;
+    }
+    return depth;
+  }
+  function topLevelTernaryTokens(tokens) {
+    let depth = 0;
+    let questions = 0;
+    let colons = 0;
+    for (const tok of tokens) {
+      if (tok.text === "(" || tok.text === "[" || tok.text === "{") depth++;
+      else if (tok.text === ")" || tok.text === "]" || tok.text === "}") depth--;
+      else if (tok.text === "?" && depth === 0) questions++;
+      else if (tok.text === ":" && depth === 0) colons++;
+    }
+    return [questions, colons];
+  }
+  function leadingWhitespaceCount(line) {
+    let count = 0;
+    for (const ch of line) {
+      if (/\s/.test(ch)) count++;
+      else break;
+    }
+    return count;
+  }
+  function collectLogicContinuation(line, lines, cursor) {
+    const indent = leadingWhitespaceCount(line);
+    const trimmed = line.trim();
+    if (trimmed.startsWith("#")) return line;
+    const isIf = trimmed.startsWith("if ");
+    const initTokens = expressionTokens(trimmed);
+    const isAssignment = initTokens.some((t) => ASSIGN_OPS.has(t.text));
+    if (!isIf && !isAssignment) return line;
+    let current = line;
+    let continued = false;
+    while (true) {
+      const tokens = expressionTokens(current);
+      const last = tokens.length > 0 ? tokens[tokens.length - 1].text : "";
+      const [questions, colons] = topLevelTernaryTokens(tokens);
+      const pendingTernary = questions > colons;
+      const depth = expressionDepth(current);
+      const headerComplete = isIf && last === ":" && depth === 0 && colons > questions;
+      if (headerComplete) break;
+      const required = ASSIGN_OPS.has(last) || last === "||" || last === "&&" || last === "?" || last === ":" && questions > 0 && colons <= questions || isIf && depth > 0 || continued && depth > 0;
+      const next = cursor.idx < lines.length ? lines[cursor.idx] : void 0;
+      const nextText = next !== void 0 ? next.trim() : "";
+      const startsOperator = nextText.startsWith("||") || nextText.startsWith("&&") || nextText.startsWith("?") && !nextText.startsWith("??") || pendingTernary && nextText.startsWith(":");
+      if (!required && !startsOperator) break;
+      const valid = next !== void 0 && nextText.length > 0 && !nextText.startsWith("#") && leadingWhitespaceCount(next) > indent;
+      if (!valid) break;
+      current += " " + nextText;
+      cursor.idx++;
+      continued = true;
+    }
+    return current;
+  }
+  function assignmentIndex(line) {
+    let quoted = false;
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quoted && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"') quoted = !quoted;
+      if (!quoted && ch === "=") return i;
+    }
+    return -1;
+  }
+  function compactExpression(source) {
+    const tokens = expressionTokens(source);
+    let result = "";
+    let previousWord = false;
+    let previous = "";
+    for (const tok of tokens) {
+      const text2 = tok.text;
+      const word = WORD_START_RE.test(text2);
+      if (word && previousWord && !result.endsWith(" ")) {
+        result += " ";
+      }
+      const unary = (text2 === "+" || text2 === "-") && UNARY_PREV.has(previous);
+      if (SPACED_OPS.has(text2) && !unary) {
+        if (result.length > 0 && !result.endsWith(" ")) result += " ";
+        result += text2 + " ";
+      } else {
+        result += text2;
+        if (text2 === "," || text2 === ":") result += " ";
+      }
+      previousWord = word;
+      previous = text2;
+    }
+    return result.trimEnd();
+  }
+  function formatControlExpression(line, width, newline) {
+    const indent = leadingWhitespaceCount(line);
+    const text2 = line.trim();
+    if (text2.startsWith("#")) return null;
+    const isIf = text2.startsWith("if ") && text2.endsWith(":");
+    let compact = compactExpression(text2);
+    if (isIf && !compact.startsWith("if ")) {
+      compact = compact.slice(0, 2) + " " + compact.slice(2);
+    }
+    if (indent + charLen(compact) <= width) return null;
+    const tokens = expressionTokens(compact);
+    const assignIdx = tokens.findIndex((t) => ASSIGN_OPS.has(t.text));
+    if (!isIf && assignIdx < 0) return null;
+    let depth = 0;
+    let pending = 0;
+    const breaks = [];
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.text === "(" || tok.text === "[" || tok.text === "{") {
+        depth++;
+      } else if (tok.text === ")" || tok.text === "]" || tok.text === "}") {
+        depth--;
+      } else if (tok.text === "?" && depth === 0 && !isIf && assignIdx >= 0 && i > assignIdx) {
+        pending++;
+        breaks.push(tok);
+      } else if (tok.text === ":" && depth === 0 && pending > 0) {
+        pending--;
+        breaks.push(tok);
+      } else if ((tok.text === "||" || tok.text === "&&") && depth === 0 && isIf) {
+        breaks.push(tok);
+      }
+    }
+    if (breaks.length === 0) {
+      if (assignIdx < 0 || isIf) return null;
+      const op = tokens[assignIdx];
+      const rhs = compact.slice(op.end).trim();
+      if (!rhs || indent + 4 + charLen(rhs) > width) return null;
+      return " ".repeat(indent) + compact.slice(0, op.end) + newline + " ".repeat(indent + 4) + rhs;
+    }
+    let result = " ".repeat(indent);
+    let start = 0;
+    for (const tok of breaks) {
+      result += compact.slice(start, tok.start).trim();
+      result += newline + " ".repeat(indent + 4);
+      start = tok.start;
+    }
+    result += compact.slice(start).trim();
+    return result;
+  }
+  function formatExpression(source, indent, prefix, width, newline) {
+    const compact = compactExpression(source);
+    if (prefix + charLen(compact) <= width) return compact;
+    const tokens = expressionTokens(compact);
+    const openIdx = tokens.findIndex((tok, i) => {
+      if (tok.text === "{" || tok.text === "(") return true;
+      if (tok.text === "[") {
+        return i === 0 || !INDEX_PREV_END_RE.test(tokens[i - 1].text);
+      }
+      return false;
+    });
+    if (openIdx < 0) return compact;
+    const start = tokens[openIdx].start;
+    let depth = 0;
+    const entries = [];
+    let entryStart = start + 1;
+    let closePos = -1;
+    for (let i = openIdx; i < tokens.length; i++) {
+      const tok = tokens[i];
+      if (tok.text === "{" || tok.text === "[" || tok.text === "(") {
+        depth++;
+      } else if (tok.text === "}" || tok.text === "]" || tok.text === ")") {
+        depth--;
+        if (depth === 0) {
+          entries.push(compact.slice(entryStart, tok.start).trim());
+          closePos = tok.start;
+          break;
+        }
+      } else if (tok.text === "," && depth === 1) {
+        entries.push(compact.slice(entryStart, tok.start).trim());
+        entryStart = tok.start + 1;
+      }
+    }
+    if (closePos < 0 || entries.every((e) => e.length === 0)) return compact;
+    if (entries.length === 1 && tokens[openIdx].text === "(" && !formatExpression(entries[0], indent + 4, indent + 4, width, newline).includes("\n")) {
+      return compact;
+    }
+    let result = compact.slice(0, start + 1) + newline;
+    for (let i = 0; i < entries.length; i++) {
+      result += " ".repeat(indent + 4);
+      result += formatExpression(entries[i], indent + 4, indent + 4, width, newline);
+      if (i + 1 < entries.length) result += ",";
+      result += newline;
+    }
+    result += " ".repeat(indent) + compact.slice(closePos);
+    return result;
+  }
+  function parseJsonLiteral(source) {
+    let pos = 0;
+    const len = source.length;
+    let sawEof = false;
+    const skipWs = () => {
+      while (pos < len && (source[pos] === " " || source[pos] === "	" || source[pos] === "\n" || source[pos] === "\r")) {
+        pos++;
+      }
+    };
+    const fail = (eof) => {
+      if (eof) sawEof = true;
+      return null;
+    };
+    const parseString = () => {
+      if (pos >= len) return fail(true);
+      if (source[pos] !== '"') return fail(false);
+      const start = pos;
+      pos++;
+      while (pos < len) {
+        const ch = source[pos];
+        if (ch === "\\") {
+          pos += 2;
+          if (pos > len) return fail(true);
+          continue;
+        }
+        if (ch === '"') {
+          pos++;
+          try {
+            return JSON.parse(source.slice(start, pos));
+          } catch {
+            return fail(false);
+          }
+        }
+        if (ch < " ") return fail(false);
+        pos++;
+      }
+      return fail(true);
+    };
+    const parseValue = () => {
+      skipWs();
+      if (pos >= len) return fail(true);
+      const ch = source[pos];
+      if (ch === "{") {
+        pos++;
+        const fields = [];
+        skipWs();
+        if (pos >= len) return fail(true);
+        if (source[pos] === "}") {
+          pos++;
+          return { kind: "object", fields };
+        }
+        while (true) {
+          skipWs();
+          if (pos >= len) return fail(true);
+          const key = parseString();
+          if (key === null) return null;
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] !== ":") return fail(false);
+          pos++;
+          const val2 = parseValue();
+          if (val2 === null) return null;
+          fields.push([key, val2]);
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] === ",") {
+            pos++;
+            continue;
+          }
+          if (source[pos] === "}") {
+            pos++;
+            return { kind: "object", fields };
+          }
+          return fail(false);
+        }
+      }
+      if (ch === "[") {
+        pos++;
+        const items = [];
+        skipWs();
+        if (pos >= len) return fail(true);
+        if (source[pos] === "]") {
+          pos++;
+          return { kind: "array", items };
+        }
+        while (true) {
+          const val2 = parseValue();
+          if (val2 === null) return null;
+          items.push(val2);
+          skipWs();
+          if (pos >= len) return fail(true);
+          if (source[pos] === ",") {
+            pos++;
+            continue;
+          }
+          if (source[pos] === "]") {
+            pos++;
+            return { kind: "array", items };
+          }
+          return fail(false);
+        }
+      }
+      if (ch === '"') {
+        const s = parseString();
+        if (s === null) return null;
+        return { kind: "scalar", value: s };
+      }
+      if (source.startsWith("true", pos)) {
+        pos += 4;
+        return { kind: "scalar", value: true };
+      }
+      if (source.startsWith("false", pos)) {
+        pos += 5;
+        return { kind: "scalar", value: false };
+      }
+      if (source.startsWith("null", pos)) {
+        pos += 4;
+        return { kind: "scalar", value: null };
+      }
+      if (ch === "-" || ch >= "0" && ch <= "9") {
+        const match = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(source.slice(pos));
+        if (!match) return fail(false);
+        pos += match[0].length;
+        const num = Number(match[0]);
+        if (!Number.isFinite(num)) return fail(false);
+        return { kind: "scalar", value: num };
+      }
+      return fail(false);
+    };
+    const val = parseValue();
+    if (val === null) return { ok: false, eof: sawEof };
+    skipWs();
+    if (pos !== len) return { ok: false, eof: false };
+    return { ok: true, eof: false, value: val };
+  }
+  function isWrappableLiteral(lit) {
+    if (lit.kind === "object") return true;
+    if (lit.kind === "array") {
+      return lit.items.some((item) => item.kind === "object" || item.kind === "array");
+    }
+    return false;
+  }
+  function compactLiteral(lit) {
+    if (lit.kind === "object") {
+      return "{" + lit.fields.map(([k, v]) => `${JSON.stringify(k)}:${compactLiteral(v)}`).join(",") + "}";
+    }
+    if (lit.kind === "array") {
+      return "[" + lit.items.map(compactLiteral).join(",") + "]";
+    }
+    return JSON.stringify(lit.value);
+  }
+  function formatLiteral(lit, indent, prefixWidth, lineWidth, newline) {
+    const compact = compactLiteral(lit);
+    if (prefixWidth + charLen(compact) + 1 <= lineWidth) return compact;
+    let open;
+    let close;
+    let entries;
+    if (lit.kind === "object") {
+      open = "{";
+      close = "}";
+      entries = lit.fields.map(([k, v]) => [`${JSON.stringify(k)}: `, v]);
+    } else if (lit.kind === "array") {
+      open = "[";
+      close = "]";
+      entries = lit.items.map((v) => ["", v]);
+    } else {
+      return compact;
+    }
+    if (entries.length === 0) return compact;
+    let output = open + newline;
+    for (let i = 0; i < entries.length; i++) {
+      const [prefix, value] = entries[i];
+      output += " ".repeat(indent + 4);
+      output += prefix;
+      output += formatLiteral(value, indent + 4, indent + 4 + charLen(prefix), lineWidth, newline);
+      if (i + 1 < entries.length) output += ",";
+      output += newline;
+    }
+    output += " ".repeat(indent) + close;
+    return output;
+  }
+  function formatRuneSource(source, lineWidth = 100) {
+    const width = Math.max(20, Math.round(Number.isFinite(lineWidth) ? lineWidth : 100));
+    const nlIdx = source.indexOf("\n");
+    const newline = nlIdx > 0 && source[nlIdx - 1] === "\r" ? "\r\n" : "\n";
+    let output = "";
+    let runBlock = false;
+    const levels = [];
+    let raw = false;
+    let logic = false;
+    const lines = splitRustLines(source);
+    const cursor = { idx: 0 };
+    while (cursor.idx < lines.length) {
+      let line = lines[cursor.idx++];
+      if (logic && line.length > 0 && /\s/.test(line[0]) && !raw) {
+        line = collectLogicContinuation(line, lines, cursor);
+      }
+      const startsWs = line.length > 0 && /\s/.test(line[0]);
+      const controlExpression = logic && startsWs ? formatControlExpression(line, width, newline) : null;
+      if (line.startsWith("@")) {
+        const firstPart = line.slice(1).split("/")[0];
+        logic = firstPart !== void 0 && firstPart.trim() === "Logic";
+        raw = false;
+        runBlock = false;
+        output += "@" + line.slice(1).split("/").map((p) => p.trim()).join("/");
+      } else if (raw) {
+        output += line;
+        if (line.length === 0) raw = false;
+      } else if (line.trim().length === 0) {
+        output += line;
+      } else if (!startsWs) {
+        const trimmed = line.trimEnd();
+        runBlock = trimmed === "run:" || trimmed === "setup:" || trimmed === "teardown:";
+        levels.length = 0;
+        raw = trimmed.endsWith(">");
+        if (!trimmed.startsWith("#")) {
+          const eqIdx = assignmentIndex(trimmed);
+          if (eqIdx >= 0) {
+            const lhs = trimmed.slice(0, eqIdx).trim();
+            output += lhs + " = ";
+            let value = trimmed.slice(eqIdx + 1).trim();
+            if (value.startsWith("{") || value.startsWith("[")) {
+              while (true) {
+                const parsed = parseJsonLiteral(value);
+                if (parsed.ok || !parsed.eof) break;
+                if (cursor.idx >= lines.length || lines[cursor.idx].startsWith("@")) break;
+                value += newline + lines[cursor.idx++].trimEnd();
+              }
+            }
+            const prefixWidth = charLen(lhs) + 3;
+            if (value.includes("\n") || prefixWidth + charLen(value) > width) {
+              const parsed = parseJsonLiteral(value);
+              if (parsed.ok && parsed.value && isWrappableLiteral(parsed.value)) {
+                output += formatLiteral(parsed.value, 0, prefixWidth, width, newline);
+              } else {
+                output += value;
+              }
+            } else {
+              output += value;
+            }
+          } else {
+            output += trimmed;
+          }
+        } else {
+          output += line;
+        }
+      } else if (controlExpression !== null) {
+        output += controlExpression;
+      } else if (logic && !line.trimStart().startsWith("#") && !line.trimStart().startsWith("call ") && !line.trimEnd().endsWith(":") && (line.includes("{") || (() => {
+        const eq = assignmentIndex(line);
+        return eq >= 0 && line.slice(eq + 1).trimStart().startsWith("[");
+      })() || expressionDepth(line) > 0)) {
+        const indent = line.length - line.trimStart().length;
+        let expr = line.trim();
+        while (expressionDepth(expr) > 0) {
+          if (cursor.idx >= lines.length || lines[cursor.idx].startsWith("@")) break;
+          expr += " " + lines[cursor.idx++].trim();
+        }
+        output += " ".repeat(indent);
+        output += formatExpression(expr, indent, indent, width, newline);
+      } else if (runBlock) {
+        const indent = leadingWhitespaceCount(line);
+        while (levels.length > 0 && levels[levels.length - 1] > indent) {
+          levels.pop();
+        }
+        if (levels.length === 0 || levels[levels.length - 1] !== indent) {
+          levels.push(indent);
+        }
+        output += "    ".repeat(levels.length) + line.trimStart();
+      } else {
+        output += line;
+      }
+      output += newline;
+    }
+    return output;
+  }
+
+  // src/rune_parse.ts
+  function unquote(val) {
+    const t = val.trim();
+    if (t.length >= 2 && (t[0] === '"' && t[t.length - 1] === '"' || t[0] === "'" && t[t.length - 1] === "'")) {
+      return t.slice(1, -1);
+    }
+    return t;
+  }
+  function parseScalarValue(raw) {
+    const t = raw.trim();
+    if (t === "") return "";
+    if (t === "true") return true;
+    if (t === "false") return false;
+    if (t === "null") return null;
+    if (/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(t)) return Number(t);
+    if (t.startsWith("{") && t.endsWith("}") || t.startsWith("[") && t.endsWith("]")) {
+      try {
+        return JSON.parse(t);
+      } catch {
+        return t;
+      }
+    }
+    return unquote(t);
+  }
+  function findUnquotedEq(line) {
+    let quote = null;
+    let escaped = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (escaped) {
+        escaped = false;
+        continue;
+      }
+      if (quote && ch === "\\") {
+        escaped = true;
+        continue;
+      }
+      if (ch === '"' || ch === "'") {
+        quote = quote === ch ? null : quote ?? ch;
+        continue;
+      }
+      if (!quote && ch === "=") {
+        const prev = i > 0 ? line[i - 1] : "";
+        const next = i + 1 < line.length ? line[i + 1] : "";
+        if (prev !== "=" && prev !== "!" && prev !== "<" && prev !== ">" && next !== "=") {
+          return i;
+        }
+      }
+    }
+    return -1;
+  }
+  function leadingIndent(line) {
+    let n = 0;
+    for (const ch of line) {
+      if (ch === " " || ch === "	") n++;
+      else break;
+    }
+    return n;
+  }
+  function resolveSeriesList(series, path) {
+    if (path.length === 0) return null;
+    let list = series[path[0]];
+    if (!list) return null;
+    for (let i = 1; i < path.length; i++) {
+      const key = path[i];
+      let found;
+      for (let j = list.length - 1; j >= 0; j--) {
+        const item = list[j];
+        if (item && typeof item === "object" && !Array.isArray(item) && Object.prototype.hasOwnProperty.call(item, key)) {
+          const sub = item[key];
+          if (Array.isArray(sub)) {
+            found = sub;
+            break;
+          }
+        }
+      }
+      if (!found) return null;
+      list = found;
+    }
+    return list;
+  }
+  function parseRuneSource(source) {
+    const sections = [];
+    const rawLines = String(source ?? "").replace(/\r\n/g, "\n").split("\n");
+    let current = null;
+    let seriesStack = [];
+    let multilineKey = null;
+    let multilineBuf = [];
+    for (let i = 0; i < rawLines.length; i++) {
+      const raw = rawLines[i];
+      const trimmed = raw.trim();
+      if (multilineKey !== null) {
+        if (trimmed === "") {
+          if (current) current.kv[multilineKey] = multilineBuf.join("\n");
+          multilineKey = null;
+          multilineBuf = [];
+        } else {
+          multilineBuf.push(raw.trimStart());
+        }
+        continue;
+      }
+      if (trimmed === "" || trimmed.startsWith("#")) {
+        continue;
+      }
+      if (trimmed.startsWith("@")) {
+        const path = trimmed.slice(1).split("/").map((s) => s.trim()).filter(Boolean);
+        current = {
+          kind: path[0] || "",
+          name: path.length > 1 ? path.slice(1).join("/") : "",
+          path,
+          kv: {},
+          series: {}
+        };
+        sections.push(current);
+        seriesStack = [];
+        continue;
+      }
+      if (!current) continue;
+      const indent = leadingIndent(raw);
+      const isIndented = indent > 0;
+      const isInSeries = seriesStack.some((s) => indent > s.indent);
+      if (!isInSeries && trimmed.endsWith(">") && !trimmed.includes("=") && !trimmed.startsWith("if ")) {
+        multilineKey = trimmed.slice(0, -1).trim();
+        multilineBuf = [];
+        seriesStack = [];
+        continue;
+      }
+      if (trimmed.endsWith(":")) {
+        const key = trimmed.slice(0, -1).trim();
+        while (seriesStack.length > 0 && indent <= seriesStack[seriesStack.length - 1].indent) {
+          seriesStack.pop();
+        }
+        if (seriesStack.length === 0) {
+          if (!current.series[key]) current.series[key] = [];
+          seriesStack.push({ indent, path: [key] });
+        } else {
+          const parentPath = seriesStack[seriesStack.length - 1].path;
+          const parentList = resolveSeriesList(current.series, parentPath);
+          if (parentList) {
+            const nested = { [key]: [] };
+            parentList.push(nested);
+            seriesStack.push({ indent, path: [...parentPath, key] });
+          } else {
+            if (!current.series[key]) current.series[key] = [];
+            seriesStack.push({ indent, path: [key] });
+          }
+        }
+        continue;
+      }
+      if (isIndented && seriesStack.length > 0) {
+        while (seriesStack.length > 0 && indent <= seriesStack[seriesStack.length - 1].indent) {
+          seriesStack.pop();
+        }
+        if (seriesStack.length > 0) {
+          const list = resolveSeriesList(current.series, seriesStack[seriesStack.length - 1].path);
+          if (list) {
+            let itemText = trimmed;
+            while (expressionDepth(itemText) > 0 && i + 1 < rawLines.length && !rawLines[i + 1].trim().startsWith("@")) {
+              i++;
+              itemText += "\n" + rawLines[i].trimEnd();
+            }
+            if (itemText.startsWith("- ") && !itemText.startsWith("--")) {
+              itemText = itemText.slice(2).trim();
+            }
+            if (itemText.startsWith("{") && itemText.endsWith("}")) {
+              try {
+                list.push(JSON.parse(itemText));
+                continue;
+              } catch {
+              }
+            }
+            list.push(itemText);
+            continue;
+          }
+        }
+      } else {
+        seriesStack = [];
+      }
+      const eqIdx = findUnquotedEq(trimmed);
+      if (eqIdx > 0) {
+        const key = trimmed.slice(0, eqIdx).trim();
+        let val = trimmed.slice(eqIdx + 1).trim();
+        if ((val.startsWith("{") || val.startsWith("[")) && expressionDepth(val) > 0) {
+          while (expressionDepth(val) > 0 && i + 1 < rawLines.length && !rawLines[i + 1].trim().startsWith("@")) {
+            i++;
+            val += "\n" + rawLines[i].trimEnd();
+          }
+        }
+        current.kv[key] = parseScalarValue(val);
+      }
+    }
+    if (multilineKey !== null && current) {
+      current.kv[multilineKey] = multilineBuf.join("\n");
+    }
+    return { sections };
+  }
+
   // src/core_expression.ts
   var precedence = {
     "??": 1,
@@ -87,8 +873,49 @@ var __RuneVect = (() => {
       return Array.from({ length: n }, () => value);
     },
     hex: (n, width = 0) => Math.trunc(n).toString(16).padStart(width, "0"),
+    now: () => Date.now(),
+    to_number: (v, fallback = 0) => {
+      const n = Number(v);
+      return Number.isFinite(n) ? n : fallback;
+    },
+    round_to: (v, digits = 0) => {
+      const f = 10 ** Number(digits || 0);
+      const r = Math.round(Number(v) * f) / f;
+      return Object.is(r, -0) ? 0 : r;
+    },
+    deep_clone: (v) => cloneData(v),
+    entries: (obj) => obj && typeof obj === "object" && !Array.isArray(obj) ? Object.entries(obj).map(([key, value]) => ({ key, value })) : [],
+    insert_at: (arr, idx, val) => {
+      if (!Array.isArray(arr)) return [];
+      const copy = arr.slice();
+      const pos = Math.max(0, Math.min(copy.length, Math.trunc(Number(idx) || 0)));
+      copy.splice(pos, 0, val);
+      return copy;
+    },
+    remove_at: (arr, idx) => {
+      if (!Array.isArray(arr)) return [];
+      const copy = arr.slice();
+      const pos = Math.trunc(Number(idx));
+      if (pos >= 0 && pos < copy.length) copy.splice(pos, 1);
+      return copy;
+    },
+    replace_all: (s, from, to) => String(s ?? "").split(String(from)).join(String(to)),
+    regex_replace: (s, pattern, replacement) => String(s ?? "").replace(new RegExp(String(pattern), "g"), String(replacement)),
+    regex_match: (s, pattern) => {
+      const match = String(s ?? "").match(new RegExp(String(pattern)));
+      return match ? Array.from(match) : null;
+    },
     "json.stringify": JSON.stringify,
-    "json.parse": JSON.parse
+    "json.parse": JSON.parse,
+    "json.try_parse": (s) => {
+      try {
+        return JSON.parse(String(s));
+      } catch {
+        return null;
+      }
+    },
+    "rune.format": (s, width) => formatRuneSource(String(s ?? ""), width === void 0 ? 100 : Number(width)),
+    "rune.parse": (s) => parseRuneSource(String(s ?? ""))
   };
   var forbidden = /* @__PURE__ */ new Set(["__proto__", "constructor", "prototype"]);
   function safeKey(key) {
@@ -145,7 +972,7 @@ var __RuneVect = (() => {
         i += id[0].length;
         continue;
       }
-      const op = tail.match(/^(?:\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
+      const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
       if (!op) throw new Error(`Unexpected token: ${tail.slice(0, 20)}`);
       out.push({ kind: "op", value: op[0] });
       i += op[0].length;
@@ -197,7 +1024,10 @@ var __RuneVect = (() => {
       } else if (t.value === "[") {
         const items = [];
         while (peek() !== "]") {
-          items.push(expression());
+          if (peek() === "...") {
+            take();
+            items.push({ kind: "spread", items: [expression()] });
+          } else items.push(expression());
           if (peek() !== ",") break;
           take();
         }
@@ -206,6 +1036,13 @@ var __RuneVect = (() => {
       } else if (t.value === "{") {
         const items = [];
         while (peek() !== "}") {
+          if (peek() === "...") {
+            take();
+            items.push(["...", expression()]);
+            if (peek() !== ",") break;
+            take();
+            continue;
+          }
           const key = take();
           if (!["id", "string"].includes(key.kind)) throw new Error("Invalid object key");
           let value;
@@ -328,11 +1165,27 @@ var __RuneVect = (() => {
         return scope[e.value];
       case "array":
         return e.items.flatMap((item) => {
+          if (item.kind === "spread") {
+            const value2 = ev(item.items[0]);
+            return Array.isArray(value2) ? value2 : [];
+          }
           const value = ev(item);
           return expandsCollection(item) && Array.isArray(value) ? value : [value];
         });
-      case "object":
-        return Object.fromEntries(e.items.map(([k, v]) => [k, ev(v)]));
+      case "object": {
+        const obj = {};
+        for (const [k, v] of e.items) {
+          if (k === "...") {
+            const src = ev(v);
+            if (src && typeof src === "object" && !Array.isArray(src)) {
+              for (const [sk, sv] of Object.entries(src)) obj[safeKey(sk)] = sv;
+            }
+          } else {
+            obj[k] = ev(v);
+          }
+        }
+        return obj;
+      }
       case "member":
         return ev(e.items[0])?.[safeKey(ev(e.items[1]))];
       case "lookup": {
@@ -380,8 +1233,8 @@ var __RuneVect = (() => {
         if (name && Object.prototype.hasOwnProperty.call(functions, name)) return functions[name](...args);
         if (a.kind === "member") {
           const receiver = ev(a.items[0]), key = safeKey(ev(a.items[1]));
-          const arrays = ["push", "pop", "join", "slice", "map", "filter", "find", "some", "every", "includes", "indexOf"];
-          const strings = ["join", "slice", "includes", "indexOf", "split", "toLowerCase", "toUpperCase", "padStart"];
+          const arrays = ["push", "pop", "join", "slice", "concat", "map", "filter", "find", "findIndex", "some", "every", "includes", "indexOf"];
+          const strings = ["join", "slice", "includes", "indexOf", "split", "trim", "startsWith", "endsWith", "replace", "toLowerCase", "toUpperCase", "padStart"];
           if (Array.isArray(receiver) && arrays.includes(key) || typeof receiver === "string" && strings.includes(key)) {
             const result = receiver[key](...args);
             if (key === "push" || key === "pop") entitiesChanged(receiver);
@@ -409,9 +1262,9 @@ var __RuneVect = (() => {
           case "%":
             return x % y;
           case "==":
-            return String(x) === String(y);
+            return x == null && y == null || String(x) === String(y);
           case "!=":
-            return String(x) !== String(y);
+            return !(x == null && y == null) && String(x) !== String(y);
           case "<":
             return x < y;
           case ">":
@@ -544,6 +1397,34 @@ var __RuneVect = (() => {
               const branch = s.branches.find((b) => expr(b.condition, scope));
               const flow2 = block(branch ? branch.body : s.else_body, scope);
               if (flow2) return flow2;
+              break;
+            }
+            case "Match": {
+              const target = expr(s.expression, scope);
+              for (const c of s.cases || []) {
+                const pat = String(c.pattern || "").trim();
+                let matched = pat === "else" || pat === "_" || pat === "default" || pat === "*";
+                if (!matched) {
+                  for (const part of pat.split(",")) {
+                    const tp = part.trim();
+                    let cv;
+                    try {
+                      cv = expr(tp, scope);
+                    } catch {
+                      cv = tp;
+                    }
+                    if (cv === target || String(cv) === String(target) || tp === target) {
+                      matched = true;
+                      break;
+                    }
+                  }
+                }
+                if (matched) {
+                  const flow2 = block(c.body || [], scope);
+                  if (flow2) return flow2;
+                  break;
+                }
+              }
               break;
             }
             case "For": {

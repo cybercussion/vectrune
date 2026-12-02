@@ -58,17 +58,33 @@ set label = "Step {count}"
 
 At runtime, bare numeric strings are coerced to JSON numbers; `true`/`false` become JSON booleans.
 
-### Conditional — `if` / `else if` / `else`
+### Conditional — `if` / `else if` / `elif` / `else`
 
-Standard conditional branching. Indentation determines block scope.
+Standard conditional branching. Indentation determines block scope. `elif` is accepted as an alias for `else if`.
 
 ```vect
 if score >= 100:
     stdio -> "You win!"
 else if score > 50:
     stdio -> "Getting there."
+elif score > 20:
+    stdio -> "Warming up."
 else:
     stdio -> "Keep trying."
+```
+
+### Pattern matching — `match <expr>:`
+
+Matches a single expression against literal or comma-separated case patterns, with `else:` / `_:` / `default:` fallback:
+
+```vect
+match kind:
+    "box", "ramp":
+        stdio -> "Angular primitive"
+    "sphere":
+        stdio -> "Round primitive"
+    else:
+        stdio -> "Other: {kind}"
 ```
 
 ### While loop — `while <cond>:`
@@ -215,12 +231,14 @@ syntax. Native `.vect` execution embeds that code in QuickJS; host adapters
 provide interactive stdio and file output. Both adapters run the fixtures in
 `tests/conformance/expressions.json`.
 
-The common expression surface includes array/object literals, computed member
+The common expression surface includes array/object literals, object and array spread (`{ ...base, k: v }`, `[...xs, y]`), computed member
 access, operator precedence, ternary, Rune nullish fallback (including empty
-strings), short-circuit logic, arrow predicates, `.map/.filter/.find`, slicing
+strings), short-circuit logic, arrow predicates, `.push/.pop/.map/.filter/.find/.findIndex`, slicing
 and joining. Shared utility functions include `range(start, end?, step?)`,
-`repeat(value, count)`, `keys`, `values`, `len`, `hex(value, width?)`,
-`json.stringify`, `json.parse`, `floor`, `ceil`, `round`, `pow`, `sqrt`,
+`repeat(value, count)`, `keys`, `values`, `entries`, `len`, `hex(value, width?)`,
+`to_number`, `round_to`, `deep_clone`, `insert_at`, `remove_at`, `replace_all`,
+`regex_replace`, `regex_match`, `now`, `json.stringify`, `json.parse`, `json.try_parse`,
+`rune.parse`, `rune.format`, `floor`, `ceil`, `round`, `pow`, `sqrt`,
 `min`, `max`, `abs`, and `clamp`. **`sin` and `cos` take degrees**, as in Rune-Web.
 `round` uses JavaScript nearest-integer rounding; the guard baker explicitly
 implements ties-to-even color quantization to preserve its original palette.
@@ -249,7 +267,7 @@ Migration remains incremental: legacy-only programs continue through the
 existing executor, including `repeat from line` and `.vectrune` shared IR.
 Extended programs use the shared script engine. The legacy `set` syntax keeps
 its literal/interpolation behavior; prefer `name = expression` in new scripts.
-Do not mix `repeat from line` with extended constructs. Imports, pattern matching,
+Do not mix `repeat from line` with extended constructs. Imports,
 REPL integration, the remaining Rust backend expression migration and emulator
 parser/statement consolidation remain work under the language-parity roadmap. The CLI host's
 `file.write` capability is not a browser filesystem API.

@@ -23,6 +23,8 @@ pub struct Block {
     pub shape: ModelShape,
     #[serde(default)]
     pub emissive: bool,
+    #[serde(default)]
+    pub order: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -139,7 +141,13 @@ fn render_model_inner(
         origin[0] = x * tc - z * ts;
         origin[2] = x * ts + z * tc;
     }
-    for block in &model.blocks {
+    let mut order_indices: Vec<usize> = (0..model.blocks.len()).collect();
+    if model.blocks.windows(2).any(|w| w[1].order < w[0].order) {
+        order_indices.sort_by_key(|&idx| (model.blocks[idx].order, idx));
+    }
+    let mut written_by_model = vec![false; width * height];
+    for block_idx in order_indices {
+        let block = &model.blocks[block_idx];
         let color = match haze {
             Some((amount, tint)) if amount > 0.0 => blend(block.color, tint, amount),
             _ => block.color,
@@ -241,8 +249,12 @@ fn render_model_inner(
                 }
                 let index = y * width + x;
                 let hit = if near > 0.001 { near } else { face = exit_face; far };
-                if valid && far >= near && hit > 0.001 && hit < depth[index] {
-                    depth[index] = hit;
+                let eps = hit.max(1.0) * 1e-5;
+                let same_model = written_by_model[index];
+                let wins = if same_model { hit <= depth[index] + eps } else { hit < depth[index] };
+                if valid && far >= near && hit > 0.001 && wins {
+                    depth[index] = if same_model { depth[index].min(hit) } else { hit };
+                    written_by_model[index] = true;
                     buffer[index] = shade(color, curved_shade.unwrap_or(if face == 3 { 0.9 } else if face == 2 { 1.0 } else if face == 0 { 0.8 } else { 0.65 }));
                     if block.emissive {
                         if let Some(emission) = emission.as_deref_mut() {

@@ -13,6 +13,7 @@ import zipfile
 from urllib.parse import quote
 from xml.sax.saxutils import escape as xml_escape
 
+from build_ai_docs import write_ai_docs
 from reference_inventory import ROOT, inventory
 
 GUIDES = ROOT / 'knowledge/reference/api-docs.json'
@@ -197,6 +198,7 @@ def build_docs(destination, binary, base='/', site_url='https://vectrune.com', s
         write(page['route'], page['title'], page['description'], body)
     (destination / 'docs').mkdir(parents=True, exist_ok=True)
     (destination / 'docs/search-index.json').write_text(json.dumps(search, ensure_ascii=False, separators=(',', ':')) + '\n', encoding='utf-8')
+    write_ai_docs(destination, catalog, guides, base=base, site_url=site_url)
     urls = ''.join('<url><loc>' + xml_escape(site_url.rstrip('/') + base + route + '/') + '</loc></url>' for route in routes)
     (destination / 'docs/sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' + urls + '</urlset>\n', encoding='utf-8')
     return routes

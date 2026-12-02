@@ -20,3 +20,8 @@ action openExample(example):
     selectedExample = example
     activePage = "examples"
     activeSection = ""
+
+action openApiStudio(preset):
+    storage.set("rune_api_studio_preset", preset)
+    activePage = "api-studio"
+    activeSection = ""

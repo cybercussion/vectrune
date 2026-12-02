@@ -143,6 +143,13 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
         if slug in {'neon-circuit', 'marble-run', 'dog-walker'}:
             html = html.replace('</body>', '<script src="../../mobile-game-rotation.js?v=1"></script></body>', 1)
         (game / "index.html").write_text(html, encoding="utf-8")
+    for slug, entry in [("rune-studio", "studio/rune_studio.rune"),
+                        ("model-studio", "model_studio/model_studio.rune"),
+                        ("api-studio", "api_studio/api_studio.rune")]:
+        tool = assets / "tools" / slug
+        tool.mkdir(parents=True, exist_ok=True)
+        result = subprocess.run([binary, str(SITE.parent / "examples/rune-web" / entry), "-o", "html"], capture_output=True, text=True, encoding="utf-8", check=True)
+        (tool / "index.html").write_text(result.stdout, encoding="utf-8")
     from build_developer_starter import archive
     developer = assets / 'content/developer'
     developer.mkdir(parents=True, exist_ok=True)
@@ -163,18 +170,6 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
     docs_routes = build_docs(destination, binary, base, site_url, docs_selected)
     manifest = {"locales": [folder for _, folder in LOCALES], "routes": list(dict.fromkeys(["home", *inventory, *docs_routes]))}
     (destination / "routes.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    site_root = site_url.rstrip("/") + base
-    links = [
-        ("Publish an add-on", "artifacts/authoring/", "Scaffold a package and submit it to the official catalog."),
-        ("Add-on catalog", "artifacts/", "Find Rune libraries and native connectors."),
-        ("Language and library reference", "docs/", "Look up syntax, commands, and APIs."),
-    ]
-    lines = ["# Vectrune", "", "> A declarative language and runtime for APIs and web apps.", "", "## Documentation", ""]
-    lines.extend(f"- [{title}]({site_root}{path}): {description}"
-                 for title, path, description in links if path.rstrip("/") in manifest["routes"])
-    lines.extend(["", "## Contributing", "",
-                  "- [CONTRIBUTING.md](https://github.com/davethomas11/vectrune/blob/main/CONTRIBUTING.md): Contribution and review guidelines.", ""])
-    (destination / "llms.txt").write_text("\n".join(lines), encoding="utf-8")
     return manifest
 
 

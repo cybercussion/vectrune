@@ -1,0 +1,156 @@
+@Logic/api_studio
+
+state:
+    api_protocol = "rest"
+    selected_preset = "secure_orders"
+    project_id = "secure_orders"
+    app_name = "SecureOrdersAPI"
+    app_version = "1.0.0"
+    app_port = 8080
+    swagger_enabled = true
+    cors_mode = "origins"
+    cors_origins = "https://app.example.com, http://localhost:3000"
+    default_auth = "JWTAuth"
+    rate_limit_enabled = true
+    rate_limit_requests = 60
+    rate_limit_window = 60
+    rate_limit_key = "ip"
+
+    saved_apis = []
+    auth_schemes = []
+    schemas = []
+    routes = []
+    resolvers = []
+    memory_collections = []
+
+    active_section = "route"
+    selected_auth_id = 1
+    selected_schema_id = 1
+    selected_route_id = 2
+    selected_resolver_id = 0
+    next_id = 100
+    show_code_panel = true
+    show_add_auth_picker = false
+
+    new_auth_type = "jwt"
+    new_field_name = ""
+    new_field_type = "string"
+    new_arg_name = ""
+    new_arg_type = "string"
+    new_cred_a = ""
+    new_cred_b = ""
+    new_cred_roles = "user"
+    new_cred_scopes = "orders:read"
+
+    sim_route_id = 2
+    sim_resolver_id = 0
+    sim_gql_query = ""
+    sim_gql_vars = "{}"
+    sim_auth_mode = "JWTAuth"
+    sim_username = "alice"
+    sim_password = "alice-pass"
+    sim_token = ""
+    sim_api_key = ""
+    sim_hmac_valid = true
+    sim_path_params = {}
+    sim_body = "{\"id\":\"ord-42\",\"item\":\"Laser Sword\",\"amount\":199}"
+    sim_buckets = {}
+    sim_last_status = 0
+    sim_last_reason = "Choose a route and click Send Request, or try a 1-click scenario above."
+    sim_last_headers = []
+    sim_last_body = ""
+    sim_last_auth_json = ""
+    sim_last_curl = ""
+    sim_request_count = 0
+    sim_is_sending = false
+    sim_pending_mode = ""
+
+    active_output_tab = "rune"
+    import_code = ""
+    is_fullscreen = false
+    status_message = "Ready"
+
+computed:
+    is_graphql = api_protocol == "graphql"
+    can_undo = history.can_undo
+    can_redo = history.can_redo
+    has_sidebar = active_section == "route" or active_section == "auth" or active_section == "schema"
+    wb_layout_cls = has_sidebar ? (show_code_panel ? "wb-body wb-3col" : "wb-body wb-2col-list") : (show_code_panel ? "wb-body wb-2col-code" : "wb-body wb-1col")
+    auth_count = auth_schemes.length
+    schema_count = schemas.length
+    route_count = routes.length
+    resolver_count = resolvers.length
+    protected_route_count = count_protected_routes(routes, default_auth)
+    public_route_count = routes.length - protected_route_count
+    auth_rows = build_auth_rows(auth_schemes, selected_auth_id)
+    schema_rows = build_schema_rows(schemas, selected_schema_id)
+    route_rows = build_route_rows(routes, selected_route_id, default_auth)
+    resolver_rows = build_resolver_rows(resolvers, selected_resolver_id)
+
+    selected_auth = auth_schemes.find(a => a.id == selected_auth_id)
+    has_selected_auth = selected_auth != null
+    sel_auth_name = selected_auth != null ? selected_auth.name : ""
+    sel_auth_type = selected_auth != null ? selected_auth.type : "jwt"
+    sel_auth_title = auth_type_title(sel_auth_type)
+    sel_auth_desc = auth_type_description(sel_auth_type)
+    sel_auth_entries = selected_auth != null ? (selected_auth.entries ?? []) : []
+
+    selected_schema = schemas.find(s => s.id == selected_schema_id)
+    has_selected_schema = selected_schema != null
+    sel_schema_name = selected_schema != null ? selected_schema.name : ""
+    sel_schema_fields = selected_schema != null ? (selected_schema.fields ?? []) : []
+
+    selected_route = routes.find(r => r.id == selected_route_id)
+    has_selected_route = selected_route != null
+    sel_route_method = selected_route != null ? selected_route.method : "GET"
+    sel_route_method_cls = "method-" + sel_route_method.toLowerCase()
+    sel_route_path = selected_route != null ? selected_route.path : "/"
+    sel_route_auth_mode = selected_route != null ? selected_route.auth_mode : "inherit"
+    sel_route_auth_schemes = selected_route != null ? (selected_route.auth_schemes ?? []) : []
+    sel_route_scheme_toggles = build_route_scheme_toggles(auth_schemes, sel_route_auth_schemes)
+    sel_route_roles = selected_route != null ? (selected_route.roles ?? "") : ""
+    sel_route_scopes = selected_route != null ? (selected_route.scopes ?? "") : ""
+    sel_route_expect = selected_route != null ? (selected_route.expect ?? "") : ""
+    sel_route_rl_mode = selected_route != null ? (selected_route.rl_mode ?? "inherit") : "inherit"
+    sel_route_rl_requests = selected_route != null ? (selected_route.rl_requests ?? 20) : 20
+    sel_route_rl_window = selected_route != null ? (selected_route.rl_window ?? 60) : 60
+    sel_route_rl_key = selected_route != null ? (selected_route.rl_key ?? "ip") : "ip"
+    sel_route_steps = selected_route != null ? (selected_route.steps ?? "") : ""
+    sel_route_auth_pill = route_auth_summary(selected_route, default_auth)
+    sel_route_effective_auth = effective_route_auth_names(selected_route, default_auth)
+    sel_route_is_public = sel_route_effective_auth.length == 0
+    sel_route_access_pill = route_access_summary(selected_route)
+    sel_route_rl_pill = route_rl_summary(selected_route, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
+
+    selected_resolver = resolvers.find(r => r.id == selected_resolver_id)
+    has_selected_resolver = selected_resolver != null
+    sel_resolver_kind = selected_resolver != null ? selected_resolver.kind : "query"
+    sel_resolver_badge = sel_resolver_kind == "mutation" ? "MUTATION" : "QUERY"
+    sel_resolver_cls = sel_resolver_kind == "mutation" ? "method-patch" : "method-get"
+    sel_resolver_name = selected_resolver != null ? selected_resolver.name : ""
+    sel_resolver_return_type = selected_resolver != null ? (selected_resolver.return_type ?? "JSON") : "JSON"
+    sel_resolver_args = selected_resolver != null ? (selected_resolver.args ?? []) : []
+    sel_resolver_roles = selected_resolver != null ? (selected_resolver.roles ?? "") : ""
+    sel_resolver_scopes = selected_resolver != null ? (selected_resolver.scopes ?? "") : ""
+    sel_resolver_steps = selected_resolver != null ? (selected_resolver.steps ?? "") : ""
+    sel_resolver_ret = selected_resolver != null ? resolver_sdl_return(selected_resolver) : "JSON"
+    sel_resolver_access_pill = ((sel_resolver_roles.trim() != "" or sel_resolver_scopes.trim() != "") ? ("RBAC: " + (sel_resolver_roles.trim() != "" ? sel_resolver_roles.trim() : sel_resolver_scopes.trim())) : "Any authenticated caller")
+
+    sim_route = routes.find(r => r.id == sim_route_id)
+    sim_route_method = sim_route != null ? sim_route.method : "GET"
+    sim_route_method_cls = "method-" + sim_route_method.toLowerCase()
+    sim_route_has_body = sim_route_method == "POST" or sim_route_method == "PUT" or sim_route_method == "PATCH"
+    sim_route_param_rows = build_sim_param_rows(sim_route, sim_path_params)
+    sim_route_has_params = sim_route_param_rows.length > 0
+    sim_route_summary = describe_route_policy(sim_route, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key)
+    sim_resolver = resolvers.find(r => r.id == sim_resolver_id)
+    sim_gql_arg_rows = build_sim_gql_arg_rows(sim_resolver, sim_gql_vars)
+    sim_gql_has_args = sim_gql_arg_rows.length > 0
+    sim_scheme_obj = auth_schemes.find(a => a.name == sim_auth_mode)
+    sim_scheme_type = sim_scheme_obj != null ? sim_scheme_obj.type : "none"
+    sim_status_class = sim_last_status == 429 ? "warn" : (sim_last_status >= 400 ? "err" : "ok")
+
+    exported_rune = is_graphql ? format_graphql_rune(app_name, app_version, app_port, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, resolvers, memory_collections) : format_api_rune(app_name, app_version, app_port, swagger_enabled, cors_mode, cors_origins, default_auth, rate_limit_enabled, rate_limit_requests, rate_limit_window, rate_limit_key, auth_schemes, schemas, routes)
+    exported_tests = is_graphql ? format_graphql_tests(app_name, default_auth, resolvers) : format_api_tests(app_name, default_auth, routes)
+    exported_openapi = format_openapi_json(app_name, app_version, default_auth, rate_limit_enabled, auth_schemes, schemas, routes)
+    exported_sdl = format_graphql_sdl(schemas, resolvers)

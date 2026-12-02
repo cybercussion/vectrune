@@ -18,6 +18,7 @@ import { setStorageItem, removeStorageItem, clearStorage } from './storage';
 import type { ActionStep, Scope } from './types';
 import { NO_ACTION, STOP } from './builtins/command';
 import { editStudioTrack, placeStudioNote, STUDIO_STEP_IDS_PER_VOICE, STUDIO_STRIP_TICK_WIDTH, STUDIO_TICK_WIDTH, studioBarTicks, studioScoreLanes, studioStretchTicks, studioTokenTicks, studioTrackPatterns } from './studio_sequencer';
+import { drawPixel3DView, type Pixel3DScene } from './pixel3d_view';
 import { entityMoved, entitiesChanged } from './pixel3d/entities';
 import { callableName, moduleState } from './modular';
 
@@ -55,6 +56,7 @@ export function assignPath(
     current = state[baseKey];
     if (segments.length === 1) {
       state[baseKey] = value;
+      ctx().stateVersion = (ctx().stateVersion || 0) + 1;
       entitiesChanged(value);
       return;
     }
@@ -672,6 +674,18 @@ function syncMusicState(state: any): void {
     return true;
   }
 
+  // Generic Pixel-3D preview canvas draw: pixel3d.draw(viewId, scene)
+  if (trimmed.startsWith('pixel3d.draw(') && trimmed.endsWith(')')) {
+    const scope = buildScope(locals, trimmed);
+    const parts = splitTopLevel(trimmed.slice('pixel3d.draw('.length, -1), ',');
+    if (parts.length >= 2) {
+      const viewId = String(evaluateExpression(parts[0], scope) ?? 'main');
+      const scene = evaluateExpression(parts[1], scope) as Pixel3DScene;
+      drawPixel3DView(viewId, scene);
+    }
+    return true;
+  }
+
   // Local storage statements: storage.set(key, val), storage.save(key, val), storage.remove(key), storage.clear()
   if (
     trimmed.startsWith('storage.set(') ||
@@ -960,6 +974,45 @@ function syncMusicState(state: any): void {
     return true;
   }
 
+  // Generic undo/redo history commands:
+  //   history.checkpoint(["frames", "palette"], 40)
+  //   history.push(entry_or_keys, 40)
+  //   history.undo / history.undo()
+  //   history.redo / history.redo()
+  //   history.clear / history.clear()
+  const historyStmt = trimmed.match(/^history\.(checkpoint|push|undo|redo|clear)(?:\(([\s\S]*)\)|\s+([\s\S]*))?$/);
+  if (historyStmt) {
+    const context = ctx();
+    const hist = context.history;
+    if (!hist) return true;
+    const cmd = historyStmt[1];
+    const rawArgs = (historyStmt[2] ?? historyStmt[3] ?? '').trim();
+    const evalArgs = rawArgs
+      ? splitTopLevel(rawArgs, ',').map(a => evaluateExpression(a.trim(), buildScope(locals, trimmed)))
+      : [];
+    if (cmd === 'checkpoint') {
+      const keys = Array.isArray(evalArgs[0]) ? evalArgs[0].map(String) : [];
+      const maxCap = evalArgs[1] !== undefined ? Number(evalArgs[1]) : 50;
+      hist.checkpoint(context.app.state, keys, maxCap);
+    } else if (cmd === 'push') {
+      const arg = evalArgs[0];
+      const maxCap = evalArgs[1] !== undefined ? Number(evalArgs[1]) : 50;
+      if (Array.isArray(arg)) {
+        hist.checkpoint(context.app.state, arg.map(String), maxCap);
+      } else if (arg && typeof arg === 'object' && 'keys' in (arg as Record<string, unknown>)) {
+        hist.pushEntry(arg as { keys: string[]; snapshot: Record<string, unknown> }, maxCap);
+      }
+    } else if (cmd === 'undo') {
+      hist.undo(context.app.state);
+    } else if (cmd === 'redo') {
+      hist.redo(context.app.state);
+    } else if (cmd === 'clear') {
+      hist.clear();
+    }
+    context.stateVersion = (context.stateVersion || 0) + 1;
+    return true;
+  }
+
   // Assignment handling – placed before builtin processing so RHS can be a builtin expression
   // Exclude push syntax which is handled separately
   if (trimmed.includes('=') && !trimmed.match(/^.+?\.push\(/)) {
@@ -968,6 +1021,29 @@ function syncMusicState(state: any): void {
       const rawLeft = assignmentMatch[1].trim();
       const left = rawLeft.replace(/^(?:local|let)\s+/, '');
       const right = assignmentMatch[2].trim();
+
+      // Generic history.capture(keys) / history.undo() / history.redo() as RHS values
+      const histRhs = right.match(/^history\.(capture|undo|redo)\(([\s\S]*)\)$/);
+      if (histRhs && ctx().history) {
+        const hist = ctx().history!;
+        const fn = histRhs[1];
+        const rawA = histRhs[2].trim();
+        const aVals = rawA
+          ? splitTopLevel(rawA, ',').map(a => evaluateExpression(a.trim(), buildScope(locals, trimmed)))
+          : [];
+        let result: unknown = null;
+        if (fn === 'capture') {
+          const keys = Array.isArray(aVals[0]) ? aVals[0].map(String) : [];
+          result = hist.captureOnly(ctx().app.state, keys);
+        } else if (fn === 'undo') {
+          result = hist.undo(ctx().app.state);
+        } else if (fn === 'redo') {
+          result = hist.redo(ctx().app.state);
+        }
+        if (left !== rawLeft) locals[left] = result;
+        else assignPath(left, result, locals);
+        return true;
+      }
 
       // Try builtin expression first
       const builtinVal = handleBuiltin(right, locals);
@@ -1055,14 +1131,37 @@ function suspendForFetch(
   );
 }
 
+export interface ReturnBox {
+  returned: boolean;
+  value: unknown;
+}
+
+export function executeHelperSteps(
+  steps: ActionStep[],
+  locals: Record<string, unknown>,
+): unknown {
+  const box: ReturnBox = { returned: false, value: undefined };
+  executeSteps(steps, locals, true, box);
+  return box.value;
+}
+
 export function executeSteps(
   steps: ActionStep[],
   locals: Record<string, unknown>,
   nested = false,
+  returnBox?: ReturnBox,
 ): boolean {
   for (let i = 0; i < steps.length; i++) {
     const step = steps[i];
     if (Object.prototype.hasOwnProperty.call(step, 'Statement')) {
+      const stmt = String(step.Statement || '').trim();
+      if (returnBox && (stmt === 'return' || stmt.startsWith('return '))) {
+        returnBox.returned = true;
+        returnBox.value = stmt === 'return'
+          ? undefined
+          : evaluateExpression(stmt.slice(7).trim(), buildScope(locals, stmt));
+        return false;
+      }
       const storage = storageAssignment(step.Statement!);
       if (storage) {
         if (nested) throw new Error('Storage I/O must be a top-level action step');
@@ -1100,7 +1199,19 @@ export function executeSteps(
           ),
         )
       ) {
-        if (!executeSteps(conditional.steps || [], locals, true)) return false;
+        if (!executeSteps(conditional.steps || [], locals, true, returnBox)) return false;
+      } else {
+        let branchTaken = false;
+        for (const branch of conditional.else_branches || []) {
+          if (Boolean(evaluateExpression(branch.condition, buildScope(locals, branch.condition)))) {
+            branchTaken = true;
+            if (!executeSteps(branch.steps || [], locals, true, returnBox)) return false;
+            break;
+          }
+        }
+        if (!branchTaken && conditional.else_steps && conditional.else_steps.length > 0) {
+          if (!executeSteps(conditional.else_steps, locals, true, returnBox)) return false;
+        }
       }
     }
 
@@ -1136,7 +1247,7 @@ export function executeSteps(
           }
         }
         if (matched) {
-          if (!executeSteps(c.steps || [], locals, true)) return false;
+          if (!executeSteps(c.steps || [], locals, true, returnBox)) return false;
           break;
         }
       }
@@ -1159,7 +1270,14 @@ export function executeSteps(
           if (loop.index_name) {
             childLocals[loop.index_name] = i;
           }
-          if (!executeSteps(loop.steps || [], childLocals, true)) {
+          const cont = executeSteps(loop.steps || [], childLocals, true, returnBox);
+          for (const key of Object.keys(locals)) {
+            if (key !== loop.item_name && key !== loop.index_name) {
+              locals[key] = childLocals[key];
+            }
+          }
+          if (!cont) {
+            if (returnBox?.returned) return false;
             break;
           }
         }

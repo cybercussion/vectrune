@@ -19,11 +19,33 @@ view:
                 a .showcase-tile href="{i18n.Common.base_path}marble-run" data-route-link=true click="navigate('marble-run')":
                     img src=/assets/marble-run-cover.png width=640 height=400 alt="" decoding=async
                     strong "%i18n.MarbleRun.play%"
+        section .home-studios aria-label="%i18n.SiteMenu.studios_title%":
+            div .section-heading:
+                h2 "%i18n.SiteMenu.studios_title%"
+                p "%i18n.SiteMenu.studios_description%"
+            div .home-studios-grid:
+                a .studio-feature-card .featured href="{i18n.Common.base_path}api-studio" data-route-link=true click="navigate('api-studio')":
+                    span .studio-card-tag "%i18n.SiteMenu.studio_api_tag%"
+                    h3 "%i18n.SiteMenu.studio_api_title%"
+                    p "%i18n.SiteMenu.studio_api_desc%"
+                    span .studio-card-cta "%i18n.SiteMenu.studio_api_cta%"
+                a .studio-feature-card href="{i18n.Common.base_path}model-studio" data-route-link=true click="navigate('model-studio')":
+                    span .studio-card-tag "%i18n.SiteMenu.studio_model_tag%"
+                    h3 "%i18n.SiteMenu.studio_model_title%"
+                    p "%i18n.SiteMenu.studio_model_desc%"
+                    span .studio-card-cta "%i18n.SiteMenu.studio_model_cta%"
+                a .studio-feature-card href="{i18n.Common.base_path}studio" data-route-link=true click="navigate('studio')":
+                    span .studio-card-tag "%i18n.SiteMenu.studio_music_tag%"
+                    h3 "%i18n.SiteMenu.studio_music_title%"
+                    p "%i18n.SiteMenu.studio_music_desc%"
+                    span .studio-card-cta "%i18n.SiteMenu.studio_music_cta%"
         QuickstartSection
         SandboxSection code="{raw ../../../examples/beginner/app.rune}"
-        section .card:
-            h2 "%i18n.Developer.badge%"
-            p "%i18n.Developer.start_intro%"
+        section .card .developer-callout:
+            div .developer-callout-copy:
+                p .eyebrow "%i18n.Developer.group%"
+                h2 "%i18n.Developer.badge%"
+                p "%i18n.Developer.start_intro%"
             a .secondary-cta href="{i18n.Common.base_path}developer" data-route-link=true click="navigate('developer')" "%i18n.Developer.start%"
         LanguageTourSection
         WalkthroughSection

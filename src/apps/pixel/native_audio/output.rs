@@ -1,10 +1,16 @@
 //! Native device output shared by desktop games and terminal tones.
-use super::{Bridge, Mixer};
-use anyhow::{Context, Result};
+#[cfg(feature = "native-audio")]
+use super::Mixer;
+use super::Bridge;
+#[cfg(feature = "native-audio")]
+use anyhow::Context;
+use anyhow::Result;
+#[cfg(feature = "native-audio")]
 use cpal::{
     traits::{DeviceTrait, HostTrait, StreamTrait},
     FromSample, SampleFormat, SizedSample,
 };
+#[cfg(feature = "native-audio")]
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -14,16 +20,19 @@ use std::{
 };
 
 pub struct Output {
+    #[cfg(feature = "native-audio")]
     _stream: Option<cpal::Stream>,
     pub bridge: Bridge,
 }
 impl Output {
     pub fn silent() -> Self {
         Self {
+            #[cfg(feature = "native-audio")]
             _stream: None,
             bridge: Bridge::silent(),
         }
     }
+    #[cfg(feature = "native-audio")]
     pub fn open() -> Result<Self> {
         let device = cpal::default_host()
             .default_output_device()
@@ -60,7 +69,14 @@ impl Output {
             bridge,
         })
     }
+    #[cfg(not(feature = "native-audio"))]
+    pub fn open() -> Result<Self> {
+        anyhow::bail!(
+            "Native audio output is disabled in this build (compiled without the `native-audio` feature)"
+        )
+    }
 }
+#[cfg(feature = "native-audio")]
 fn build<T: SizedSample + FromSample<f32>>(
     device: &cpal::Device,
     config: cpal::StreamConfig,

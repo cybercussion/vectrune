@@ -1,0 +1,30 @@
+#!RUNE
+
+import "parts"
+
+@App
+name = RuneModelStudio
+version = 1.0
+type = REST
+port = 3002
+
+@Frontend
+type = rune-web
+path = %ROOT%
+page = model_studio
+
+@Page/model_studio
+title = Rune Model Studio — Pixel-3D Model Editor & Animator
+style = model_studio
+logic = model_studio
+on_mount = initStudio
+view:
+    main .model-studio-cabinet:
+        ModelStudioHeader
+        ModelProjectBar
+        div .model-workspace:
+            ModelToolsPanel
+            ModelViewportPanel
+            ModelInspectorPanel
+        ModelTimelinePanel
+        ModelCodeTabs

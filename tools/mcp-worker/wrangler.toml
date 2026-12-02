@@ -1,0 +1,12 @@
+name = "vectrune-mcp"
+main = "worker.js"
+compatibility_date = "2025-03-01"
+
+[vars]
+DOCS_INDEX_URL = "https://vectrune.com/docs-index.json"
+CACHE_TTL_SECONDS = "300"
+
+# Attach to mcp.vectrune.com once DNS is delegated to Cloudflare:
+# [[routes]]
+# pattern = "mcp.vectrune.com"
+# custom_domain = true

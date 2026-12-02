@@ -1,0 +1,30 @@
+#!RUNE
+
+import "parts"
+
+@App
+name = RuneApiStudio
+version = 1.0
+type = REST
+port = 3003
+
+@Frontend
+type = rune-web
+path = %ROOT%
+page = api_studio
+
+@Page/api_studio
+title = Rune API Studio — REST API & Auth Builder
+style = api_studio
+logic = api_studio
+on_mount = initApiStudio
+view:
+    main .wb-shell:
+        ApiStudioHeader
+        ApiProjectBar
+        div class="{wb_layout_cls}":
+            if has_sidebar:
+                ApiSidebar
+            ApiEditorPanel
+            if show_code_panel:
+                ApiOutputCabinet

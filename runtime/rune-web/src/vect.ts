@@ -57,6 +57,30 @@ export function run(program: { statements: Stmt[] }, host: Host, scriptDir = '.'
             const branch = s.branches.find((b: any) => expr(b.condition, scope));
             const flow = block(branch ? branch.body : s.else_body, scope); if (flow) return flow; break;
           }
+          case 'Match': {
+            const target = expr(s.expression, scope);
+            for (const c of s.cases || []) {
+              const pat = String(c.pattern || '').trim();
+              let matched = pat === 'else' || pat === '_' || pat === 'default' || pat === '*';
+              if (!matched) {
+                for (const part of pat.split(',')) {
+                  const tp = part.trim();
+                  let cv: any;
+                  try { cv = expr(tp, scope); } catch { cv = tp; }
+                  if (cv === target || String(cv) === String(target) || tp === target) {
+                    matched = true;
+                    break;
+                  }
+                }
+              }
+              if (matched) {
+                const flow = block(c.body || [], scope);
+                if (flow) return flow;
+                break;
+              }
+            }
+            break;
+          }
           case 'For': {
             const collection = expr(s.collection, scope);
             if (!Array.isArray(collection) && typeof collection !== 'string') throw new Error('for requires a collection');

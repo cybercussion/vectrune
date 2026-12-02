@@ -32,9 +32,13 @@ along local `+y`, and reaches one tile high.
 `from` components must be integers from -32 to 32; `size` components must be
 integers from 1 to 32. A model contains 1-256 boxes. Colors are single ASCII
 symbols from the selected palette; unknown or transparent colors are errors.
-Boxes may touch or overlap; nearest visible surfaces are rendered. Texture
-mapping, mesh triangles, animation rigs, and translucent boxes are not part of
-this initial format.
+Boxes may touch or overlap; nearest visible surfaces are rendered. Each block
+or shape also accepts an optional integer `order` (`-1000` to `1000`, default
+`0`) to control coplanar rendering order: parts render in ascending `order`,
+falling back to their authored load order on ties, so flush details (such as a
+helmet visor, belt buckle, or shield emblem) render deterministically on top
+without Z-fighting at any camera angle. Texture mapping, mesh triangles, and
+translucent boxes are not part of this format.
 
 ## Placement and rotation
 
@@ -111,9 +115,86 @@ For solid obstacles, pair a prop with existing map wall collision. Very large
 or numerous block models increase CPU rendering cost; start with a handful of
 boxes per prop.
 
+## Model animations (`@Animation`)
+
+Declare reusable multi-frame animations for Pixel-3D models (or billboard
+sprites) with `@Animation/<name>` — using hierarchical names like
+`@Animation/knight/idle`, `@Animation/knight/walk`, and
+`@Animation/knight/slash` for multiple clips per character:
+
+```rune
+@Animation/knight/idle
+fps = 4
+frames = ["knight_f1", "knight_f2"]
+
+@Animation/knight/slash
+fps = 10
+mode = "once"
+interpolate = true
+frames:
+    {"model": "knight_f1", "label": "Windup", "z": 0.04, "angle": -18, "pitch": -4}
+    {"model": "knight_f2", "label": "Strike", "x": 0.14, "angle": 24, "pitch": 6, "scale": 1.04}
+    {"model": "knight_f1", "label": "Recover"}
+```
+
+- `fps`: playback rate from `(0, 60]` (default `8`).
+- `mode`: `"loop"` (default), `"pingpong"`, or `"once"`.
+- `interpolate`: boolean (default `false`); when `true`, smoothly tweens keyframe
+  transforms (`x`, `y`, `z`, `angle`, `pitch`, `scale`, `dissolve`) between
+  adjacent frames.
+- `frames`: either a `frames = [...]` list or a `frames:` series of 1–128
+  entries. Each entry is a `@Model` (or `@Sprite`) name string or a keyframe
+  object with `model` (or `sprite`) plus optional `label`, `x`, `y`, `z`,
+  `angle`, `pitch`, `scale`, and `dissolve`.
+
+Bind an animation to a scene thing with no per-tick animation `@Logic`:
+
+```rune
+# Drop-in binding (mirrors 2D Pixel entity.sprite):
+enemy.model = "knight/walk"
+
+# Or explicit clip + timing controls:
+enemy.animation = "knight/slash"
+enemy.anim_start = tick_count   # restart "once" clips from frame 0
+enemy.anim_speed = 1.0          # optional playback multiplier (default 1)
+enemy.anim_time = 0.25          # optional explicit playback time in seconds
+```
+
+During rendering (in both browser and native desktop Pixel-3D hosts), keyframe
+transforms compose onto the actor's world transform: local `(x, y)` offsets
+rotate by the actor's `angle` and scale with `scale`, `z`/`angle`/`pitch` add,
+`scale` multiplies, and `dissolve` takes `max(actor.dissolve, frame.dissolve)`.
+
 Sources: [compiler](../../src/apps/pixel3d/mod.rs),
+[animation sampler](../../runtime/rune-web/src/pixel3d/animation.ts),
 [browser model renderer](../../runtime/rune-web/src/pixel3d/model.ts),
 [native model renderer](../../src/apps/pixel3d/model.rs),
 [example stairs](../../examples/games/rune_crypt/models.rune),
 [browser tests](../../runtime/rune-web/tests/pixel3d.test.ts),
 [compiler/native tests](../../tests/pixel3d_app.rs).
+
+## Visual authoring with Rune Model Studio
+
+[Rune Model Studio](../../examples/rune-web/model_studio/model_studio.rune) is a
+Rune-Web editor and animator hosted on the teaching site at `/model-studio` (with
+a `/models` alias). It renders live previews using the shared analytic Pixel-3D
+`renderModel` and `EnhancedLighting` bloom pipeline.
+
+- Sculpt with all four Pixel-3D primitives (`box` blocks plus `sphere`,
+  `cylinder`, and `ramp` shapes), edit `@Palette` colors and `emissive` glow
+  flags, adjust `unit` and `contact_shadow`, and use the 6-mode 3D Viewport
+  Toolbox (Select, Move, Resize, Place, Paint, Erase) with undo/redo.
+- Author **multiple named `@Animation/<model>/<clip>` clips per model** (such as
+  `idle`, `walk`, and `slash`), copy and paste poses across clips, configure
+  per-clip `fps`, `loop` / `pingpong` / `once` playback, transform tweening,
+  and onion skinning. Identical pose geometry is deduplicated across all clips
+  when exporting `@Model` sections.
+- Paste existing `@Palette`, `@Model`, and `@Animation` declarations into
+  **Import .rune** to inspect or animate game models, save projects to browser
+  storage, and export ready-to-use `.rune` files directly for Pixel-3D games.
+
+```sh
+vectrune examples/rune-web/model_studio/model_studio.rune
+vectrune test examples/rune-web/model_studio
+python3 tests/browser/model_studio.py
+```

@@ -1,0 +1,104 @@
+@Logic/model_studio
+
+state:
+    selected_preset = "dungeon_knight"
+    model_id = "knight"
+    model_title = "Dungeon Knight"
+    palette_name = "knight"
+    unit = 0.1
+    contact_shadow = 0.65
+    saved_models = []
+
+    fps = 6
+    playback_mode = "loop"
+    interpolate_transforms = true
+    is_playing = false
+    play_start_ms = 0
+    spin_start_ms = 0
+    is_fullscreen = false
+
+    camera_yaw = -135
+    camera_pitch = -24
+    camera_zoom = 4.2
+    turntable = false
+    show_grid = true
+    show_axes = true
+    show_glow = true
+    show_onion_skin = false
+    viewport_resolution = "1280x800"
+    tool_mode = "select"
+    place_kind = "box"
+    hud_hint = "Click part to select · Drag to orbit · Wheel zoom · Keys 1–6 switch tools"
+    drag_snapshot = null
+    drag_orig_prim = null
+
+    active_color = "c"
+    new_color_hex = "#ff5db5"
+    active_frame_index = 0
+    selected_primitive_id = 12
+
+    palette = []
+    clips = []
+    active_clip_index = 0
+    frames = []
+    copied_pose = null
+
+    active_lower_tab = "export"
+    export_include_animations = true
+    import_code = ""
+    status_message = "Drag the 3D viewport to orbit · Click any part to select · Play to preview animation."
+
+computed:
+    can_undo = history.can_undo
+    can_redo = history.can_redo
+    clip_count = clips.length
+    active_clip = clips.length > 0 ? clips[clamp(floor(active_clip_index), 0, clips.length - 1)] : null
+    active_clip_id = active_clip != null ? active_clip.id : "idle"
+    active_clip_name = active_clip != null ? active_clip.name : "Idle"
+    has_copied_pose = copied_pose != null
+    frame_count = frames.length
+    frame_number = frames.length > 0 ? active_frame_index + 1 : 0
+    active_frame = frames.length > 0 ? frames[clamp(floor(active_frame_index), 0, frames.length - 1)] : null
+    primitive_count = active_frame != null ? active_frame.primitives.length : 0
+    active_swatch = palette.find(c => c.symbol == active_color)
+    active_color_hex = active_swatch != null ? active_swatch.hex : "#68e1e8"
+    selected_prim = active_frame != null ? active_frame.primitives.find(p => p.id == selected_primitive_id) : null
+    has_selection = selected_prim != null
+    sel_kind = selected_prim != null ? selected_prim.kind : "box"
+    sel_name = selected_prim != null ? selected_prim.name : ""
+    sel_color = selected_prim != null ? selected_prim.color : "c"
+    sel_from_x = selected_prim != null ? selected_prim.from[0] : 0
+    sel_from_y = selected_prim != null ? selected_prim.from[1] : 0
+    sel_from_z = selected_prim != null ? selected_prim.from[2] : 0
+    sel_size_x = selected_prim != null ? selected_prim.size[0] : 1
+    sel_size_y = selected_prim != null ? selected_prim.size[1] : 1
+    sel_size_z = selected_prim != null ? selected_prim.size[2] : 1
+    sel_center_x = selected_prim != null ? selected_prim.center[0] : 0
+    sel_center_y = selected_prim != null ? selected_prim.center[1] : 0
+    sel_center_z = selected_prim != null ? selected_prim.center[2] : 0
+    sel_radius = selected_prim != null ? selected_prim.radius : 1
+    sel_height = selected_prim != null ? selected_prim.height : 2
+    sel_order = selected_prim != null ? (selected_prim.order ?? 0) : 0
+    frame_label = active_frame != null ? active_frame.label : "Idle"
+    frame_x = active_frame != null ? active_frame.x : 0
+    frame_y = active_frame != null ? active_frame.y : 0
+    frame_z = active_frame != null ? active_frame.z : 0
+    frame_angle = active_frame != null ? active_frame.angle : 0
+    frame_pitch = active_frame != null ? active_frame.pitch : 0
+    frame_scale = active_frame != null ? active_frame.scale : 1
+    frame_dissolve = active_frame != null ? active_frame.dissolve : 0
+    active_primitives = build_prim_rows(active_frame, palette, selected_primitive_id)
+    clip_items = build_clip_rows(clips, active_clip_index)
+    frame_items = build_frame_rows(frames, active_frame_index)
+    exported_rune = clips.length > 0 ? format_rune_code(model_id, model_title, palette_name, unit, contact_shadow, palette, clips, export_include_animations) : ""
+
+watch clips, active_clip_index, frames, palette, active_frame_index, selected_primitive_id, is_playing, tool_mode, place_kind, unit, contact_shadow, show_grid, show_axes, show_glow, show_onion_skin, camera_yaw, camera_pitch, camera_zoom, viewport_resolution:
+    call renderViewport
+
+keys:
+    Digit1 -> setToolMode("select")
+    Digit2 -> setToolMode("move")
+    Digit3 -> setToolMode("resize")
+    Digit4 -> setToolMode("place")
+    Digit5 -> setToolMode("paint")
+    Digit6 -> setToolMode("erase")

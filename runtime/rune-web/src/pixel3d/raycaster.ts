@@ -62,6 +62,10 @@ export interface Thing3D {
   y: number;
   sprite?: string;
   model?: string;
+  animation?: string;
+  anim_start?: number;
+  anim_time?: number;
+  anim_speed?: number;
   dissolve?: number;
   title?: string;
   titleHeight?: number;

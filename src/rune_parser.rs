@@ -489,20 +489,21 @@ pub fn parse_rune_with_source(input: &str, source_file: Option<String>) -> Resul
         if let Some(sec) = current_section.as_mut() {
             // Determine indentation early to use in multiple checks
             let line_indent = raw.chars().take_while(|c| c.is_whitespace()).count();
-            let is_indented_in_series = series_stack.last()
-                .map(|(series_indent, _)| line_indent > *series_indent)
-                .unwrap_or(false);
+            let is_indented_in_series = series_stack.iter()
+                .any(|(series_indent, _)| line_indent > *series_indent);
 
             // Map block parsing: allowed anywhere, but only if NOT indented in a series
-            // because indented lines in series should be treated as series items
+            // and only when the line opens a standalone block (`Key {`), not inline `{ ... }`
             if !is_indented_in_series && line.contains('{') {
                 let eq_idx = line.find('=');
                 let brace_idx = line.rfind('{').filter(|&idx| !is_char_in_quotes(line, idx));
                 let is_map_block = brace_idx
                     .map(|idx| {
                         let is_no_assignment = eq_idx.is_none() || eq_idx.unwrap() > idx;
+                        let opens_block = line[idx + 1..].trim().is_empty()
+                            || line.trim_end().ends_with('}');
                         let is_simple_key = is_valid_map_block_key(line[..idx].trim());
-                        is_no_assignment && is_simple_key
+                        is_no_assignment && opens_block && is_simple_key
                     })
                     .unwrap_or(false);
 
@@ -1141,16 +1142,9 @@ fn is_object_assignment_line(line: &str) -> bool {
 }
 
 fn is_valid_map_block_key(key: &str) -> bool {
-    // A valid map block key should only contain:
-    // - alphanumeric characters
-    // - underscores
-    // - dots (for nested property access like "outer.inner")
-    // - hyphens (for CSS-like selectors like ".class-name")
-    //
-    // It should NOT contain:
-    // - spaces (which indicate function arguments follow)
-    // - slashes (which indicate path segments like "/path")
-    // - parentheses (which indicate function calls)
-    // Any of these characters suggest it's a function call with arguments, not a map block
-    !key.contains(' ') && !key.contains('/') && !key.contains('(')
+    !key.is_empty()
+        && !matches!(key, "return" | "local" | "let")
+        && !key.contains(' ')
+        && !key.contains('/')
+        && !key.contains('(')
 }

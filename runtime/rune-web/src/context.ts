@@ -6,6 +6,8 @@ import type {
   RuneApp,
   ViewNode,
   DerivedDefinition,
+  ComputedDefinition,
+  WatcherDefinition,
   HelperDefinition,
   ActionDefinition,
   NavigatorConfig,
@@ -13,15 +15,24 @@ import type {
   SeoConfig,
   OptimizerConfig,
 } from './types';
+import type { StateHistory } from './history';
 
 /** Holds all shared state for the runtime. */
 export interface RuneContext {
   pageTree: ViewNode;
   derivedDefinitions: Record<string, DerivedDefinition>;
+  computedDefinitions?: ComputedDefinition[];
+  watcherDefinitions?: WatcherDefinition[];
   helperDefinitions: Record<string, HelperDefinition>;
   actionDefinitions: Record<string, ActionDefinition>;
   i18nData: Record<string, string>;
   app: RuneApp;
+  history?: StateHistory;
+  watcherSnapshots?: Map<string, string>;
+  actionDepth?: number;
+  runningWatchers?: boolean;
+  stateVersion?: number;
+  computedVersion?: number;
   logicState?: Record<string, unknown>;
   logicOwner?: string;
   isRendering: boolean;

@@ -1,0 +1,869 @@
+@Style/api_studio
+
+rules:
+    .wb-body:
+        flex = 1
+        display = grid
+        min-height = 0
+        width = 100%
+
+    .wb-3col:
+        grid-template-columns = 236px minmax(0, 1fr) 360px
+
+    .wb-2col-list:
+        grid-template-columns = 248px minmax(0, 1fr)
+
+    .wb-2col-code:
+        grid-template-columns = minmax(0, 1fr) 360px
+
+    .wb-1col:
+        grid-template-columns = minmax(0, 1fr)
+
+    .wb-list-pane:
+        background = {bg_surface}
+        border-right = 1px solid {border_soft}
+        padding = 0.85rem 0.75rem
+        display = flex
+        flex-direction = column
+        gap = 0.75rem
+
+    .wb-list-head:
+        display = flex
+        justify-content = space-between
+        align-items = flex-start
+        gap = 0.5rem
+        padding = 0 0.15rem
+
+    .wb-list-title:
+        margin = 0
+        font-size = 0.85rem
+        font-weight = 700
+        color = {ink_primary}
+
+    .wb-list-sub:
+        margin = 0.18rem 0 0
+        font-size = 0.73rem
+        color = {ink_muted}
+        line-height = 1.35
+
+    .wb-list-items:
+        display = grid
+        gap = 0.4rem
+        align-content = start
+
+    .wb-item-card:
+        width = 100%
+        text-align = left
+        padding = 0.6rem 0.68rem
+        border-radius = 10px
+        border = 1px solid {border_soft}
+        background = {bg_surface}
+        cursor = pointer
+        display = grid
+        gap = 0.35rem
+        transition = all 0.13s ease
+
+    .wb-item-card:hover:
+        border-color = {border_strong}
+        background = {bg_hover}
+
+    .wb-item-card.selected:
+        background = {brand_tint}
+        border-color = {brand}
+        box-shadow = 0 1px 3px rgba(15, 118, 110, 0.12)
+
+    .wb-item-top:
+        display = flex
+        align-items = center
+        gap = 0.45rem
+        min-width = 0
+
+    .wb-item-path, .wb-item-name:
+        font-size = 0.8rem
+        font-weight = 600
+        color = {ink_primary}
+        overflow = hidden
+        text-overflow = ellipsis
+        white-space = nowrap
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-item-foot:
+        display = flex
+        align-items = center
+        justify-content = space-between
+        gap = 0.4rem
+
+    .wb-item-meta:
+        font-size = 0.72rem
+        color = {ink_muted}
+
+    .wb-method:
+        font-size = 0.65rem
+        font-weight = 800
+        letter-spacing = 0.03em
+        padding = 0.15rem 0.42rem
+        border-radius = 5px
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        border = 1px solid transparent
+        flex-shrink = 0
+
+    .wb-method-lg:
+        font-size = 0.74rem
+        padding = 0.24rem 0.58rem
+        border-radius = 7px
+
+    .method-get:
+        background = #ecfdf5
+        color = #047857
+        border-color = #a7f3d0
+
+    .method-post:
+        background = #eff6ff
+        color = #1d4ed8
+        border-color = #bfdbfe
+
+    .method-put:
+        background = #fffbeb
+        color = #b45309
+        border-color = #fde68a
+
+    .method-patch:
+        background = #f5f3ff
+        color = #6d28d9
+        border-color = #ddd6fe
+
+    .method-delete:
+        background = #fef2f2
+        color = #b91c1c
+        border-color = #fecaca
+
+    .method-crud:
+        background = #f0fdfa
+        color = #0f766e
+        border-color = #99f6e4
+
+    .wb-lock-pill:
+        font-size = 0.67rem
+        font-weight = 600
+        padding = 0.1rem 0.42rem
+        border-radius = 999px
+        background = #f1f5f9
+        color = #334155
+        max-width = 100%
+        overflow = hidden
+        text-overflow = ellipsis
+        white-space = nowrap
+
+    .wb-lock-pill.public:
+        background = #fffbeb
+        color = #b45309
+
+    .wb-scheme-badge:
+        font-size = 0.65rem
+        font-weight = 700
+        padding = 0.14rem 0.44rem
+        border-radius = 6px
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        flex-shrink = 0
+
+    .scheme-jwt:
+        background = #eef2ff
+        color = #4338ca
+
+    .scheme-oauth2:
+        background = #eff6ff
+        color = #1d4ed8
+
+    .scheme-api_key:
+        background = #fffbeb
+        color = #b45309
+
+    .scheme-basic:
+        background = #f1f5f9
+        color = #334155
+
+    .scheme-bearer:
+        background = #f0fdfa
+        color = #0f766e
+
+    .scheme-hmac:
+        background = #f5f3ff
+        color = #6d28d9
+
+    .scheme-cookie:
+        background = #fdf2f8
+        color = #be185d
+
+    .wb-stage:
+        padding = 1.1rem 1.25rem 1.5rem
+        overflow-y = auto
+        min-width = 0
+
+    .wb-view:
+        display = grid
+        gap = 0.9rem
+        max-width = 920px
+        margin = 0 auto
+
+    .wb-view-wide:
+        max-width = 1120px
+
+    .wb-view-head:
+        display = flex
+        justify-content = space-between
+        align-items = flex-start
+        flex-wrap = wrap
+        gap = 0.75rem
+
+    .wb-route-headline:
+        display = flex
+        align-items = center
+        gap = 0.6rem
+        flex-wrap = wrap
+
+    .wb-head-actions:
+        display = flex
+        align-items = center
+        gap = 0.45rem
+
+    .wb-eyebrow:
+        display = inline-block
+        font-size = 0.67rem
+        font-weight = 700
+        letter-spacing = 0.08em
+        color = {brand}
+        margin-bottom = 0.2rem
+
+    .wb-view-title:
+        margin = 0
+        font-size = 1.2rem
+        font-weight = 700
+        color = {ink_primary}
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-view-desc:
+        margin = 0.28rem 0 0
+        font-size = 0.82rem
+        color = {ink_secondary}
+        line-height = 1.45
+
+    .wb-pipeline:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.45rem
+        padding = 0.65rem 0.85rem
+        background = {bg_surface}
+        border = 1px solid {border_soft}
+        border-radius = 12px
+
+    .wb-pipe-step:
+        display = grid
+        gap = 0.1rem
+        padding = 0.28rem 0.55rem
+        border-radius = 8px
+        background = {bg_canvas}
+        border = 1px solid {border_soft}
+
+    .wb-pipe-label:
+        font-size = 0.64rem
+        font-weight = 700
+        text-transform = uppercase
+        letter-spacing = 0.05em
+        color = {ink_muted}
+
+    .wb-pipe-val:
+        font-size = 0.76rem
+        font-weight = 600
+        color = {ink_primary}
+
+    .wb-pipe-val.is-public:
+        color = #b45309
+
+    .wb-pipe-arrow:
+        color = #94a3b8
+        font-weight = 700
+        font-size = 0.85rem
+
+    .wb-section-card:
+        background = {bg_surface}
+        border = 1px solid {border_soft}
+        border-radius = 12px
+        padding = 0.95rem 1.05rem
+        display = grid
+        gap = 0.75rem
+        box-shadow = 0 1px 2px rgba(15, 23, 42, 0.03)
+
+    .wb-card-header:
+        display = flex
+        justify-content = space-between
+        align-items = flex-start
+        flex-wrap = wrap
+        gap = 0.5rem
+
+    .wb-card-title:
+        margin = 0
+        font-size = 0.88rem
+        font-weight = 700
+        color = {ink_primary}
+
+    .wb-card-hint, .wb-helper:
+        margin = 0.18rem 0 0
+        font-size = 0.76rem
+        color = {ink_muted}
+        line-height = 1.4
+
+    .wb-form-grid, .wb-two-col, .wb-sim-split:
+        display = grid
+        grid-template-columns = repeat(2, minmax(0, 1fr))
+        gap = 0.75rem
+        align-items = start
+
+    .wb-form-grid-3:
+        display = grid
+        grid-template-columns = repeat(3, minmax(0, 1fr))
+        gap = 0.75rem
+
+    .wb-field:
+        display = grid
+        gap = 0.3rem
+
+    .wb-label:
+        font-size = 0.74rem
+        font-weight = 600
+        color = {ink_secondary}
+
+    .wb-input, .wb-select, .wb-select-sm, .wb-code-area:
+        width = 100%
+        padding = 0.46rem 0.65rem
+        border-radius = 8px
+        border = 1px solid {border_strong}
+        background = {bg_surface}
+        color = {ink_primary}
+        font-size = 0.82rem
+        font-family = inherit
+        transition = border-color 0.14s ease
+
+    .wb-input:focus, .wb-select:focus, .wb-select-sm:focus, .wb-code-area:focus:
+        outline = none
+        border-color = {brand}
+        box-shadow = 0 0 0 3px rgba(15, 118, 110, 0.12)
+
+    .wb-mono:
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.8rem
+
+    .wb-code-area:
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.79rem
+        line-height = 1.5
+        background = #f8fafc
+        resize = vertical
+
+    .wb-segmented:
+        display = inline-flex
+        flex-wrap = wrap
+        gap = 0.25rem
+        padding = 0.24rem
+        background = {bg_subtle}
+        border-radius = 10px
+        width = fit-content
+
+    .wb-seg-btn:
+        padding = 0.36rem 0.72rem
+        border-radius = 7px
+        border = none
+        background = transparent
+        color = {ink_secondary}
+        font-size = 0.77rem
+        font-weight = 600
+        cursor = pointer
+
+    .wb-seg-btn.active:
+        background = {bg_surface}
+        color = {ink_primary}
+        box-shadow = 0 1px 2px rgba(15, 23, 42, 0.08)
+
+    .wb-chip-picker:
+        display = flex
+        flex-wrap = wrap
+        gap = 0.45rem
+
+    .wb-check-chip:
+        display = inline-flex
+        align-items = center
+        gap = 0.4rem
+        padding = 0.38rem 0.7rem
+        border-radius = 999px
+        border = 1px solid {border_strong}
+        background = {bg_surface}
+        color = {ink_secondary}
+        font-size = 0.77rem
+        font-weight = 600
+        cursor = pointer
+
+    .wb-check-chip.active:
+        background = {brand_tint}
+        border-color = {brand}
+        color = {brand_dark}
+
+    .wb-chip-dot:
+        width = 8px
+        height = 8px
+        border-radius = 999px
+        background = {border_strong}
+
+    .wb-check-chip.active .wb-chip-dot:
+        background = {brand}
+
+    .wb-chip-type:
+        font-size = 0.66rem
+        color = {ink_muted}
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-snippet-bar:
+        display = flex
+        gap = 0.35rem
+        flex-wrap = wrap
+
+    .wb-toggle-row:
+        display = inline-flex
+        align-items = center
+        gap = 0.5rem
+        font-size = 0.8rem
+        color = {ink_primary}
+        cursor = pointer
+
+    .wb-picker-panel:
+        background = {bg_surface}
+        border = 1px solid {brand_border}
+        border-radius = 12px
+        padding = 1rem
+        display = grid
+        gap = 0.75rem
+        box-shadow = 0 4px 14px rgba(15, 118, 110, 0.08)
+
+    .wb-picker-grid:
+        display = grid
+        grid-template-columns = repeat(auto-fill, minmax(210px, 1fr))
+        gap = 0.55rem
+
+    .wb-picker-card:
+        text-align = left
+        padding = 0.72rem 0.8rem
+        border-radius = 10px
+        border = 1px solid {border_soft}
+        background = {bg_canvas}
+        cursor = pointer
+        display = grid
+        gap = 0.28rem
+        align-content = start
+        color = {ink_primary}
+        font-size = 0.8rem
+
+    .wb-picker-card:hover:
+        border-color = {brand}
+        background = {brand_tint}
+
+    .wb-picker-desc:
+        font-size = 0.73rem
+        color = {ink_secondary}
+        line-height = 1.38
+
+    .wb-table-list:
+        display = grid
+        gap = 0.4rem
+
+    .wb-table-row, .wb-cred-item:
+        display = flex
+        align-items = center
+        justify-content = space-between
+        flex-wrap = wrap
+        gap = 0.5rem
+        padding = 0.5rem 0.7rem
+        border-radius = 8px
+        background = {bg_canvas}
+        border = 1px solid {border_soft}
+
+    .wb-cred-primary:
+        display = flex
+        align-items = center
+        gap = 0.45rem
+
+    .wb-mono-bold:
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.8rem
+        font-weight = 700
+        color = {ink_primary}
+
+    .wb-cred-arrow:
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.77rem
+        color = {ink_muted}
+
+    .wb-cred-badges:
+        display = flex
+        gap = 0.35rem
+        flex-wrap = wrap
+
+    .wb-role-badge, .wb-scope-badge, .wb-type-pill:
+        font-size = 0.69rem
+        font-weight = 600
+        padding = 0.14rem 0.48rem
+        border-radius = 999px
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-role-badge:
+        background = #f5f3ff
+        color = #6d28d9
+
+    .wb-scope-badge:
+        background = #ecfdf5
+        color = #047857
+
+    .wb-type-pill:
+        background = #e2e8f0
+        color = #334155
+
+    .wb-cred-form:
+        display = grid
+        grid-template-columns = 1fr 1fr 1fr 1fr auto
+        gap = 0.45rem
+        align-items = center
+
+    .wb-inline-form:
+        display = grid
+        grid-template-columns = 1fr 120px auto
+        gap = 0.45rem
+        align-items = center
+
+    .wb-callout:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.6rem
+        padding = 0.75rem 0.95rem
+        border-radius = 10px
+        background = {brand_tint}
+        border = 1px solid {brand_border}
+
+    .wb-callout-tag:
+        font-size = 0.66rem
+        font-weight = 800
+        letter-spacing = 0.07em
+        color = {brand_dark}
+
+    .wb-callout-text:
+        margin = 0
+        font-size = 0.8rem
+        color = {ink_primary}
+
+    .wb-empty-state:
+        text-align = center
+        padding = 2.5rem 1.5rem
+        background = {bg_surface}
+        border = 1px dashed {border_strong}
+        border-radius = 12px
+        display = grid
+        justify-items = center
+        gap = 0.5rem
+
+    .wb-empty-state h2:
+        margin = 0
+        font-size = 1rem
+
+    .wb-empty-state p:
+        margin = 0
+        font-size = 0.82rem
+        color = {ink_muted}
+        max-width = 420px
+
+    .wb-sim-scenarios:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.45rem
+
+    .wb-scenario-label:
+        font-size = 0.75rem
+        font-weight = 700
+        color = {ink_secondary}
+
+    .wb-scenario-pill:
+        padding = 0.34rem 0.72rem
+        border-radius = 999px
+        border = 1px solid {border_strong}
+        background = {bg_surface}
+        color = {ink_primary}
+        font-size = 0.75rem
+        font-weight = 600
+        cursor = pointer
+
+    .wb-scenario-pill:hover:
+        border-color = {brand}
+        background = {brand_tint}
+        color = {brand_dark}
+
+    .wb-request-bar:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.5rem
+        padding = 0.6rem 0.75rem
+        background = {bg_surface}
+        border = 1px solid {border_strong}
+        border-radius = 12px
+        box-shadow = 0 1px 3px rgba(15, 23, 42, 0.04)
+
+    .wb-url-select, .wb-auth-select:
+        flex = 1 1 200px
+        padding = 0.45rem 0.65rem
+        border-radius = 8px
+        border = 1px solid {border_soft}
+        background = {bg_canvas}
+        color = {ink_primary}
+        font-size = 0.81rem
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-policy-banner:
+        margin = 0
+        padding = 0.5rem 0.75rem
+        border-radius = 8px
+        background = {bg_subtle}
+        color = {ink_secondary}
+        font-size = 0.77rem
+
+    .wb-resp-head:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        gap = 0.5rem
+
+    .wb-resp-card:
+        transition = opacity 0.16s ease, border-color 0.16s ease
+
+    .wb-resp-card.is-sending:
+        border-color = {brand}
+        opacity = 0.88
+
+    .badge-sending:
+        background = {brand_tint}
+        border = 1px solid {brand_border}
+        color = {brand_dark}
+
+    .wb-http-badge:
+        display = none
+        font-size = 0.74rem
+        font-weight = 700
+        padding = 0.2rem 0.6rem
+        border-radius = 999px
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+
+    .wb-http-badge.visible:
+        display = inline-block
+
+    .badge-ok:
+        background = #ecfdf5
+        border = 1px solid #6ee7b7
+        color = #047857
+
+    .badge-warn:
+        background = #fffbeb
+        border = 1px solid #fcd34d
+        color = #b45309
+
+    .badge-err:
+        background = #fef2f2
+        border = 1px solid #fca5a5
+        color = #b91c1c
+
+    .wb-resp-reason:
+        margin = 0
+        font-size = 0.8rem
+        color = {ink_secondary}
+
+    .wb-hdr-box, .wb-sub-code:
+        display = grid
+        gap = 0.3rem
+
+    .wb-sub-code-label:
+        font-size = 0.68rem
+        font-weight = 700
+        text-transform = uppercase
+        letter-spacing = 0.06em
+        color = {ink_muted}
+
+    .wb-hdr-item:
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.74rem
+        padding = 0.24rem 0.5rem
+        border-radius = 6px
+        background = #f8fafc
+        border = 1px solid {border_soft}
+        color = #0f766e
+
+    .wb-dark-pre:
+        margin = 0
+        padding = 0.7rem 0.85rem
+        border-radius = 8px
+        background = {code_bg}
+        color = {code_ink}
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.74rem
+        line-height = 1.48
+        white-space = pre-wrap
+        word-break = break-word
+        max-height = 240px
+        overflow = auto
+
+    .wb-code-drawer:
+        background = {code_bg}
+        color = {code_ink}
+        border-left = 1px solid {code_border}
+        display = flex
+        flex-direction = column
+        min-height = 0
+
+    .wb-drawer-tabs:
+        display = flex
+        gap = 0.2rem
+        padding = 0.5rem 0.65rem 0
+        background = #0b1120
+        border-bottom = 1px solid {code_border}
+
+    .wb-drawer-tab:
+        padding = 0.44rem 0.72rem
+        font-size = 0.74rem
+        font-weight = 600
+        background = transparent
+        border = none
+        border-bottom = 2px solid transparent
+        color = #94a3b8
+        cursor = pointer
+
+    .wb-drawer-tab.active:
+        color = #5eead4
+        border-bottom-color = #2dd4bf
+
+    .wb-drawer-toolbar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        gap = 0.5rem
+        padding = 0.5rem 0.75rem
+        background = {code_surface}
+        border-bottom = 1px solid {code_border}
+
+    .wb-drawer-hint:
+        margin = 0
+        font-size = 0.72rem
+        color = #94a3b8
+
+    .wb-drawer-actions:
+        display = flex
+        gap = 0.35rem
+
+    .wb-btn-code:
+        padding = 0.26rem 0.6rem
+        font-size = 0.72rem
+        background = transparent
+        border = 1px solid {code_border}
+        color = #cbd5e1
+
+    .wb-btn-code:hover:
+        border-color = #5eead4
+        color = #5eead4
+
+    .wb-btn-code.accent:
+        background = #115e59
+        border-color = #14b8a6
+        color = #f0fdfa
+
+    .wb-drawer-pre:
+        flex = 1
+        margin = 0
+        padding = 0.85rem 0.9rem
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.74rem
+        line-height = 1.52
+        color = #e2e8f0
+        overflow = auto
+        white-space = pre
+        max-height = calc(100vh - 175px)
+
+    .wb-import-drawer:
+        padding = 0.85rem
+        display = grid
+        gap = 0.65rem
+
+    .wb-import-area:
+        width = 100%
+        padding = 0.65rem
+        border-radius = 8px
+        background = #0b1120
+        border = 1px solid {code_border}
+        color = #e2e8f0
+        font-family = ui-monospace, SFMono-Regular, Menlo, monospace
+        font-size = 0.75rem
+        line-height = 1.45
+        resize = vertical
+
+responsive:
+    (max-width: 1020px):
+        .wb-3col:
+            grid-template-columns = 220px minmax(0, 1fr)
+
+        .wb-2col-code:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-code-drawer:
+            grid-column = 1 / -1
+            border-left = none
+            border-top = 1px solid {code_border}
+
+        .wb-drawer-pre:
+            max-height = 320px
+
+    (max-width: 760px):
+        .wb-status-bar:
+            max-width = 100%
+
+        .wb-status-msg:
+            min-width = 0
+
+        .wb-posture-summary:
+            flex-shrink = 0
+
+        .wb-field, .wb-code-drawer, .wb-url-select, .wb-auth-select:
+            min-width = 0
+
+        .wb-view-title, .wb-hdr-item, .wb-policy-banner:
+            overflow-wrap = anywhere
+
+        .wb-3col:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-2col-list:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-list-pane:
+            border-right = none
+            border-bottom = 1px solid {border_soft}
+
+        .wb-form-grid:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-form-grid-3:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-two-col:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-sim-split:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-cred-form:
+            grid-template-columns = minmax(0, 1fr)
+
+        .wb-inline-form:
+            grid-template-columns = minmax(0, 1fr)

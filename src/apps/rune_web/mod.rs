@@ -599,14 +599,25 @@ fn render_view_node(node: &ast::ViewNode, data: &JsonMap<String, JsonValue>, loc
                 String::new()
             }
         }
-        ast::ViewNode::Conditional { condition, body } => {
+        ast::ViewNode::Conditional { condition, body, else_branches, else_body } => {
             if evaluate_condition(condition, data, locals) {
                 body.iter()
                     .map(|child| render_view_node(child, data, locals))
                     .collect::<Vec<_>>()
                     .join("")
             } else {
-                String::new()
+                for branch in else_branches {
+                    if evaluate_condition(&branch.condition, data, locals) {
+                        return branch.body.iter()
+                            .map(|child| render_view_node(child, data, locals))
+                            .collect::<Vec<_>>()
+                            .join("");
+                    }
+                }
+                else_body.iter()
+                    .map(|child| render_view_node(child, data, locals))
+                    .collect::<Vec<_>>()
+                    .join("")
             }
         }
         ast::ViewNode::Match { expression, cases } => {
@@ -776,8 +787,16 @@ fn collect_memory_keys_inner(node: &ast::ViewNode, keys: &mut Vec<String>) {
                 collect_memory_keys_inner(child, keys);
             }
         }
-        ast::ViewNode::Conditional { body, .. } => {
+        ast::ViewNode::Conditional { body, else_branches, else_body, .. } => {
             for child in body {
+                collect_memory_keys_inner(child, keys);
+            }
+            for branch in else_branches {
+                for child in &branch.body {
+                    collect_memory_keys_inner(child, keys);
+                }
+            }
+            for child in else_body {
                 collect_memory_keys_inner(child, keys);
             }
         }

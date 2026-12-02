@@ -1,0 +1,123 @@
+@Component/ApiRouteEditor
+view:
+    div .wb-view:
+        if !has_selected_route:
+            div .wb-empty-state:
+                h2 "No endpoint selected"
+                p "Select an endpoint from the left list or create a new REST route."
+                button .wb-btn-primary type=button click="addRoute" "+ Create Endpoint"
+
+        if has_selected_route:
+            div .wb-view-head:
+                div .wb-route-headline:
+                    span class="wb-method wb-method-lg {sel_route_method_cls}" "{sel_route_method}"
+                    h2 .wb-view-title "{sel_route_path}"
+                div .wb-head-actions:
+                    button .wb-btn-try type=button click="openRouteInSimulator(selected_route_id)" "▶ Try This Endpoint"
+                    button .wb-btn-danger type=button click="deleteSelectedRoute" "Delete"
+
+            div .wb-pipeline aria-label="Request execution pipeline":
+                div .wb-pipe-step:
+                    span .wb-pipe-label "1. Auth"
+                    span .wb-pipe-val {.is-public when sel_route_is_public} "{sel_route_auth_pill}"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "2. Access"
+                    span .wb-pipe-val "{sel_route_access_pill}"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "3. Rate Limit"
+                    span .wb-pipe-val "{sel_route_rl_pill}"
+                span .wb-pipe-arrow "→"
+                div .wb-pipe-step:
+                    span .wb-pipe-label "4. Handler"
+                    span .wb-pipe-val "run: (with auth.*)"
+
+            div .wb-section-card:
+                h3 .wb-card-title "Endpoint Basics"
+                div .wb-form-grid-3:
+                    label .wb-field:
+                        span .wb-label "HTTP Method"
+                        select .wb-select change="updateRouteField(['method', this.value])":
+                            option value=GET selected="{sel_route_method == 'GET'}" "GET"
+                            option value=POST selected="{sel_route_method == 'POST'}" "POST"
+                            option value=PUT selected="{sel_route_method == 'PUT'}" "PUT"
+                            option value=PATCH selected="{sel_route_method == 'PATCH'}" "PATCH"
+                            option value=DELETE selected="{sel_route_method == 'DELETE'}" "DELETE"
+                            option value=CRUD selected="{sel_route_method == 'CRUD'}" "CRUD (auto REST)"
+                    label .wb-field:
+                        span .wb-label "URL Path"
+                        input .wb-input .wb-mono type=text value="{sel_route_path}" data-preserve-draft=true on_input="updateRouteField(['path', this.value])"
+                    label .wb-field:
+                        span .wb-label "Body / CRUD Schema"
+                        select .wb-select change="updateRouteField(['expect', this.value])":
+                            option value="" selected="{sel_route_expect == ''}" "None"
+                            for s in schemas:
+                                option value="{s.name}" selected="{sel_route_expect == s.name}" "{s.name}"
+
+                if sel_route_method == "CRUD":
+                    p .wb-helper "To run CRUD, add a @DataSource and bind it with data_source in the exported .rune file."
+
+            div .wb-section-card:
+                div .wb-card-header:
+                    div:
+                        h3 .wb-card-title "Who Can Call This Endpoint?"
+                        p .wb-card-hint "Choose default auth, make it public, or allow multiple auth schemes (OR fallback)."
+                div .wb-segmented:
+                    button .wb-seg-btn {.active when sel_route_auth_mode == 'inherit'} type=button click="updateRouteField(['auth_mode', 'inherit'])" "Use Default ({default_auth})"
+                    button .wb-seg-btn {.active when sel_route_auth_mode == 'none'} type=button click="updateRouteField(['auth_mode', 'none'])" "Public (No Auth)"
+                    button .wb-seg-btn {.active when sel_route_auth_mode == 'custom'} type=button click="updateRouteField(['auth_mode', 'custom'])" "Choose Schemes"
+                if sel_route_auth_mode == 'custom':
+                    if sel_route_auth_schemes.length == 0:
+                        p .wb-helper "Select a scheme to protect this endpoint. With no schemes selected, the endpoint is public."
+                    div .wb-chip-picker:
+                        for st in sel_route_scheme_toggles:
+                            button .wb-check-chip {.active when st.active} type=button click="toggleRouteAuthScheme(st.name)":
+                                span .wb-chip-dot ""
+                                span .wb-chip-label "{st.name}"
+                                span .wb-chip-type "{st.badge}"
+                if sel_route_auth_mode != 'none':
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "Allowed Roles (caller needs any one → 403)"
+                            input .wb-input type=text placeholder="e.g. admin, editor" value="{sel_route_roles}" data-preserve-draft=true on_input="updateRouteField(['roles', this.value])"
+                        label .wb-field:
+                            span .wb-label "Required Scopes (caller needs all → 403)"
+                            input .wb-input type=text placeholder="e.g. orders:read, orders:write" value="{sel_route_scopes}" data-preserve-draft=true on_input="updateRouteField(['scopes', this.value])"
+
+            div .wb-section-card:
+                div .wb-card-header:
+                    div:
+                        h3 .wb-card-title "Rate Limit Override"
+                        p .wb-card-hint "Inherit the global @App limit, exempt this route, or set a stricter burst limit."
+                div .wb-segmented:
+                    button .wb-seg-btn {.active when sel_route_rl_mode == 'inherit'} type=button click="updateRouteField(['rl_mode', 'inherit'])" "Inherit Global"
+                    button .wb-seg-btn {.active when sel_route_rl_mode == 'none'} type=button click="updateRouteField(['rl_mode', 'none'])" "No Limit (Exempt)"
+                    button .wb-seg-btn {.active when sel_route_rl_mode == 'custom'} type=button click="updateRouteField(['rl_mode', 'custom'])" "Custom Limit"
+                if sel_route_rl_mode == 'custom':
+                    div .wb-form-grid-3:
+                        label .wb-field:
+                            span .wb-label "Requests"
+                            input .wb-input type=number value="{sel_route_rl_requests}" on_input="updateRouteField(['rl_requests', this.value])"
+                        label .wb-field:
+                            span .wb-label "Window (sec)"
+                            input .wb-input type=number value="{sel_route_rl_window}" on_input="updateRouteField(['rl_window', this.value])"
+                        label .wb-field:
+                            span .wb-label "Bucket Key"
+                            select .wb-select change="updateRouteField(['rl_key', this.value])":
+                                option value=ip selected="{sel_route_rl_key == 'ip'}" "Client IP (ip)"
+                                option value=auth selected="{sel_route_rl_key == 'auth'}" "Caller Identity (auth)"
+                                option value=global selected="{sel_route_rl_key == 'global'}" "Global (global)"
+                                option value="header:X-Client-Id" selected="{sel_route_rl_key == 'header:X-Client-Id'}" "Header (X-Client-Id)"
+
+            if sel_route_method != 'CRUD':
+                div .wb-section-card:
+                    div .wb-card-header:
+                        div:
+                            h3 .wb-card-title "Response Logic (run:)"
+                            p .wb-card-hint "Access auth.sub, auth.scheme, auth.roles, auth.scopes, and body directly."
+                        div .wb-snippet-bar:
+                            button .wb-btn-chip type=button click="applyRouteSnippet('auth_echo')" "Echo Caller"
+                            button .wb-btn-chip type=button click="applyRouteSnippet('create_echo')" "Create Resource"
+                            button .wb-btn-chip type=button click="applyRouteSnippet('patch_echo')" "Patch Resource"
+                    textarea id="as-route-steps-{selected_route_id}" .wb-code-area rows=4 data-preserve-draft=true on_input="updateRouteField(['steps', this.value])" "{sel_route_steps}"

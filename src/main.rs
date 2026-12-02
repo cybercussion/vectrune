@@ -52,6 +52,7 @@ async fn main() -> anyhow::Result<()> {
         .subcommands(cli::storage::commands())
         .subcommand(cli::ascii::command())
         .subcommand(cli::deps::command())
+        .subcommand(cli::mcp::command())
         .subcommand(cli::native::command())
         .subcommand(cli::tvos::command())
         .arg(
@@ -191,6 +192,7 @@ async fn main() -> anyhow::Result<()> {
             Arg::new("port")
                 .short('p')
                 .long("port")
+                .env("VECTRUNE_PORT")
                 .value_name("PORT")
                 .help("Override the application HTTP server port")
                 .value_parser(clap::value_parser!(u16)),
@@ -198,6 +200,7 @@ async fn main() -> anyhow::Result<()> {
         .arg(
             Arg::new("host")
                 .long("host")
+                .env("VECTRUNE_HOST")
                 .help("Override the application HTTP server host (default: 127.0.0.1)")
                 .value_name("HOST")
                 .num_args(1)
@@ -364,6 +367,13 @@ async fn main() -> anyhow::Result<()> {
 
     if let Some(("deps", args)) = matches.subcommand() {
         return cli::deps::run(args).await;
+    }
+
+    if let Some(("mcp", args)) = matches.subcommand() {
+        // MCP over stdio requires stdout to contain only JSON-RPC messages.
+        set_log_level(LogLevel::Error, true);
+        crate::util::set_log_stderr();
+        return cli::mcp::run(args).await;
     }
 
     if let Some(("native", args)) = matches.subcommand() {

@@ -276,7 +276,7 @@ fn check_reports_missing_imports_references_and_unsupported_routes() {
     fs::write(&entry, "import \"missing.rune\"").unwrap();
     let report = json(cli().arg("check").arg(&entry).arg("--json"), false);
     assert_eq!(report["diagnostics"][0]["code"], "load");
-    fs::write(&entry, "@Route/PATCH /users/{id}\nauth = missing\nrun:\n    validate body #Unknown\n@Route/GET /users/{id}\n@Route/GET /users/{name}\n").unwrap();
+    fs::write(&entry, "@Route/TRACE /users/{id}\nauth = missing\nrun:\n    validate body #Unknown\n@Route/GET /users/{id}\n@Route/GET /users/{name}\n").unwrap();
     let report = json(cli().arg("check").arg(&entry).arg("--json"), false);
     let codes = report["diagnostics"]
         .as_array()

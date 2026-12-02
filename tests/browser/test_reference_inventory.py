@@ -154,6 +154,46 @@ class ReferenceInventoryTests(unittest.TestCase):
             self.assertIn('THE THIRTEENTH BELL', output.stdout)
             self.assertEqual(output.stderr, '')
 
+    def test_ai_docs_artifacts_generated_at_site_root(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with patch('reference_inventory.help_entries', return_value=[]):
+                build_docs(folder, ROOT / 'target/debug/vectrune', '/', 'https://vectrune.com', ['docs'])
+            docs_index_path = Path(folder, 'docs-index.json')
+            llms_path = Path(folder, 'llms.txt')
+            llms_full_path = Path(folder, 'llms-full.txt')
+            self.assertTrue(docs_index_path.is_file())
+            self.assertTrue(llms_path.is_file())
+            self.assertTrue(llms_full_path.is_file())
+
+            payload = json.loads(docs_index_path.read_text(encoding='utf-8'))
+            self.assertEqual(payload['schema_version'], 1)
+            self.assertEqual(payload['site_url'], 'https://vectrune.com')
+            self.assertEqual(payload['counts']['chapters'], 11)
+            self.assertEqual(payload['counts']['guides'], 9)
+            self.assertEqual(
+                payload['counts']['total_entries'],
+                payload['counts']['primary_entries'] + payload['counts']['field_entries'],
+            )
+            memory_set = next(item for item in payload['entries'] if item['name'] == 'memory.set')
+            self.assertEqual(memory_set['url'], 'https://vectrune.com/docs/library/native/#memory-set')
+            self.assertIn('set-memory', memory_set['aliases'])
+            bg = next(item for item in payload['entries'] if item['name'] == '@BackgroundJob')
+            mode = next(f for f in bg['fields'] if f['name'] == 'mode')
+            self.assertEqual(mode['url'], 'https://vectrune.com/docs/library/declarations/#background-job--mode')
+
+            llms_txt = llms_path.read_text(encoding='utf-8')
+            self.assertIn('# Vectrune', llms_txt)
+            self.assertIn('https://vectrune.com/docs-index.json', llms_txt)
+            self.assertIn('https://vectrune.com/llms-full.txt', llms_txt)
+            self.assertIn('## Library Reference', llms_txt)
+            self.assertIn('## Guides', llms_txt)
+            self.assertIn('https://vectrune.com/artifacts/authoring/', llms_txt)
+            self.assertIn('https://github.com/davethomas11/vectrune/blob/main/CONTRIBUTING.md', llms_txt)
+
+            llms_full = llms_full_path.read_text(encoding='utf-8')
+            self.assertIn('### `memory.set`', llms_full)
+            self.assertIn('Build a REST API in Vectrune', llms_full)
+
 
 if __name__ == '__main__':
     unittest.main()

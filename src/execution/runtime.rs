@@ -90,6 +90,7 @@ fn execute_stmt<R: BufRead, W: Write>(
 ) -> Result<ControlFlow> {
     match stmt {
         ExecStmt::Expression { .. } | ExecStmt::Action { .. } | ExecStmt::For { .. }
+        | ExecStmt::Match { .. }
         | ExecStmt::Return { .. } | ExecStmt::Break { .. } | ExecStmt::Continue { .. } =>
             bail!("extended Vect statement requires shared script runtime"),
         ExecStmt::Print { text, .. } => {
@@ -439,6 +440,7 @@ fn stmt_line_no(stmt: &ExecStmt) -> usize {
         | ExecStmt::While { line_no, .. }
         | ExecStmt::Stop { line_no, .. }
         | ExecStmt::IfChain { line_no, .. }
+        | ExecStmt::Match { line_no, .. }
         | ExecStmt::CollectWeightTimeline { line_no, .. }
         | ExecStmt::RenderWeightGraph { line_no, .. } => *line_no,
     }
@@ -578,6 +580,7 @@ mod tests {
 pub fn requires_shared_script(statements: &[ExecStmt]) -> bool {
     statements.iter().any(|s| match s {
         ExecStmt::Expression { .. } | ExecStmt::Action { .. } | ExecStmt::For { .. }
+        | ExecStmt::Match { .. }
         | ExecStmt::Return { .. } | ExecStmt::Break { .. } | ExecStmt::Continue { .. } => true,
         ExecStmt::While { body, .. } => requires_shared_script(body),
         ExecStmt::IfChain { branches, else_body, .. } => branches.iter().any(|b| requires_shared_script(&b.body)) || requires_shared_script(else_body),

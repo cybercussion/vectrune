@@ -124,8 +124,22 @@ SiteMenu {
     learn = "Apprendre"
     tools = "Outils"
     api_reference = "Référence du langage et des API"
-    showcase_title = "Créé avec Vectrune"
-    showcase_description = "Découvrez comment ces jeux ont été créés et jouez dans votre navigateur."
+    studios_title = "Créez directement dans votre navigateur"
+    studios_description = "Trois studios complets écrits entièrement en .rune déclaratif — sans aucune installation."
+    studio_api_tag = "Nouveau · REST + Auth"
+    studio_api_title = "Rune API Studio"
+    studio_api_desc = "Concevez des routes REST typées, configurez 7 schémas natifs d’authentification (JWT, OAuth2, API Key, Basic, Bearer, HMAC, Cookie), RBAC/scopes et rate limits, testez en direct et exportez .rune + OpenAPI 3.0."
+    studio_api_cta = "Ouvrir API Studio →"
+    studio_model_tag = "Pixel 3D"
+    studio_model_title = "Rune Model Studio"
+    studio_model_desc = "Sculptez des modèles Pixel 3D solides avec blocs et formes analytiques, créez des frises @Animation multi-clips et exportez vos fichiers .rune."
+    studio_model_cta = "Ouvrir Model Studio →"
+    studio_music_tag = "DAW 8-Bit"
+    studio_music_title = "Rune Studio"
+    studio_music_desc = "Composez des bandes-son chiptune multipistes dans le navigateur avec synthèse Web Audio en direct, piano roll et export @Music en .rune."
+    studio_music_cta = "Ouvrir Rune Studio →"
+    showcase_title = "Mondes jouables créés avec Vectrune"
+    showcase_description = "Chaque jeu ci-dessous tourne dans votre navigateur depuis un code .rune lisible — inspectez la source ou lancez une partie."
 }
 
 Header {
@@ -151,6 +165,7 @@ Hero {
     lead = "Créez des API, des pages réactives et des démos avec un seul langage. Modifiez un exemple et essayez-le dans le navigateur."
     cta_primary = "Essayer dans le navigateur"
     cta_secondary = "Installer Vectrune"
+    preview_cta = "Créer dans API Studio →"
     sidebar_title = "Pourquoi Vectrune"
     reason_1 = "Fichiers .rune lisibles"
     reason_2 = "Définitions REST et GraphQL compactes"
@@ -211,11 +226,13 @@ LanguageTour {
     schema_desc = "Définit la structure et les règles de validation pour les formes de requête ou de données."
     route_title = "@Route/METHOD /path"
     route_desc = "Mappe une route HTTP à une séquence d'étapes dans un bloc d'exécution."
+    auth_title = "@Authentication/Name"
+    auth_desc = "Sécurise vos routes avec JWT, OAuth2, clés API, Basic, Bearer, webhooks HMAC ou cookies signés avec rôles et scopes."
     component_title = "@Component/Name et props"
     component_desc = "Définissez des sections de vue réutilisables avec @Component/Name, puis transmettez des valeurs nommées à chaque site d'invocation : MyComponent title=\"Bonjour\"."
     builtins_title = "Fonctions intégrées en exécution :"
     builtins_desc = "Utilisez les fonctions intégrées telles que parse-json, validate, respond et les aides mémoire."
-    example_code = "#!RUNE\n\n@App\nname = API d'exemple\ntype = REST\nversion = 1.0\n\n@Route/GET /health\nrun:\n    log \"Vérification de santé\"\n    respond 200 \"OK\""
+    example_code = "#!RUNE\n\n@App\nname = API d'exemple\ntype = REST\nversion = 1.0\n\n@Route/GET /health\nrun:\n    log \"Vérification de santé\"\n    respond 200 \"OK\"\n"
 }
 Walkthrough {
     eyebrow = "Exemple guidé"
@@ -297,9 +314,10 @@ Examples {
 }
 WhatsNext {
     headline = "Ce que nous développons ensuite"
-    coming_1 = "Des applications et des jeux web pensés pour le mobile."
-    coming_2 = "La poursuite du développement du compilateur natif."
-    coming_3 = "L’évolution du langage Rune et de son comportement dans les différents environnements d’exécution."
+    roadmap_title = "Feuille de route"
+    coming_1 = "Prise en charge GraphQL dans Rune API Studio et sécurité TLS / mTLS déclarative."
+    coming_2 = "Applications Rune-Web et jeux Pixel 3D pensés pour le mobile."
+    coming_3 = "Évolution continue du compilateur natif, de la CLI et de la parité entre environnements."
     releases_title = "Versions publiées"
 }
 Sandbox {
@@ -416,6 +434,10 @@ Nav {
     vect_breach = "Vect Breach"
     music = "Musique"
     studio = "Rune Studio"
+    pixel3d_tools = "Pixel 3D"
+    model_studio = "Model Studio"
+    api_tools = "APIs"
+    api_studio = "API Studio"
 }
 
 Lab {
@@ -477,18 +499,57 @@ Studio {
     badge = "DAW et Synthétiseur 8-Bit"
     title = "Rune Studio : DAW Chiptune 8-Bit"
     description = "Composez un morceau 8 bits dans le navigateur, modifiez les notes et exportez votre musique en code .rune."
+    standalone = "Ouvrir dans un nouvel onglet"
     feature_chiptune_title = "Synthétiseur Chiptune Web Audio"
     feature_chiptune_desc = "Écoutez des ondes carrées, basses triangulaires et percussions bruit blanc en temps réel avec enveloppes ADSR et fréquences configurables."
     feature_multitrack_title = "Séquenceur Multipiste Visuel"
     feature_multitrack_desc = "Composez mélodies principales, arpèges, basses pulsées et percussions avec notation mesure par mesure et tempo ajustable."
     feature_storage_title = "Enregistrer et restaurer un arrangement"
-    feature_storage_desc = "SAVE et LOAD conservent un arrangement dans ce navigateur. Dans l’aperçu intégré, les données peuvent disparaître à la fin de la session ; exportez un fichier pour garder votre morceau."
+    feature_storage_desc = "SAVE et LOAD conservent vos arrangements dans ce navigateur et les partagent entre la vue intégrée et l’onglet autonome. Export .rune télécharge une copie."
     feature_export_title = "Exporter votre morceau"
     feature_export_desc = "EXPORT .RUNE télécharge le code @Music du morceau, distinct de l’application Studio complète et de ses fichiers sources."
     instructions_title = "Comment utiliser"
     instructions_songs = "Choisissez un morceau et appuyez sur Espace pour le lire ou le mettre en pause. Utilisez les flèches du transport pour changer de mesure. Modifiez les notes dans le piano roll et suivez la lecture dans la vue STRIP."
     instructions_storage = "Choisissez New Song pour créer un arrangement vide, nommez-le et utilisez Save. Open song affiche les arrangements enregistrés et les préréglages. Export .rune télécharge une copie."
     try_it = "Appuyez sur Espace pour lire ou mettre en pause. Faites glisser la tête de lecture à l’arrêt et superposez des notes dans une colonne pour former un accord."
+}
+
+ModelStudio {
+    badge = "Éditeur et animateur de modèles Pixel 3D"
+    title = "Rune Model Studio : Éditeur et animateur Pixel 3D"
+    description = "Sculptez des modèles Pixel 3D solides avec des blocs et des formes analytiques, créez plusieurs clips @Animation en temps réel et exportez du code .rune valide."
+    standalone = "Ouvrir dans un nouvel onglet"
+    try_it = "Utilisez les outils 3D (Select, Move, Resize, Place, Paint, Erase) pour sculpter vos pièces, changez de clip (Idle, Walk, Slash) dans la barre Clips et appuyez sur Play."
+    feature_viewport_title = "Vue Pixel 3D authentique"
+    feature_viewport_desc = "Affiche les modèles avec le moteur analytique Pixel 3D de Vectrune : ombrage courbe, halo émissif, ombres de contact, pelure d’oignon et poignées 3D pour déplacer ou redimensionner."
+    feature_primitives_title = "Blocs, formes et palettes émissives"
+    feature_primitives_desc = "Combinez blocs entiers avec sphères, cylindres et rampes, modifiez les couleurs @Palette en direct, activez l’éclat émissif et dupliquez en miroir."
+    feature_animator_title = "Frise @Animation multi-clips"
+    feature_animator_desc = "Créez plusieurs clips @Animation/<modèle>/<clip> par modèle (idle, walk, slash) avec transformations par image, interpolation et lecture Loop, Ping-Pong ou Once."
+    feature_export_title = "Import et export .rune"
+    feature_export_desc = "Enregistrez vos projets dans ce navigateur (partagés avec l’onglet autonome), collez du code @Palette, @Model et @Animation et exportez des fichiers .rune formatés avec géométrie dédupliquée."
+    instructions_title = "Comment utiliser"
+    instructions_sculpt = "Choisissez un préréglage ou cliquez sur New Model. Changez d’outil avec les touches 1 à 6, faites glisser les axes 3D pour déplacer ou redimensionner et activez ✦ pour l’éclat émissif."
+    instructions_animate = "Utilisez la barre Clips pour créer ou choisir vos clips @Animation, copiez-collez des poses entre clips, réglez Z, angle, inclinaison, échelle ou dissolution et exportez votre fichier .rune."
+}
+
+ApiStudio {
+    badge = "Constructeur d’API REST et d’authentification"
+    title = "Rune API Studio : Constructeur visuel d’API REST et Auth"
+    description = "Concevez des routes REST typées, configurez 7 schémas natifs @Authentication avec RBAC, scopes et limitation de débit, simulez des requêtes en direct et exportez du code .rune valide + OpenAPI 3.0."
+    standalone = "Ouvrir dans un nouvel onglet"
+    try_it = "Choisissez un préréglage, explorez les 7 schémas d’authentification (JWT, OAuth2, API Key, Basic, Bearer, HMAC, Cookie), puis ouvrez Auth & Rate Simulator pour tester en direct 401, 403, 200 et 429."
+    feature_auth_title = "7 schémas natifs @Authentication"
+    feature_auth_desc = "Configurez JWT (HS/RS/ES/JWKS), OAuth 2.0 (introspection/OIDC), clés API (en-tête ou paramètre), HTTP Basic (clair ou sha256:), Bearer opaque, webhooks HMAC-SHA256 et cookies de session signés."
+    feature_rbac_title = "Multi-schémas OR, RBAC, Scopes et Rate Limit"
+    feature_rbac_desc = "Définissez @App default_auth, surchargez les routes avec auth = none ou [SchémaA, SchémaB], imposez roles/scopes (403 Forbidden) et activez rate_limit global ou par route (429 + Retry-After)."
+    feature_sim_title = "Simulateur interactif Auth et Rate Limit"
+    feature_sim_desc = "Simulez des requêtes avec des identifiants d’exemple, examinez le contexte auth.* et le modèle curl, puis lancez la rafale Secure Orders pour observer une réponse 429."
+    feature_export_title = ".rune compilable, suite @Test et OpenAPI 3.0"
+    feature_export_desc = "Exportez un fichier .rune prêt pour vectrune check et vectrune run, des blocs @Test générés automatiquement et OpenAPI 3.0 JSON avec components.securitySchemes, ou importez un .rune existant."
+    instructions_title = "Comment utiliser"
+    instructions_build = "Configurez @App (port, CORS, default_auth, rate_limit global), ajoutez vos schémas @Authentication et modèles @Schema, puis reliez vos routes @Route (GET, POST, PUT, PATCH, DELETE, CRUD) avec rôles et scopes."
+    instructions_test = "Ouvrez Auth & Rate Simulator pour vérifier les cas 401 Unauthorized, 403 Forbidden, 200 OK et 429 Too Many Requests avant d’exporter votre API .rune et votre spécification OpenAPI 3.0."
 }
 
 Reference {
