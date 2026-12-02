@@ -83,6 +83,37 @@
           "url": "https://github.com/davethomas11/vectrune-kafka/releases/tag/v0.2.0"
         }
       ]
+    },
+    {
+      "id": "next-step",
+      "name": "Vectrune Next Step",
+      "summary": "Quiz building blocks for REST apps: serve questions, check answers, choose the next step and score results. Stores nothing.",
+      "translations": {
+        "es": "Componentes para cuestionarios en apps REST: sirve preguntas, comprueba respuestas, elige el siguiente paso y puntúa resultados. No almacena nada.",
+        "fr": "Briques pour quiz dans les applications REST : servez des questions, vérifiez les réponses, choisissez l’étape suivante et notez les résultats. Ne stocke rien."
+      },
+      "kind": "rune",
+      "git": "https://github.com/cybercussion/vectrune-next-step.git",
+      "homepage": "https://github.com/cybercussion/vectrune-next-step",
+      "documentation": {
+        "url": "https://cybercussion.github.io/vectrune-next-step/",
+        "source": "https://github.com/cybercussion/vectrune-next-step/blob/main/docs/usage.rune"
+      },
+      "default_version": "0.2.0",
+      "releases": [
+        {
+          "version": "0.1.0",
+          "tag": "v0.1.0",
+          "commit": "2375bea38210bb2afaa8020e8426562a98143a6f",
+          "url": "https://github.com/cybercussion/vectrune-next-step/releases/tag/v0.1.0"
+        },
+        {
+          "version": "0.2.0",
+          "tag": "v0.2.0",
+          "commit": "8f5fe39eebda399c1871c79e2ee693361d053eed",
+          "url": "https://github.com/cybercussion/vectrune-next-step/releases/tag/v0.2.0"
+        }
+      ]
     }
   ]
 }
