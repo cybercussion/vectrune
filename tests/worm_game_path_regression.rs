@@ -427,7 +427,7 @@ async fn websocket_send_command_resolves_target_id_from_context_variable() {
     let _guard = WS_TEST_MUTEX.lock().unwrap();
     let path = "/ws".to_string();
     let conn_id = Uuid::new_v4();
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::channel(32);
 
     {
         let mut registry = WS_REGISTRY.lock().unwrap();
@@ -475,7 +475,7 @@ async fn websocket_broadcast_command_with_path_argument_is_not_treated_as_arithm
     let _guard = WS_TEST_MUTEX.lock().unwrap();
     let path = "/ws".to_string();
     let conn_id = Uuid::new_v4();
-    let (tx, mut rx) = mpsc::unbounded_channel();
+    let (tx, mut rx) = mpsc::channel(32);
 
     {
         let mut registry = WS_REGISTRY.lock().unwrap();

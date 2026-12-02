@@ -1,0 +1,18 @@
+#!RUNE
+
+@App
+name = List constants
+type = REST
+
+@Values
+points = [1, 2]
+levels = [
+    {"name":"intro","badges":["first"],"visible":true},
+    {"name":"review","badges":[],"visible":false}
+]
+empty = []
+literal_text = "[1,2]"
+
+@Route/GET/values
+run:
+    respond 200 { points: points, levels: levels, empty: empty, literal: literal_text }

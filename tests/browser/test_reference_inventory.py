@@ -187,6 +187,8 @@ class ReferenceInventoryTests(unittest.TestCase):
             self.assertIn('https://vectrune.com/llms-full.txt', llms_txt)
             self.assertIn('## Library Reference', llms_txt)
             self.assertIn('## Guides', llms_txt)
+            self.assertIn('https://vectrune.com/artifacts/authoring/', llms_txt)
+            self.assertIn('https://github.com/davethomas11/vectrune/blob/main/CONTRIBUTING.md', llms_txt)
 
             llms_full = llms_full_path.read_text(encoding='utf-8')
             self.assertIn('### `memory.set`', llms_full)

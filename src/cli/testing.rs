@@ -326,23 +326,40 @@ pub(super) struct TestResult {
 }
 
 pub async fn run(path: &Path, doc: RuneDocument, args: &ArgMatches) -> Result<bool> {
+    run_projects(vec![(path, doc)], args, false).await
+}
+
+pub(super) async fn run_projects(
+    projects: Vec<(&Path, RuneDocument)>,
+    args: &ArgMatches,
+    qualify_names: bool,
+) -> Result<bool> {
     let filter = args.get_one::<String>("filter");
     let engine = args
         .get_one::<String>("type")
         .map(String::as_str)
         .unwrap_or("all");
-    let mut tests = doc
-        .sections
-        .iter()
-        .filter(|s| s.path.first().map(String::as_str) == Some("Test"))
-        .filter(|s| engine == "all" || test_type(s) == engine)
-        .filter(|s| filter.is_none_or(|f| s.path[1..].join("/").contains(f)))
-        .cloned()
-        .collect::<Vec<_>>();
-    tests.sort_by(|a, b| a.path.cmp(&b.path));
+    let projects = projects.into_iter().map(|(path, doc)| {
+        let mut tests = doc
+            .sections
+            .iter()
+            .filter(|s| s.path.first().map(String::as_str) == Some("Test"))
+            .filter(|s| engine == "all" || test_type(s) == engine)
+            .filter(|s| filter.is_none_or(|f| s.path[1..].join("/").contains(f)))
+            .cloned()
+            .collect::<Vec<_>>();
+        tests.sort_by(|a, b| a.path.cmp(&b.path));
+        (path, doc, tests)
+    });
     let json_output = args.get_flag("json");
     if args.get_flag("list") {
-        let names: Vec<_> = tests.iter().map(|s| s.path[1..].join("/")).collect();
+        let names: Vec<_> = projects
+            .flat_map(|(path, _, tests)| {
+                tests
+                    .into_iter()
+                    .map(move |test| test_name(path, &test, qualify_names))
+            })
+            .collect();
         if json_output {
             super::diagnostics::emit(
                 json!({"command":"test","success":true,"listed":true,"tests":names}),
@@ -354,6 +371,49 @@ pub async fn run(path: &Path, doc: RuneDocument, args: &ArgMatches) -> Result<bo
         }
         return Ok(true);
     }
+    let mut results = Vec::new();
+    for (path, doc, tests) in projects {
+        if !tests.is_empty() {
+            results.extend(run_suite(path, doc, tests, args, qualify_names).await?);
+        }
+    }
+    let passed = results.iter().filter(|r| r.passed).count();
+    let success = !results.is_empty() && passed == results.len();
+    if json_output {
+        super::diagnostics::emit(
+            json!({"command":"test","success":success,"passed":passed,"failed":results.len()-passed,"tests":results}),
+        )?;
+    } else {
+        println!(
+            "{passed} passed, {} failed{}",
+            results.len() - passed,
+            if results.is_empty() {
+                " (no matching @Test sections)"
+            } else {
+                ""
+            }
+        );
+    }
+    Ok(success)
+}
+
+fn test_name(path: &Path, test: &Section, qualify: bool) -> String {
+    let name = test.path[1..].join("/");
+    if qualify {
+        format!("{}::{name}", path.display())
+    } else {
+        name
+    }
+}
+
+async fn run_suite(
+    path: &Path,
+    doc: RuneDocument,
+    tests: Vec<Section>,
+    args: &ArgMatches,
+    qualify_names: bool,
+) -> Result<Vec<TestResult>> {
+    let json_output = args.get_flag("json");
     let entry = if !path.exists() && path.extension().is_none() {
         path.with_extension("rune")
     } else {
@@ -373,13 +433,15 @@ pub async fn run(path: &Path, doc: RuneDocument, args: &ArgMatches) -> Result<bo
     let mut results = Vec::new();
     for test in tests {
         let started = Instant::now();
+        let name = test_name(path, &test, qualify_names);
         if test_type(&test) == "logic" {
-            let result = {
+            let mut result = {
                 let doc = state.doc.clone();
                 let test = test.clone();
                 tokio::task::spawn_blocking(move || super::logic_testing::run(&doc, &test, timeout))
                     .await?
             };
+            result.name = name;
             report_result(&result, json_output);
             results.push(result);
             continue;
@@ -526,7 +588,7 @@ pub async fn run(path: &Path, doc: RuneDocument, args: &ArgMatches) -> Result<bo
         .catch_unwind()
         .await;
         let result = TestResult {
-            name: test.path[1..].join("/"),
+            name,
             file: test.source_file,
             passed: error.is_none(),
             assertions: assertions.load(Ordering::Relaxed),
@@ -537,24 +599,7 @@ pub async fn run(path: &Path, doc: RuneDocument, args: &ArgMatches) -> Result<bo
         report_result(&result, json_output);
         results.push(result);
     }
-    let passed = results.iter().filter(|r| r.passed).count();
-    let success = !results.is_empty() && passed == results.len();
-    if json_output {
-        super::diagnostics::emit(
-            json!({"command":"test","success":success,"passed":passed,"failed":results.len()-passed,"tests":results}),
-        )?;
-    } else {
-        println!(
-            "{passed} passed, {} failed{}",
-            results.len() - passed,
-            if results.is_empty() {
-                " (no matching @Test sections)"
-            } else {
-                ""
-            }
-        );
-    }
-    Ok(success)
+    Ok(results)
 }
 
 pub fn fixture_names(test: &Section) -> Result<Vec<String>> {

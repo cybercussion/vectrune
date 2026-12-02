@@ -90,11 +90,13 @@ Installing a native package from a catalog installs its Rune sources and
 manifest. Obtain the library from the matching release or build it locally,
 then approve it for the selected project or global scope.
 
-To start an add-on, run `vectrune deps init my-addon`. This creates a new
-directory with a package manifest, sample Rune route, README, and ignore file.
-Pass `--project DIR` to name the new directory explicitly. See
-[Publish an add-on](https://vectrune.com/artifacts/authoring/) for the
-official catalog submission process.
+To start an add-on, run `vectrune deps init my-addon`. The starter includes
+a manifest, a sample Rune route, a README, a smoke test, a Rune-Web usage
+guide, and GitHub workflows for guide publishing and catalog updates.
+Pass `--project DIR` to name the new directory explicitly or
+`--mit-license "Your Name"` to add an MIT license with that copyright holder.
+See the [package authoring steps](packages.md#authoring-a-package) to run the
+test and preview the guide.
 
 Use `--global` (`-g`) with `deps add`, `deps install`, `deps update`, and
 `deps info` to manage a separate user-wide project. Its manifest, lockfile,
@@ -363,6 +365,24 @@ Current behavior:
 - imported directories load direct child `.rune` files in sorted filename order
 - imports are resolved relative to the importing file
 - when sections overlap, imported content is merged first and the importing file is merged after it
+
+## Testing multiple apps
+
+`vectrune test [PATH]` treats a directory as one project and merges its
+Rune files. Omit `PATH` to use the current directory.
+
+To keep independent apps' routes, constants, and fixtures separate, repeat
+`--app PATH` once per app. Each path can be an app directory or a Rune entry
+file. Relative paths resolve from the current directory.
+
+```sh
+vectrune test --app examples/testing --app examples/language/objects/objects-api.test.rune --json
+```
+
+The command checks each selected project before it runs tests. It runs the
+suites in the supplied order and emits one combined report with test names
+in the form `PATH::TestName`. Use `--filter` to match the test name within
+each suite. `--list`, `--type`, and `--watch` apply to all selected apps.
 
 ## Formatting Rune files
 

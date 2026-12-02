@@ -104,6 +104,12 @@ pub fn command() -> Command {
                         .long("project")
                         .value_name("DIR")
                         .help("New library directory (defaults to the package name)"),
+                )
+                .arg(
+                    Arg::new("mit-license")
+                        .long("mit-license")
+                        .value_name("COPYRIGHT_HOLDER")
+                        .help("Add the MIT license for the named copyright holder"),
                 ),
         )
         .subcommand(
@@ -147,7 +153,8 @@ pub async fn run(args: &ArgMatches) -> Result<()> {
     if name == "init" {
         let name = args.get_one::<String>("name").unwrap();
         let directory = args.get_one::<String>("project").unwrap_or(name);
-        scaffold::create(Path::new(directory), name)?;
+        let copyright_holder = args.get_one::<String>("mit-license").map(String::as_str);
+        scaffold::create(Path::new(directory), name, copyright_holder)?;
         println!("Created Rune library in {directory}");
         return Ok(());
     }

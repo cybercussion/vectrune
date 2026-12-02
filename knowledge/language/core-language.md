@@ -409,6 +409,23 @@ When a request body is present, it initially enters context as `body`.
 Before parsing, `body` may be a raw string.
 After `parse-json`, `body` can become a structured JSON object.
 
+## Shared memory keys
+
+In native Rune, `memory.set key record` and `memory.get key` use the literal
+key `key`. Quoted keys also identify literal entries. To choose a key from
+the current context, add `--key-from-context` after the arguments.
+
+```rune
+memory.set path.params.id record --key-from-context
+stored = memory.get path.params.id --key-from-context
+```
+
+The key path must resolve to a nonempty string. An invalid path or value
+stops the operation with a builtin error. For a context key, supply the value
+argument explicitly when writing. Shared memory is process-local.
+Run `vectrune test examples/data/memory/learner_records.test.rune` to try two
+independent learner records.
+
 ## Placeholder expansion in strings
 
 An unquoted Rune object expression after an explicit status becomes JSON
@@ -565,6 +582,11 @@ Comparison operators like `>`, `<`, `==`, `!=` work in conditional expressions a
 A top-level `@Values` section declares read-only constants for server-side `run:` blocks.
 Names resolve like any context variable; request data cannot shadow them, and reassigning one fails with a 500.
 `@Values` is not implemented in Rune-Web. See `runtime/fetch.md`.
+
+Use an unquoted JSON array such as `points = [1, 2]` to declare a list.
+Arrays can span multiple lines and contain nested arrays and objects.
+Use `points_text = "[1, 2]"` when you want a string. See the
+[list constants example](../../examples/language/values_arrays.rune).
 
 ```rune
 @Values

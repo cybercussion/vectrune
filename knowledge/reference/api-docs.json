@@ -152,6 +152,27 @@
               "label": "Understand the generated API contract"
             }
           ]
+        },
+        {
+          "title": "Test independent apps together",
+          "paragraphs": [
+            "A positional directory loads as a single project. Repeat --app with a directory or entry file for each independent app to keep its constants, routes, and test fixtures separate.",
+            "Use --list to see the app-qualified test names or --filter to match names within each suite. JSON output combines the results in one report."
+          ],
+          "command": "vectrune test --app examples/testing --app examples/language/objects/objects-api.test.rune --json"
+        },
+        {
+          "title": "Package a reusable route",
+          "paragraphs": [
+            "Use deps init to create an importable route with a smoke test and a Rune-Web usage guide. Pass --mit-license with the copyright holder if you choose MIT."
+          ],
+          "command": "vectrune deps init my-addon\ncd my-addon\nvectrune test tests/smoke.test.rune\nvectrune docs/usage.rune -o html > usage.html",
+          "links": [
+            {
+              "route": "artifacts/authoring",
+              "label": "Publish an add-on"
+            }
+          ]
         }
       ]
     },
@@ -431,11 +452,20 @@
           ]
         },
         {
+          "title": "Read-only list constants",
+          "paragraphs": [
+            "Declare arrays in a top-level @Values section to use them as read-only lists in native Rune handlers. Enclose the array in quotes to keep its source text as a string."
+          ],
+          "source": "examples/language/values_arrays.rune"
+        },
+        {
           "title": "Shared memory and data",
           "paragraphs": [
             "Memory builtins read and write state shared within a running server. Treat it as process-local state rather than durable storage. CSV, JSON, and configured data-source operations provide separate data workflows.",
-            "A fresh request context does not isolate shared memory. Decide how application state should behave before serving concurrent users."
-          ]
+            "A fresh request context does not isolate shared memory. In native Rune, append --key-from-context to memory.set or memory.get to use a context path as the key. In this example, each learner ID selects its own record."
+          ],
+          "source": "examples/data/memory/learner_records.rune",
+          "command": "vectrune test examples/data/memory/learner_records.test.rune"
         },
         {
           "title": "Web interfaces and deployment",

@@ -266,7 +266,7 @@
       "id": "git-dependencies",
       "category": "cli",
       "name": "Git dependencies",
-      "signature": "vectrune deps add PACKAGE [--version VERSION] [--repository INDEX_URL] | add URL (--tag TAG | --rev COMMIT) | install [--locked] | update | list PACKAGE [--repository INDEX_URL] | info ALIAS | init NAME [--project DIR]",
+      "signature": "vectrune deps add PACKAGE [--version VERSION] [--repository INDEX_URL] | add URL (--tag TAG | --rev COMMIT) | install [--locked] | update | list PACKAGE [--repository INDEX_URL] | info ALIAS | init NAME [--project DIR] [--mit-license COPYRIGHT_HOLDER]",
       "summary": "Install versioned packages from a catalog or Git, list available versions, or scaffold a new Rune library.",
       "runtime": "Experimental native CLI; Git required, GnuPG required for signed dependencies",
       "sources": [
@@ -281,7 +281,7 @@
       ],
       "returns": "Manifest, exact commit and SHA-256 lockfile, and a verified local source cache.",
       "errors": "Reports invalid URLs, missing or stale locks, dependency cycles, package section collisions, integrity failures, and required signature verification failures.",
-      "example": "vectrune deps add health\n# Rune: import \"pkg:health/health.rune\"\nvectrune deps init my-addon",
+      "example": "vectrune deps add health\n# Rune: import \"pkg:health/health.rune\"\nvectrune deps init my-addon --mit-license \"Your Name\"\ncd my-addon\nvectrune test tests/smoke.test.rune",
       "parameters": [],
       "aliases": [],
       "notes": [
@@ -1439,19 +1439,20 @@
       "id": "memory-set",
       "category": "native",
       "name": "memory.set",
-      "signature": "memory.set <key> [value]",
+      "signature": "memory.set <key> [value]\nmemory.set <path> <value> --key-from-context",
       "summary": "Store a value in the process memory backend.",
       "sources": [
         "src/builtins/builtin/memory.rs"
       ],
       "returns": "Uses an exact context-variable lookup for value; otherwise stores literal text. If omitted, value uses the key token.",
-      "errors": "Missing key is a builtin error.",
-      "example": "memory.set \"user\" body",
+      "errors": "Missing key or a context key that does not resolve to a nonempty string is a builtin error.",
+      "example": "memory.set \"user\" body\nmemory.set path.params.id record --key-from-context",
       "parameters": [],
       "aliases": [
         "set-memory"
       ],
       "notes": [
+        "Keys are literal by default. In native Rune, --key-from-context resolves the key operand against the current context and requires an explicit value.",
         "The implemented VECTRUNE_MEMORY_BACKEND is memory. State is process-local and is lost on restart."
       ],
       "fields": []
@@ -1460,19 +1461,20 @@
       "id": "memory-get",
       "category": "native",
       "name": "memory.get",
-      "signature": "result = memory.get <key>",
+      "signature": "result = memory.get <key>\nresult = memory.get <path> --key-from-context",
       "summary": "Read a value from the process memory backend.",
       "sources": [
         "src/builtins/builtin/memory.rs"
       ],
       "returns": "Assigns the stored JSON value and ___last_exec_result___ when found. A missing key logs a warning and leaves the context unchanged; it does not assign null.",
-      "errors": "Missing key is a builtin error.",
-      "example": "user = memory.get \"user\"",
+      "errors": "Missing key or a context key that does not resolve to a nonempty string is a builtin error.",
+      "example": "user = memory.get \"user\"\nstored = memory.get path.params.id --key-from-context",
       "parameters": [],
       "aliases": [
         "get-memory"
       ],
       "notes": [
+        "Keys are literal by default. In native Rune, --key-from-context resolves the key operand against the current context.",
         "The implemented VECTRUNE_MEMORY_BACKEND is memory. State is process-local and is lost on restart."
       ],
       "fields": []
@@ -1566,9 +1568,9 @@
       "sources": [
         "src/builtins/builtin/context_ops.rs"
       ],
-      "returns": "Boolean. An existing null value still counts as present.",
-      "errors": "Missing path is a builtin error.",
-      "example": "exists = is-set body.name",
+      "returns": "True when the variable or path exists, including when its value is null. False when it cannot be resolved.",
+      "errors": "Omitting the path argument is a builtin error.",
+      "example": "body = { name: null }\nexists = is-set body.name\nmissing = is-set body.email",
       "parameters": [],
       "aliases": [],
       "notes": [],
@@ -1890,14 +1892,15 @@
       "signature": "key = value",
       "summary": "Declare a scalar or structured value in a section. Runtime expressions and declaration literals are parsed by different layers.",
       "sources": [
-        "src/rune_ast.rs"
+        "src/rune_ast.rs",
+        "src/rune_parser.rs"
       ],
       "returns": "",
       "errors": "",
-      "example": "name = Example\nenabled = true\nsize = [320, 200]",
+      "example": "@Values\nenabled = true\nsize = [320, 200]\nsize_text = \"[320, 200]\"",
       "parameters": [],
       "aliases": [],
-      "notes": [],
+      "notes": ["Top-level @Values entries accept single-line and multiline JSON arrays as lists in native Rune. Quoted arrays are strings."],
       "fields": []
     },
     {
@@ -5262,7 +5265,8 @@
       "parameters": [],
       "aliases": [],
       "notes": [
-        "Test-only declaration or command; availability depends on the selected test type."
+        "Test-only declaration or command; availability depends on the selected test type.",
+        "A positional directory is loaded as one project. Repeat vectrune test --app PATH for separate app suites. The combined report uses PATH::TestName, and --filter matches the name within each suite."
       ],
       "fields": []
     },

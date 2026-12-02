@@ -5,6 +5,54 @@ use std::fs;
 fn cli() -> Command {
     assert_cmd::cargo::cargo_bin_cmd!("vectrune")
 }
+
+#[test]
+fn memory_keys_can_resolve_to_separate_learner_records() {
+    let suite = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/data/memory/learner_records.test.rune");
+    let report = json(cli().arg("test").arg(suite).arg("--json"), true);
+    assert_eq!(report["passed"], 3, "{report}");
+}
+
+#[test]
+fn values_arrays_are_available_as_lists_in_route_context() {
+    let source = include_str!("../examples/language/values_arrays.rune");
+    let doc = rune_runtime::rune_parser::parse_rune(source).unwrap();
+    let exported = rune_runtime::rune_parser::parse_rune(&doc.to_string()).unwrap();
+    let values = |doc: rune_runtime::rune_ast::RuneDocument| {
+        doc.sections
+            .into_iter()
+            .find(|section| section.path == ["Values"])
+            .unwrap()
+            .kv
+    };
+    assert_eq!(values(doc), values(exported));
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app.rune");
+    let suite = dir.path().join("values.test.rune");
+    fs::write(&app, source).unwrap();
+    fs::write(
+        &suite,
+        r#"import "app.rune"
+
+@Test/ListConstants
+run:
+    request = { path: "/values" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.points[0] == 1
+    assert response.body.points[1] == 2
+    assert response.body.levels[0].badges[0] == "first"
+    assert response.body.levels[1].visible == false
+    assert response.body.empty == []
+    assert response.body.literal == "[1,2]"
+"#,
+    )
+    .unwrap();
+    let report = json(cli().arg("test").arg(&suite).arg("--json"), true);
+    assert_eq!(report["passed"], 1, "{report}");
+}
+
 fn json(command: &mut Command, success: bool) -> Value {
     let output = command.output().unwrap();
     assert_eq!(
@@ -15,6 +63,76 @@ fn json(command: &mut Command, success: bool) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).expect("stdout must be a single JSON document")
+}
+
+#[test]
+fn explicit_app_paths_keep_directory_test_projects_isolated() {
+    let dir = tempfile::tempdir().unwrap();
+    let first = dir.path().join("first");
+    let second = dir.path().join("second");
+    for (app, setting) in [(&first, "first"), (&second, "second")] {
+        fs::create_dir(app).unwrap();
+        fs::write(
+            app.join("app.rune"),
+            format!(
+                r#"@App
+name = {setting}
+type = REST
+
+@Values
+setting = "{setting}"
+
+@Route/GET /settings
+run:
+    respond 200 {{ setting: setting }}
+"#
+            ),
+        )
+        .unwrap();
+        fs::write(
+            app.join("app.test.rune"),
+            format!(
+                r#"import "app.rune"
+
+@Test/Settings
+run:
+    request = {{ path: "/settings" }}
+    response = test-request request
+    assert response.status == 200
+    assert response.body.setting == "{setting}"
+"#
+            ),
+        )
+        .unwrap();
+    }
+    fs::write(
+        second.join("extra.test.rune"),
+        "@Test/OnlySecond\nrun:\n    assert true\n",
+    )
+    .unwrap();
+
+    let merged = json(cli().current_dir(dir.path()).args(["test", "--json"]), false);
+    assert_eq!(merged["failed"], 1, "{merged}");
+    let isolated = || {
+        let mut command = cli();
+        command
+            .current_dir(dir.path())
+            .args(["test", "--app", "first", "--app", "second", "--json"]);
+        command
+    };
+
+    let report = json(isolated().args(["--filter", "Settings"]), true);
+    assert_eq!(report["passed"], 2, "{report}");
+    assert_eq!(report["tests"][0]["name"], "first::Settings");
+    assert_eq!(report["tests"][1]["name"], "second::Settings");
+    let listed = json(isolated().args(["--list", "--filter", "Settings"]), true);
+    assert_eq!(
+        listed["tests"],
+        serde_json::json!(["first::Settings", "second::Settings"])
+    );
+    let filtered = json(isolated().args(["--filter", "OnlySecond"]), true);
+    assert_eq!(filtered["passed"], 1, "{filtered}");
+    assert_eq!(filtered["tests"][0]["name"], "second::OnlySecond");
 }
 
 const APP: &str = r#"@App

@@ -170,7 +170,15 @@ def render_llms_txt(payload):
     ])
     for guide in payload['guides']:
         lines.append(f'- [{guide["label"]} — {guide["title"]}]({guide["url"]}): {guide["description"]}')
-    lines.append('')
+    lines.extend([
+        '',
+        '## Contributing',
+        '',
+        f'- [Publish an add-on]({_full_url(site_url, base + "artifacts/authoring/")}): Scaffold a package and submit it to the official catalog.',
+        f'- [Add-on catalog]({_full_url(site_url, base + "artifacts/")}): Find Rune libraries and native connectors.',
+        '- [CONTRIBUTING.md](https://github.com/davethomas11/vectrune/blob/main/CONTRIBUTING.md): Contribution and review guidelines.',
+        '',
+    ])
     return '\n'.join(lines)
 
 

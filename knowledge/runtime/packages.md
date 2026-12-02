@@ -22,20 +22,33 @@ aliases unless overridden with `--name`.
 
 ## Authoring a package
 
-Run `vectrune deps init my-addon` for a new directory with a starter manifest,
-example route, README, and ignore file. Publish a reviewed revision in a Git
-repository and open a pull request against the Vectrune repository to add it
-to the official index. The [authoring page](https://vectrune.com/artifacts/authoring/)
-lists the information to include. The starter includes an optional GitHub
-workflow that opens catalog pull requests for later published versions. Set
-the catalog credential as a repository secret. See the protocol for
-credentials, native artifact checks, and default promotion.
+Scaffold a starter manifest, example route, README, smoke test, usage guide,
+and GitHub workflows. Choose an appropriate license before publishing.
+Pass `--mit-license` with the copyright holder to generate a `LICENSE` file
+and set the package license to MIT.
 
-Keep a Rune-Web usage guide such as `docs/usage.rune` in the package
-repository. List the package commands, added sections and builtins, and
-reusable Rune imports. Render the guide with
-`vectrune docs/usage.rune -o html` and host the HTML. Official listings
-include both URLs in their `documentation` entry.
+```sh
+vectrune deps init my-addon --mit-license "Your Name"
+cd my-addon
+vectrune test tests/smoke.test.rune
+vectrune docs/usage.rune -o html > usage.html
+```
+
+Update `docs/usage.rune` with your Git URL, commands, added sections and
+builtins, and reusable Rune imports. Set the GitHub Pages source to **GitHub
+Actions** to use the generated publishing workflow. Push `main` before
+pushing the first release tag. If the first deploy does not start, run
+**Publish usage guide** manually on `main` in the Actions tab. Update the
+trigger if your default branch has another name.
+
+Publish a reviewed Git revision and open a pull request against Vectrune
+to add it to the official catalog. Include both the public guide URL and
+the Rune source URL in the catalog entry. The
+[authoring page](https://vectrune.com/artifacts/authoring/) lists the other
+information to include. A separate workflow proposes catalog updates for
+later releases using a repository secret. See the
+[catalog protocol](../../teaching_website/artifacts/protocol.md#submitting-published-versions)
+for credentials, native asset checks, and default promotion.
 
 Put `vectrune.toml` at the Git repository root. Metadata is optional: packages
 without a manifest, and existing dependency-only manifests, continue to work.
