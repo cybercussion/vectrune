@@ -7,6 +7,47 @@ fn cli() -> Command {
 }
 
 #[test]
+fn is_set_checks_presence_for_negative_and_null_request_values() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("app.rune"),
+        include_str!("../examples/language/presence_check.rune"),
+    )
+    .unwrap();
+    let suite = dir.path().join("presence.test.rune");
+    fs::write(
+        &suite,
+        r#"import "app.rune"
+
+@Test/NegativeValuesArePresent
+run:
+    request = { method: "POST", path: "/response", body: { response: -1 } }
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.present == true
+    request.body.response = -0.5
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.present == true
+
+@Test/NullAndMissingAreDistinct
+run:
+    request = { method: "POST", path: "/response", body: { response: null } }
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.present == true
+    request.body = {}
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.present == false
+"#,
+    )
+    .unwrap();
+    let report = json(cli().arg("test").arg(suite).arg("--json"), true);
+    assert_eq!(report["passed"], 2, "{report}");
+}
+
+#[test]
 fn memory_keys_can_resolve_to_separate_learner_records() {
     let suite = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("examples/data/memory/learner_records.test.rune");

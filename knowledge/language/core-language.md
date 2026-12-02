@@ -415,6 +415,10 @@ When a request body is present, it initially enters context as `body`.
 Before parsing, `body` may be a raw string.
 After `parse-json`, `body` can become a structured JSON object.
 
+Use `present = is-set body.response` to check whether the client supplied a
+field. A negative number, zero, or explicit `null` still counts as present.
+See the [response presence example](../../examples/language/presence_check.rune).
+
 ## Shared memory keys
 
 In native Rune, `memory.set key record` and `memory.get key` use the literal

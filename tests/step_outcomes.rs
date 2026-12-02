@@ -187,4 +187,15 @@ async fn arithmetic_probing_does_not_consume_command_arguments_or_temporary_vari
     );
     assert_eq!(context["result"], 3);
     assert_eq!(context["___arith_operand_left_1___"], "kept");
+
+    let sequence = steps(
+        "    signed = to-number -2\n    plus = to-number -2 + 5\n    minus = plus - to-number -2",
+    );
+    assert_eq!(
+        execute_steps_outcome(state(), &sequence, &mut context).await,
+        StepOutcome::Completed
+    );
+    assert_eq!(context["signed"].as_f64(), Some(-2.0));
+    assert_eq!(context["plus"], 3);
+    assert_eq!(context["minus"], 5);
 }

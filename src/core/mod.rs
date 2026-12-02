@@ -632,7 +632,7 @@ fn is_bare_identifier_operand(operand: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.'))
 }
 
-fn find_top_level_arithmetic_operator(expr: &str) -> Option<(usize, char)> {
+fn find_top_level_arithmetic_operator(expr: &str, require_spacing: bool) -> Option<(usize, char)> {
     let mut depth = 0usize;
     let mut prev_non_ws: Option<char> = None;
     let mut quoted = false;
@@ -657,19 +657,16 @@ fn find_top_level_arithmetic_operator(expr: &str) -> Option<(usize, char)> {
             '(' => depth += 1,
             ')' => depth = depth.saturating_sub(1),
             '+' | '-' | '*' | '/' if depth == 0 => {
-                let next_non_ws = expr[idx + ch.len_utf8()..]
-                    .chars()
-                    .find(|c| !c.is_whitespace());
+                let before = expr[..idx].chars().next_back();
+                let after = expr[idx + ch.len_utf8()..].chars().next();
+                let spaced = before.is_some_and(char::is_whitespace)
+                    && after.is_some_and(char::is_whitespace);
                 let is_unary_sign = matches!(ch, '+' | '-')
                     && prev_non_ws.map(|c| "+-*/(".contains(c)).unwrap_or(true);
                 let is_hyphenated_identifier = ch == '-'
-                    && prev_non_ws
-                        .map(|c| c.is_ascii_alphabetic() || c == '_')
-                        .unwrap_or(false)
-                    && next_non_ws
-                        .map(|c| c.is_ascii_alphabetic() || c == '_')
-                        .unwrap_or(false);
-                if !is_unary_sign && !is_hyphenated_identifier {
+                    && before.is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+                    && after.is_some_and(|c| c.is_ascii_alphabetic() || c == '_');
+                if (!require_spacing || spaced) && !is_unary_sign && !is_hyphenated_identifier {
                     return Some((idx, ch));
                 }
             }
@@ -1024,6 +1021,16 @@ async fn try_execute_arithmetic(
     var: &str,
     cmd: &str,
 ) -> Result<Option<serde_json::Value>, StepOutcome> {
+    let starts_with_command = cmd
+        .split_whitespace()
+        .next()
+        .is_some_and(|name| is_known_command_name(ctx, name));
+    // Find operators in the source. Resolving an argument such as body.response
+    // to a negative number must not introduce a subtraction operator.
+    let operator = find_top_level_arithmetic_operator(cmd, starts_with_command);
+    if starts_with_command && operator.is_none() {
+        return Ok(None);
+    }
     let mut resolved_cmd = String::new();
     for token in cmd.split_whitespace() {
         // If the token is a math operator or a literal number, keep it
@@ -1051,7 +1058,7 @@ async fn try_execute_arithmetic(
     let resolved_cmd = resolved_cmd.trim();
     log(LogLevel::Debug, &format!("try_execute_arithmetic: var={}, resolved_cmd='{}'", var, resolved_cmd));
 
-    if is_purely_arithmetic_expression(resolved_cmd) {
+    if !starts_with_command && is_purely_arithmetic_expression(resolved_cmd) {
         log(LogLevel::Debug, "try_execute_arithmetic: evaluating purely arithmetic expression via eval_arithmetic");
         return if let Some(val) = pure_arithmetic_value(resolved_cmd) {
             ctx.insert(var.to_string(), val.clone());
@@ -1062,10 +1069,10 @@ async fn try_execute_arithmetic(
         };
     }
 
-    let Some((op_pos, op)) = find_top_level_arithmetic_operator(resolved_cmd) else {
+    let Some((op_pos, op)) = operator else {
         return Ok(None);
     };
-    let (left_str, right_str) = resolved_cmd.split_at(op_pos);
+    let (left_str, right_str) = cmd.split_at(op_pos);
     // Whitespace-delimited operators distinguish command operands from paths,
     // URLs, and hyphenated arguments. Numeric-only expressions use the parser
     // above and retain their existing whitespace-free syntax.
