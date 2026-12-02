@@ -159,7 +159,7 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
         };
         if kind == "App" {
             if let Some(value) = section.kv.get("type").and_then(|v| v.as_str()) {
-                if !["REST", "GRAPHQL", "STATIC", "DYNAMIC-AI-WEB", "PIXEL", "PIXEL-3D", "RUNE-DB", "VECT-EVENT", "ASCII-ANIMATOR"]
+                if !["REST", "GRAPHQL", "MCP", "STATIC", "DYNAMIC-AI-WEB", "PIXEL", "PIXEL-3D", "RUNE-DB", "VECT-EVENT", "ASCII-ANIMATOR"]
                     .contains(&value.to_uppercase().as_str())
                 {
                     report(
@@ -371,6 +371,11 @@ pub fn check(doc: &RuneDocument) -> Vec<Diagnostic> {
     if crate::core::get_app_type(doc).is_some_and(|t| t.eq_ignore_ascii_case("pixel-3d")) {
         if let Err(error) = crate::apps::pixel3d::compile(doc) {
             diagnostics.push(Diagnostic { severity: "error", code: "pixel-3d", file: None, section: "@App".into(), message: error.to_string(), location: None, suggestion: None });
+        }
+    }
+    if crate::core::get_app_type(doc).is_some_and(|t| t.eq_ignore_ascii_case("mcp")) {
+        if let Err(error) = crate::apps::mcp::compile(doc) {
+            diagnostics.push(Diagnostic { severity: "error", code: "mcp", file: None, section: "@App".into(), message: error.to_string(), location: None, suggestion: None });
         }
     }
     if !crate::core::get_app_type(doc).is_some_and(|t| t.eq_ignore_ascii_case("pixel") || t.eq_ignore_ascii_case("pixel-3d"))
@@ -680,11 +685,15 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
     for section in &doc.sections {
         if !matches!(
             section.path.first().map(String::as_str),
-            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "BackgroundJob")
+            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "MCP" | "BackgroundJob")
         ) {
             continue;
         }
-        for values in section.series.values() {
+        let is_mcp = section.path.first().map(String::as_str) == Some("MCP");
+        for (series_key, values) in &section.series {
+            if is_mcp && series_key == "params" {
+                continue;
+            }
             strings(values, &mut lines);
         }
     }
@@ -728,7 +737,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
     for section in &doc.sections {
         if !matches!(
             section.path.first().map(String::as_str),
-            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "BackgroundJob")
+            Some("App" | "Route" | "Test" | "TestSuite" | "TestFixture" | "GraphQL" | "MCP" | "BackgroundJob")
         ) {
             continue;
         }
@@ -739,8 +748,12 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
         {
             continue;
         }
+        let is_mcp = section.path.first().map(String::as_str) == Some("MCP");
         let mut lines = Vec::new();
-        for values in section.series.values() {
+        for (series_key, values) in &section.series {
+            if is_mcp && series_key == "params" {
+                continue;
+            }
             strings(values, &mut lines);
         }
         for line in lines {

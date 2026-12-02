@@ -4,6 +4,18 @@ purpose:
   - shared knowledge source for AI and docs
   - stable reference layer between runtime behavior and rendered docs
 pages:
+  - id: runtime.mcp-servers
+    path: runtime/mcp-servers.md
+    kind: page
+    title: MCP Servers (@App type = MCP)
+    audience: [ai, human]
+    sources:
+      - src/apps/mcp/mod.rs
+      - src/apps/mod.rs
+      - src/main.rs
+      - src/cli/developer.rs
+      - examples/api/notes_mcp.rune
+      - tests/mcp_app.rs
   - id: runtime.rest-auth
     path: runtime/rest-auth.md
     kind: page

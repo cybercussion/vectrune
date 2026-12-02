@@ -1,0 +1,103 @@
+#!RUNE
+
+# Example MCP server for managing notes over stdio or Streamable HTTP.
+#
+# Run over stdio (default, for Claude Desktop / Cursor / Antigravity):
+#   vectrune examples/api/notes_mcp.rune
+#
+# Run over Streamable HTTP (http://127.0.0.1:3000/mcp):
+#   vectrune examples/api/notes_mcp.rune --transport http --port 3000
+
+@App
+name = notes-mcp
+version = 1.0.0
+type = MCP
+instructions = "Use these tools and resources to list, search, and create notes."
+
+@Schema/NewNote
+title = string
+body = string
+
+@Memory/notes
++ id = 1
+  title = "Welcome to Vectrune MCP"
+  body = "Declare @MCP/Tool, @MCP/Resource, and @MCP/Prompt in a single Rune file."
+  tag = "getting-started"
++ id = 2
+  title = "Transports"
+  body = "Run over stdio by default or Streamable HTTP with --transport http or port = 3000."
+  tag = "runtime"
+
+@MCP/Tool/list_notes
+description = "List all notes currently stored in memory"
+read_only = true
+idempotent = true
+open_world = false
+run:
+    notes = memory.get "notes"
+    return notes
+
+@MCP/Tool/get_note
+description = "Fetch a single note by its numeric ID"
+read_only = true
+idempotent = true
+open_world = false
+params:
+    id: integer "Numeric note ID"
+run:
+    notes = memory.get "notes"
+    note = notes.find it.id == id
+    if note == null:
+        respond 404 "Note not found"
+    return note
+
+@MCP/Tool/add_note
+description = "Create and store a new note"
+read_only = false
+destructive = false
+open_world = false
+input = NewNote
+params:
+    tag?: string "Optional category tag"
+run:
+    notes = memory.get "notes"
+    next_id = notes.max it.id + 1
+    note = {
+        id: next_id,
+        title: title,
+        body: body,
+        tag: tag
+    }
+    append notes note
+    memory.set "notes" notes
+    return note
+
+@MCP/Resource/all_notes
+uri = "notes://all"
+name = "All Notes"
+description = "Complete JSON list of all notes"
+mime_type = "application/json"
+run:
+    notes = memory.get "notes"
+    return notes
+
+@MCP/Resource/note_item
+uri = "notes://item/{id}"
+name = "Note by ID"
+description = "Read an individual note by ID"
+mime_type = "application/json"
+run:
+    notes = memory.get "notes"
+    note = notes.find it.id == id
+    if note == null:
+        respond 404 "Note not found"
+    return note
+
+@MCP/Prompt/summarize_notes
+description = "Generate a prompt to summarize notes on a topic"
+params:
+    topic: string "Topic to focus the summary on"
+    style?: string "Optional style such as bullets or paragraph"
+run:
+    notes = memory.get "notes"
+    respond 200 "Summarize the notes related to {topic} using style '{style}':\n{notes}"

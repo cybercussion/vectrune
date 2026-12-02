@@ -2476,7 +2476,25 @@
           "name": "type",
           "type": "string",
           "default": "REST",
-          "description": "REST, GraphQL, STATIC, DYNAMIC-AI-WEB, PIXEL, PIXEL-3D, RUNE-DB or VECT-EVENT; dispatch is case-insensitive."
+          "description": "REST, GraphQL, MCP, STATIC, DYNAMIC-AI-WEB, PIXEL, PIXEL-3D, RUNE-DB or VECT-EVENT; dispatch is case-insensitive."
+        },
+        {
+          "name": "transport",
+          "type": "string",
+          "default": "stdio (or http if port/host/endpoint set)",
+          "description": "MCP: selects stdio JSON-RPC 2.0 or http Streamable HTTP transport; can be overridden by --transport."
+        },
+        {
+          "name": "endpoint",
+          "type": "string",
+          "default": "/mcp",
+          "description": "MCP: Streamable HTTP endpoint path when running in HTTP mode."
+        },
+        {
+          "name": "instructions",
+          "type": "string",
+          "default": "—",
+          "description": "MCP: optional server instructions returned in the initialize response."
         },
         {
           "name": "name",
@@ -2739,6 +2757,186 @@
       "aliases": [],
       "notes": [],
       "fields": []
+    },
+    {
+      "id": "mcp-tool",
+      "category": "declarations",
+      "name": "@MCP/Tool",
+      "signature": "@MCP/Tool/<name>",
+      "summary": "Declare an executable Model Context Protocol (MCP) tool in an @App type = MCP server.",
+      "sources": [
+        "src/apps/mcp/mod.rs"
+      ],
+      "returns": "",
+      "errors": "",
+      "example": "@MCP/Tool/get_note\ndescription = \"Fetch a note by ID\"\nread_only = true\nparams:\n    id: integer \"Numeric note ID\"\nrun:\n    notes = memory.get \"notes\"\n    note = notes.find it.id == id\n    return note",
+      "parameters": [],
+      "aliases": [],
+      "notes": [
+        "Tool arguments are bound directly as typed variables and under args.<name>. Returning a JSON object includes structuredContent alongside text content; respond 4xx/5xx or step failures return isError: true."
+      ],
+      "fields": [
+        {
+          "name": "description",
+          "type": "string",
+          "default": "\"\"",
+          "description": "Tool description exposed in tools/list."
+        },
+        {
+          "name": "title",
+          "type": "string",
+          "default": "—",
+          "description": "Optional human-readable display title."
+        },
+        {
+          "name": "input",
+          "type": "string",
+          "default": "—",
+          "description": "Optional @Schema name used to derive JSON Schema input properties."
+        },
+        {
+          "name": "params",
+          "type": "series",
+          "default": "—",
+          "description": "Inline parameter declarations such as `query: string \"Search text\"` or `limit?: integer \"Max items\"`."
+        },
+        {
+          "name": "input_schema",
+          "type": "object",
+          "default": "—",
+          "description": "Explicit JSON Schema object overriding generated inputSchema."
+        },
+        {
+          "name": "read_only",
+          "type": "bool",
+          "default": "—",
+          "description": "Sets MCP annotations.readOnlyHint."
+        },
+        {
+          "name": "destructive",
+          "type": "bool",
+          "default": "—",
+          "description": "Sets MCP annotations.destructiveHint."
+        },
+        {
+          "name": "idempotent",
+          "type": "bool",
+          "default": "—",
+          "description": "Sets MCP annotations.idempotentHint."
+        },
+        {
+          "name": "open_world",
+          "type": "bool",
+          "default": "—",
+          "description": "Sets MCP annotations.openWorldHint."
+        },
+        {
+          "name": "roles",
+          "type": "array",
+          "default": "[]",
+          "description": "Required caller roles when HTTP @Authentication is configured."
+        },
+        {
+          "name": "scopes",
+          "type": "array",
+          "default": "[]",
+          "description": "Required caller scopes when HTTP @Authentication is configured."
+        },
+        {
+          "name": "run",
+          "type": "series",
+          "default": "required",
+          "description": "Executable step block for tools/call."
+        }
+      ]
+    },
+    {
+      "id": "mcp-resource",
+      "category": "declarations",
+      "name": "@MCP/Resource",
+      "signature": "@MCP/Resource/<name>",
+      "summary": "Declare a static MCP resource or URI template (when uri contains {param} placeholders) in an @App type = MCP server.",
+      "sources": [
+        "src/apps/mcp/mod.rs"
+      ],
+      "returns": "",
+      "errors": "",
+      "example": "@MCP/Resource/note_item\nuri = \"notes://item/{id}\"\nname = \"Note by ID\"\nmime_type = \"application/json\"\nrun:\n    notes = memory.get \"notes\"\n    note = notes.find it.id == id\n    return note",
+      "parameters": [],
+      "aliases": [],
+      "notes": [
+        "Static URIs appear in resources/list; URIs containing {param} placeholders appear in resources/templates/list and bind captured segments plus uri in context."
+      ],
+      "fields": [
+        {
+          "name": "uri",
+          "type": "string",
+          "default": "required",
+          "description": "Resource URI or URI template."
+        },
+        {
+          "name": "name",
+          "type": "string",
+          "default": "section name",
+          "description": "Display name returned in resources/list or resources/templates/list."
+        },
+        {
+          "name": "description",
+          "type": "string",
+          "default": "—",
+          "description": "Optional resource description."
+        },
+        {
+          "name": "mime_type",
+          "type": "string",
+          "default": "text/plain",
+          "description": "MIME type returned in resource metadata and contents."
+        },
+        {
+          "name": "run",
+          "type": "series",
+          "default": "required",
+          "description": "Executable step block for resources/read."
+        }
+      ]
+    },
+    {
+      "id": "mcp-prompt",
+      "category": "declarations",
+      "name": "@MCP/Prompt",
+      "signature": "@MCP/Prompt/<name>",
+      "summary": "Declare a reusable MCP prompt template in an @App type = MCP server.",
+      "sources": [
+        "src/apps/mcp/mod.rs"
+      ],
+      "returns": "",
+      "errors": "",
+      "example": "@MCP/Prompt/summarize\ndescription = \"Summarize notes\"\nparams:\n    topic: string \"Topic\"\nrun:\n    respond 200 \"Summarize notes about {topic}\"",
+      "parameters": [],
+      "aliases": [],
+      "notes": [
+        "Returning a string wraps it as a single user message; returning an array of { role, content } objects or a { messages: [...] } object returns structured prompt messages."
+      ],
+      "fields": [
+        {
+          "name": "description",
+          "type": "string",
+          "default": "—",
+          "description": "Optional prompt description."
+        },
+        {
+          "name": "params",
+          "type": "series",
+          "default": "—",
+          "description": "Prompt argument declarations (`name: string \"desc\"`, `name?: string \"desc\"`)."
+        },
+        {
+          "name": "run",
+          "type": "series",
+          "default": "required",
+          "description": "Executable step block for prompts/get."
+        }
+      ]
     },
     {
       "id": "websocket",

@@ -207,6 +207,13 @@ async fn main() -> anyhow::Result<()> {
                 .default_value("127.0.0.1"),
         )
         .arg(
+            Arg::new("transport")
+                .long("transport")
+                .value_name("TRANSPORT")
+                .value_parser(["stdio", "http"])
+                .help("Override transport for @App type = MCP (stdio or http)"),
+        )
+        .arg(
             Arg::new("mute")
                 .long("mute")
                 .requires("SCRIPT")
@@ -686,8 +693,15 @@ async fn main() -> anyhow::Result<()> {
             && doc.sections.iter().any(|section| section.path.first().is_some_and(|p| p == "BackgroundJob"))
         {
             anyhow::ensure!(
-                app_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("REST") || kind.eq_ignore_ascii_case("GRAPHQL")),
-                "@BackgroundJob requires a REST or GraphQL app"
+                app_type.as_deref().is_some_and(|kind| kind.eq_ignore_ascii_case("REST") || kind.eq_ignore_ascii_case("GRAPHQL") || kind.eq_ignore_ascii_case("MCP")),
+                "@BackgroundJob requires a REST, GraphQL, or MCP app"
+            );
+        }
+
+        if matches.get_one::<String>("transport").is_some() {
+            anyhow::ensure!(
+                app_type.as_deref().is_some_and(|t| t.eq_ignore_ascii_case("MCP")),
+                "--transport is only supported for @App type = MCP"
             );
         }
 
@@ -782,6 +796,40 @@ async fn main() -> anyhow::Result<()> {
                         "-o html requires @Frontend type = rune-web, rune-mobile-web or static"
                     ));
                 }
+            }
+        }
+
+        if app_type
+            .as_deref()
+            .is_some_and(|t| t.eq_ignore_ascii_case("MCP"))
+            && output_format.is_none()
+        {
+            let cli_transport = matches.get_one::<String>("transport").map(String::as_str);
+            let cli_host_or_port = port_override.is_some()
+                || matches.value_source("host") == Some(clap::parser::ValueSource::CommandLine);
+            let transport = apps::mcp::resolve_transport(&doc, cli_transport, cli_host_or_port)?;
+            if transport == apps::mcp::McpTransport::Stdio {
+                let rune_dir = if script_paths.contains(&"-") {
+                    env::current_dir()?
+                } else {
+                    let p = std::path::Path::new(script_paths[0]);
+                    if p.is_dir() {
+                        p.to_path_buf()
+                    } else {
+                        p.parent()
+                            .filter(|p| !p.as_os_str().is_empty())
+                            .map(|p| p.to_path_buf())
+                            .unwrap_or_else(|| std::env::current_dir().unwrap_or_default())
+                    }
+                };
+                let state = crate::core::AppState {
+                    doc: std::sync::Arc::new(doc.clone()),
+                    schemas: std::sync::Arc::new(extract_schemas(&doc)),
+                    data_sources: std::sync::Arc::new(extract_data_sources(&doc)),
+                    path: rune_dir,
+                };
+                apps::mcp::run_stdio(state).await?;
+                break;
             }
         }
 
