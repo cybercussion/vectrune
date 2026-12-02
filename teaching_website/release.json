@@ -86,9 +86,9 @@
   "releases": [
     {
       "tag": "v0.3.15",
-      "tagged_on": null,
-      "github_tag": false,
-      "published_on": null,
+      "tagged_on": "2026-12-01",
+      "github_tag": true,
+      "published_on": "2026-12-02",
       "summary": "Vectrune adds Rune API Studio, 7 native REST & GraphQL auth schemes with RBAC and rate limiting, and Pixel-3D Model Studio with @Animation.",
       "highlights": [
         {
