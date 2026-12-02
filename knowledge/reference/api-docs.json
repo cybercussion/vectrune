@@ -444,6 +444,13 @@
           ]
         },
         {
+          "title": "Read-only list constants",
+          "paragraphs": [
+            "Declare arrays in a top-level @Values section to use them as read-only lists in native Rune handlers. Enclose the array in quotes to keep its source text as a string."
+          ],
+          "source": "examples/language/values_arrays.rune"
+        },
+        {
           "title": "Shared memory and data",
           "paragraphs": [
             "Memory builtins read and write state shared within a running server. Treat it as process-local state rather than durable storage. CSV, JSON, and configured data-source operations provide separate data workflows.",

@@ -14,6 +14,45 @@ fn memory_keys_can_resolve_to_separate_learner_records() {
     assert_eq!(report["passed"], 3, "{report}");
 }
 
+#[test]
+fn values_arrays_are_available_as_lists_in_route_context() {
+    let source = include_str!("../examples/language/values_arrays.rune");
+    let doc = rune_runtime::rune_parser::parse_rune(source).unwrap();
+    let exported = rune_runtime::rune_parser::parse_rune(&doc.to_string()).unwrap();
+    let values = |doc: rune_runtime::rune_ast::RuneDocument| {
+        doc.sections
+            .into_iter()
+            .find(|section| section.path == ["Values"])
+            .unwrap()
+            .kv
+    };
+    assert_eq!(values(doc), values(exported));
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app.rune");
+    let suite = dir.path().join("values.test.rune");
+    fs::write(&app, source).unwrap();
+    fs::write(
+        &suite,
+        r#"import "app.rune"
+
+@Test/ListConstants
+run:
+    request = { path: "/values" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.points[0] == 1
+    assert response.body.points[1] == 2
+    assert response.body.levels[0].badges[0] == "first"
+    assert response.body.levels[1].visible == false
+    assert response.body.empty == []
+    assert response.body.literal == "[1,2]"
+"#,
+    )
+    .unwrap();
+    let report = json(cli().arg("test").arg(&suite).arg("--json"), true);
+    assert_eq!(report["passed"], 1, "{report}");
+}
+
 fn json(command: &mut Command, success: bool) -> Value {
     let output = command.output().unwrap();
     assert_eq!(

@@ -556,6 +556,11 @@ A top-level `@Values` section declares read-only constants for server-side `run:
 Names resolve like any context variable; request data cannot shadow them, and reassigning one fails with a 500.
 `@Values` is not implemented in Rune-Web. See `runtime/fetch.md`.
 
+Use an unquoted JSON array such as `points = [1, 2]` to declare a list.
+Arrays can span multiple lines and contain nested arrays and objects.
+Use `points_text = "[1, 2]"` when you want a string. See the
+[list constants example](../../examples/language/values_arrays.rune).
+
 ```rune
 @Values
 weather_url = "https://api.open-meteo.com/v1/forecast?latitude=49.28&longitude=-123.12&current=temperature_2m"

@@ -1380,14 +1380,15 @@
       "signature": "key = value",
       "summary": "Declare a scalar or structured value in a section. Runtime expressions and declaration literals are parsed by different layers.",
       "sources": [
-        "src/rune_ast.rs"
+        "src/rune_ast.rs",
+        "src/rune_parser.rs"
       ],
       "returns": "",
       "errors": "",
-      "example": "name = Example\nenabled = true\nsize = [320, 200]",
+      "example": "@Values\nenabled = true\nsize = [320, 200]\nsize_text = \"[320, 200]\"",
       "parameters": [],
       "aliases": [],
-      "notes": [],
+      "notes": ["Top-level @Values entries accept single-line and multiline JSON arrays as lists in native Rune. Quoted arrays are strings."],
       "fields": []
     },
     {

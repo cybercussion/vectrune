@@ -553,8 +553,15 @@ impl fmt::Display for RuneDocument {
             writeln!(f)?;
 
             // Key/Value Assignments
+            let values_section = matches!(section.path.as_slice(), [name] if name == "Values");
             for (key, value) in &section.kv {
-                writeln!(f, "{} = {}", key, value)?;
+                match value {
+                    Value::List(_) if values_section => writeln!(f, "{key} = {}", value.to_json())?,
+                    Value::String(text) if values_section && text.starts_with('[') => {
+                        writeln!(f, "{key} = {}", value.to_json())?
+                    }
+                    _ => writeln!(f, "{key} = {value}")?,
+                }
             }
 
             // Series Lists (e.g., run:)

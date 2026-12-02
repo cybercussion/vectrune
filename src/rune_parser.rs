@@ -756,6 +756,9 @@ pub fn parse_rune_with_source(input: &str, source_file: Option<String>) -> Resul
                 let mut parts = pline.splitn(2, '=');
                 let key = parts.next().unwrap().trim().to_string();
                 let mut value_raw = parts.next().unwrap().trim().to_string();
+                let values_array = matches!(sec.path.as_slice(), [name] if name == "Values")
+                    && current_records.is_empty()
+                    && value_raw.starts_with('[');
 
                 // Handle multiline or inline object literal { ... }
                 if looks_like_object_literal_start(&value_raw) {
@@ -804,10 +807,12 @@ pub fn parse_rune_with_source(input: &str, source_file: Option<String>) -> Resul
                         })
                         .collect();
                     Value::List(items)
-                } else if looks_like_object_literal_start(&value_raw) && value_raw.trim_end().ends_with('}') {
-                    // Simple JSON object parsing for KV
+                } else if (looks_like_object_literal_start(&value_raw) && value_raw.trim_end().ends_with('}'))
+                    || (values_array && value_raw.ends_with(']'))
+                {
                     match serde_json::from_str::<serde_json::Value>(&value_raw) {
                         Ok(v) => json_to_ast_value(&v),
+                        Err(_) if values_array => Value::String(unescape_string(&value_raw)),
                         Err(_) => Value::String(value_raw),
                     }
                 } else if value_raw == "true" {
