@@ -10,7 +10,7 @@ class RuneFileType private constructor() : LanguageFileType(RuneLanguage) {
     }
 
     override fun getName() = "Rune File"
-    override fun getDescription() = "Vectrune configuration file"
+    override fun getDescription() = "Vectrune source file"
     override fun getDefaultExtension() = "rune"
     override fun getIcon(): Icon? = RuneIcons.FILE
 }

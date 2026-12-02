@@ -142,3 +142,29 @@ def inventory(binary=None):
         }.get(entry['category'], 'Host-specific'))
     catalog['entries'] = entries
     return catalog
+
+
+def editor_vocabulary():
+    """Share documented keywords and registered builtin names with editor builds."""
+    reference = inventory()
+    native = native_names()
+    rune_builtins = set(native)
+    vect_builtins = set(native)
+    for entry in reference['entries']:
+        names = {entry['name'], *entry.get('aliases', [])}
+        if entry['category'] in {'native', 'web', 'host', 'expressions', 'testing'}:
+            rune_builtins.update(names)
+        if entry['runtime'] == 'Native Vect host':
+            vect_builtins.update(names)
+
+    vocabulary = {}
+    for language, builtins in [('rune', rune_builtins), ('vect', vect_builtins)]:
+        keywords = set(reference['editor_keywords'][language])
+        if not keywords or any(not re.fullmatch(r'[a-z][a-z0-9-]*', word) for word in keywords):
+            raise ValueError(f'Invalid editor keywords for {language}')
+        vocabulary[language] = {
+            'keyword': sorted(keywords),
+            'builtin': sorted(name for name in builtins - keywords
+                              if re.fullmatch(r'[A-Za-z_][\w.-]*', name, re.ASCII)),
+        }
+    return vocabulary

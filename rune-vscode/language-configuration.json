@@ -8,14 +8,12 @@
     ["(", ")"]
   ],
   "autoClosingPairs": [
-    ["{", "}"],
-    ["[", "]"],
-    ["(", ")"],
-    ["\"", "\""]
+    { "open": "{", "close": "}", "notIn": ["comment"] },
+    { "open": "[", "close": "]", "notIn": ["string", "comment"] },
+    { "open": "(", "close": ")", "notIn": ["string", "comment"] },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }
   ],
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(if|else|for|action|func|derive|state|view|style|logic)\\b.*:$",
-    "decreaseIndentPattern": "^\\s*$"
+    "increaseIndentPattern": "^[ \\t]*(?:(?:if|else|for|action|func|derive)\\b[^#]*|[A-Za-z_][\\w.-]*)[ \\t]*:[ \\t]*$"
   }
 }
-

@@ -129,8 +129,7 @@ As Vectrune has rapidly evolved, various language processors and dialects develo
 - [ ] **Curated Starter Examples Polish**:
   - Verify each example under `examples/` (`app.rune`, `memory_api.rune`, `user_api.rune`, `book_graphql.rune`) runs cleanly with the CLI.
   - Add a concise header comment in each example explaining what concept it demonstrates.
-- [ ] **Editor Tooling Documentation**:
-  - Document installation and configuration for the VS Code extension (`rune-vscode/`) and IntelliJ plugin (`intellij_plugin/`).
+- [x] **Editor Tooling Documentation**. Build and install the [VS Code extension](rune-vscode/README.md) or [IntelliJ IDEA plugin](intellij_plugin/README.md).
 
 ---
 

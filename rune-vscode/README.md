@@ -1,71 +1,42 @@
 # Vectrune Language Support for VS Code
 
-Adds syntax highlighting and language features for Vectrune (`.rune`) files.
+Open Rune documents (`.rune`) and Vect scripts (`.vect`) with syntax
+highlighting, line commenting, bracket and quote pairing, and block indentation.
+Rune highlighting distinguishes section names and paths, builtins, keywords,
+`%ROOT%` and `$NAME$` placeholders, interpolation, and collection delimiters.
+Vect highlighting also covers input and output arrows and inline comments.
 
-## Features
+## Install
 
-- ✨ Syntax highlighting for `.rune` files
-- 📁 Proper indentation support for Rune syntax
-- 🎨 Color-coded keywords, sections, strings, and comments
-- 🔍 Template interpolation highlighting for `{variable}` syntax
+From this directory, build the VSIX with Node.js 22 or later and Python 3.11
+or later.
 
-## Installation
-
-### From VS Code Marketplace (future)
-
-This extension will be available on the [VS Code Marketplace](https://marketplace.visualstudio.com/) soon.
-
-### Local Installation (now)
-
-1. Clone the [Vectrune repository](https://github.com/davethomas11/vectrune)
-2. Copy the `rune-vscode` folder to your VS Code extensions directory:
-   - **macOS**: `~/.vscode/extensions/`
-   - **Linux**: `~/.vscode/extensions/`
-   - **Windows**: `%USERPROFILE%\.vscode\extensions\`
-3. Rename the folder to `vectrune.rune-<version>` (e.g., `vectrune.rune-0.1.0`)
-4. Reload VS Code
-
-Or install directly from the repo:
-
-```bash
-cd ~/.vscode/extensions
-git clone https://github.com/davethomas11/vectrune.git
-cd vectrune/rune-vscode
-npm install
+```sh
+npm ci
+npm test
+npm run package
+code --install-extension rune-0.1.1.vsix
 ```
 
-## Syntax Highlighting
+You can also choose **Extensions: Install from VSIX...** from the VS Code
+Command Palette. Open the [sample REST app][rune-example] and the
+[Vect interpolation example][vect-example]. The language modes are
+**Vectrune** and **Vect Script**. With the [Vectrune CLI][cli] installed,
+run `vectrune check examples/testing/app.rune` or
+`vectrune examples/vect/interpolation.vect` from the repository root.
 
-The extension highlights:
+## Develop
 
-- **Sections**: `@App`, `@Route`, `@Page`, `@Logic`, `@Style`, etc.
-- **Keywords**: `if`, `then`, `else`, `for`, `in`, `return`, `stop`, `action`, `func`, `derive`, `from`, `use`, etc.
-- **Strings**: Double-quoted literals
-- **Numbers**: Integers and floats
-- **Comments**: Lines starting with `#`
-- **Template variables**: `{variable}`, `{obj.prop}`, `{array.[0]}`
-- **Operators**: All Rune operators
+`npm run build` generates the TextMate grammars from their templates and
+the shared [language reference][reference]. Both editor plugin builds read
+`editor_keywords` and use the reference inventory for builtin names and
+aliases. Tests and packaging regenerate the grammars automatically. Set
+`PYTHON` to use a specific Python executable.
 
-## Development
+After building, open the extension in a development host with
+`code --extensionDevelopmentPath="$(pwd)"`.
 
-To develop the extension locally:
-
-```bash
-# Install VS Code DEV tool (if not already installed)
-npm install -g @vscode/vsce
-
-# Package the extension
-vsce package
-
-# This creates a .vsix file you can install manually in VS Code
-```
-
-## Contributing
-
-Found a syntax highlighting issue? Please [open an issue](https://github.com/davethomas11/vectrune/issues) in the main Vectrune repository.
-
-## License
-
-This extension is part of the Vectrune project and follows the same license.
-
-
+[rune-example]: https://github.com/davethomas11/vectrune/blob/main/examples/testing/app.rune
+[vect-example]: https://github.com/davethomas11/vectrune/blob/main/examples/vect/interpolation.vect
+[cli]: https://github.com/davethomas11/vectrune#installation-options
+[reference]: https://github.com/davethomas11/vectrune/blob/main/knowledge/reference/library.json

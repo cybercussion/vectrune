@@ -1,0 +1,63 @@
+{
+  "name": "Vect Script",
+  "scopeName": "source.vect",
+  "patterns": [
+    { "include": "#shebang" },
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#assignment" },
+    { "include": "#keyword" },
+    { "include": "#builtin" },
+    { "include": "source.rune#template-interpolation" },
+    { "include": "#constant" },
+    { "include": "source.rune#number" },
+    { "include": "source.rune#collection-delimiter" },
+    { "include": "#operator" }
+  ],
+  "repository": {
+    "shebang": {
+      "match": "^#!VECT\\b.*$",
+      "name": "comment.line.shebang.vect"
+    },
+    "comment": {
+      "match": "#.*$",
+      "name": "comment.line.number-sign.vect"
+    },
+    "string": {
+      "patterns": [
+        {
+          "begin": "\"",
+          "end": "\"|$",
+          "name": "string.quoted.double.vect",
+          "patterns": [{ "include": "#string-content" }]
+        },
+        {
+          "begin": "'",
+          "end": "'|$",
+          "name": "string.quoted.single.vect",
+          "patterns": [{ "include": "#string-content" }]
+        }
+      ]
+    },
+    "string-content": {
+      "patterns": [
+        { "match": "\\\\.", "name": "constant.character.escape.vect" },
+        { "include": "source.rune#template-interpolation" }
+      ]
+    },
+    "assignment": {
+      "match": "(?:^[ \\t]*|(?<=\\bset)[ \\t]+)([A-Za-z_][A-Za-z0-9_]*)(?=[ \\t]*(?:=(?!=)|<-))",
+      "captures": {
+        "1": { "name": "variable.other.assignment.vect" }
+      }
+    },
+    "constant": {
+      "match": "\\b(?:true|false|null)\\b",
+      "name": "constant.language.vect"
+    },
+    "operator": {
+      "match": "->|<-|==|!=|<=|>=|&&|\\|\\||\\.\\.|[=<>+*/%&|!-]",
+      "name": "keyword.operator.vect"
+    }
+  }
+}
