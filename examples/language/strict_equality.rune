@@ -1,0 +1,14 @@
+#!RUNE
+
+# == is relaxed. === is exact: same type and same value, with no conversion.
+@App
+name = Strict Equality
+type = REST
+host = 127.0.0.1
+port = 3000
+
+@Route/POST/compare
+run:
+    parse-json
+    result = { relaxed: body.a == body.b, exact: body.a === body.b }
+    respond 200 result

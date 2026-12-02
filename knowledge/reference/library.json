@@ -5747,12 +5747,12 @@
       "id": "frontend-comparison",
       "category": "language",
       "name": "frontend comparison",
-      "signature": "== != < <= > >= contains",
+      "signature": "== != === !== < <= > >= contains",
       "summary": "Compare frontend expression values.",
       "sources": [
         "runtime/rune-web/src/expression.ts"
       ],
-      "returns": "Boolean. Equality and contains use frontend coercion rules; do not assume JavaScript strict equality."
+      "returns": "Boolean. `==`, `!=` and contains use frontend coercion rules. `===` and `!==` compare type and value with no conversion, and compare lists and objects by content."
     },
     {
       "id": "frontend-boolean",

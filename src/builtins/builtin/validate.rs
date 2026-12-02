@@ -145,6 +145,8 @@ pub fn builtin_validate(
         let ok = match op.as_str() {
             "==" => loose_eq(&lv, &rv),
             "!=" => !loose_eq(&lv, &rv),
+            "===" => crate::equality::strict_eq(&lv, &rv),
+            "!==" => !crate::equality::strict_eq(&lv, &rv),
             _ => false,
         };
         if ok {

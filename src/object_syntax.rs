@@ -136,6 +136,12 @@ fn tokens(source: &str) -> Result<Vec<Token>> {
                 if ["??", "&&", "||", "==", "!=", "<=", ">="].contains(&pair.as_str()) {
                     text = pair;
                     chars.next();
+                    if matches!(text.as_str(), "==" | "!=")
+                        && chars.peek().is_some_and(|(_, c)| *c == '=')
+                    {
+                        text.push('=');
+                        chars.next();
+                    }
                 }
             }
             if !"+-*/%<>()[]{},.:?!".contains(c) && text.len() == 1 {
@@ -354,7 +360,7 @@ impl Parser {
                 "??" => 1,
                 "or" | "||" => 2,
                 "and" | "&&" => 3,
-                "==" | "!=" | "contains" => 4,
+                "==" | "!=" | "===" | "!==" | "contains" => 4,
                 "<" | ">" | "<=" | ">=" => 5,
                 "+" | "-" => 6,
                 "*" | "/" | "%" => 7,
@@ -586,6 +592,8 @@ impl Expr {
                             "%" => json!(number(&x)? % number(&y)?),
                             "==" => json!(text(&x) == text(&y)),
                             "!=" => json!(text(&x) != text(&y)),
+                            "===" => json!(crate::equality::strict_eq(&x, &y)),
+                            "!==" => json!(!crate::equality::strict_eq(&x, &y)),
                             "contains" => {
                                 json!(text(&x).to_lowercase().contains(&text(&y).to_lowercase()))
                             }

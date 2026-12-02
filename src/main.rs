@@ -6,6 +6,7 @@ mod arithmetic;
 mod builtins;
 mod cli;
 mod core;
+mod equality;
 mod crud_web_fe;
 mod execution;
 mod lambda_main;

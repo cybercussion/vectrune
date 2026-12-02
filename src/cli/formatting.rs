@@ -237,6 +237,8 @@ fn compact_expression(source: &str) -> String {
         if matches!(
             token,
             "=" | "=="
+                | "==="
+                | "!=="
                 | "!="
                 | "<="
                 | ">="

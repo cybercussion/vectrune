@@ -28,7 +28,7 @@ const TWO_CHAR_OPS = new Set([
 const ASSIGN_OPS = new Set(['=', '+=', '-=', '*=', '/=']);
 
 const SPACED_OPS = new Set([
-  '=', '==', '!=', '<=', '>=', '<', '>', '&&', '||', '?', '+', '-', '*', '/', '%',
+  '=', '===', '!==', '==', '!=', '<=', '>=', '<', '>', '&&', '||', '?', '+', '-', '*', '/', '%',
 ]);
 
 const UNARY_PREV = new Set(['', '(', '[', '{', ',', ':', '=', '?', '+', '-', '*', '/']);
@@ -107,6 +107,7 @@ export function expressionTokens(source: string): ExprToken[] {
     }
     if (i + 1 < len && TWO_CHAR_OPS.has(source.slice(i, i + 2))) {
       end = i + 2;
+      if (source[end] === '=' && /^[=!]=$/.test(source.slice(i, end))) end++;
     }
     i = end;
     tokens.push({ text: source.slice(start, end), start, end });

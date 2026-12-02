@@ -343,6 +343,8 @@ Supported condition operators are intentionally small for now:
 
 - `==`
 - `!=`
+- `===`
+- `!==`
 - `or`
 - `and`
 - truthy path checks
@@ -427,7 +429,7 @@ Available in expressions:
 ### 4. Mathematical & Comparison Operators
 The expression evaluator supports:
 - Arithmetic: `+`, `-`, `*`, `/`, `%`
-- Comparisons: `<`, `<=`, `>`, `>=`, `==`, `!=`
+- Comparisons: `<`, `<=`, `>`, `>=`, `==`, `!=`, `===`, `!==`
 - Logical: `and`, `or`, `!`
 - Conditionals: `? :`, `??`
 

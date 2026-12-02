@@ -89,3 +89,34 @@ async fn loose_equality_stays_as_recorded() {
     }
     assert!(changed.is_empty(), "{}", changed.join("\n"));
 }
+
+/// `===` has one answer, and every path must give it.
+#[tokio::test]
+async fn strict_equality_agrees_on_every_path() {
+    let mut wrong = Vec::new();
+    for row in rows() {
+        for (a, b) in [(&row["a"], &row["b"]), (&row["b"], &row["a"])] {
+            for (op, expected) in [("===", row["strict"].as_bool().unwrap()), ("!==", !row["strict"].as_bool().unwrap())] {
+                for (path, value) in observe(op, a, b).await.as_object().unwrap() {
+                    if *value != json!(expected) {
+                        wrong.push(format!("{a} {op} {b} on `{path}`: expected {expected}, got {value}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn strict_operators_inside_text_are_text() {
+    let (a, b) = (json!("x === y"), json!("x !== y"));
+    for steps in [
+        "    if a === \"x === y\":\n        respond 200 \"yes\"\n    respond 200 \"no\"\n",
+        "    if b != \"x === y\":\n        respond 200 \"yes\"\n    respond 200 \"no\"\n",
+        "    if a===\"x === y\":\n        respond 200 \"yes\"\n    respond 200 \"no\"\n",
+        "    if b!==a:\n        respond 200 \"yes\"\n    respond 200 \"no\"\n",
+    ] {
+        assert_eq!(native(steps, &a, &b).await, json!(true), "{steps}");
+    }
+}
