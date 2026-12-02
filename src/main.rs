@@ -191,6 +191,7 @@ async fn main() -> anyhow::Result<()> {
             Arg::new("port")
                 .short('p')
                 .long("port")
+                .env("VECTRUNE_PORT")
                 .value_name("PORT")
                 .help("Override the application HTTP server port")
                 .value_parser(clap::value_parser!(u16)),
@@ -198,6 +199,7 @@ async fn main() -> anyhow::Result<()> {
         .arg(
             Arg::new("host")
                 .long("host")
+                .env("VECTRUNE_HOST")
                 .help("Override the application HTTP server host (default: 127.0.0.1)")
                 .value_name("HOST")
                 .num_args(1)

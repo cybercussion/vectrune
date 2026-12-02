@@ -1,5 +1,6 @@
 //! Shared-synth voice bridge and bounded native PCM mixer.
 //! QuickJS runs on the window thread. The audio callback only consumes voice data.
+#![cfg_attr(not(feature = "native-audio"), allow(dead_code))]
 use anyhow::Context as _;
 use anyhow::{ensure, Result};
 use crossbeam_queue::ArrayQueue;
