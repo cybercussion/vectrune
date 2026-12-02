@@ -531,6 +531,37 @@ fn linter_suggests_commands_at_the_statement_location() {
 }
 
 #[test]
+fn linter_accepts_matching_lookup_assignments_with_a_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("app.rune");
+    let source = include_str!("../examples/language/matching_lookup_fallback.rune");
+    fs::write(&entry, source).unwrap();
+    let check = || {
+        let mut command = cli();
+        command
+            .arg("check")
+            .arg(&entry)
+            .args(["--deny-warnings", "--json"]);
+        command
+    };
+    let report = json(&mut check(), true);
+    assert_eq!(report["diagnostics"], serde_json::json!([]));
+
+    fs::write(
+        &entry,
+        format!("{source}\n@Route/GET /typo\nrun:\n    item = repond items[]id ?? null\n"),
+    )
+    .unwrap();
+    let report = json(&mut check(), false);
+    assert_eq!(report["diagnostics"].as_array().unwrap().len(), 1);
+    assert_eq!(report["diagnostics"][0]["code"], "unknown-command");
+    assert_eq!(
+        report["diagnostics"][0]["location"]["source"],
+        "    item = repond items[]id ?? null"
+    );
+}
+
+#[test]
 fn formatting_is_idempotent_import_aware_and_preserves_opaque_blocks() {
     let dir = tempfile::tempdir().unwrap();
     let entry = dir.path().join("suite.rune");

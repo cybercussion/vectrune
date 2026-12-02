@@ -770,7 +770,8 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
             strings(values, &mut lines);
         }
         for line in lines {
-            let command = crate::core::find_assignment_equals(line)
+            let assignment = crate::core::find_assignment_equals(line);
+            let command = assignment
                 .map(|index| &line[index + 1..])
                 .unwrap_or(line)
                 .trim();
@@ -798,6 +799,13 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
                         "+" | "-" | "*" | "/" | "==" | "!=" | ">" | "<" | ">=" | "<="
                     )
                 })
+            {
+                continue;
+            }
+            // The runtime parses these assignment values as structured expressions.
+            if assignment.is_some()
+                && crate::object_syntax::is_structured(command)
+                && crate::object_syntax::CompiledExpression::compile(command).is_ok()
             {
                 continue;
             }

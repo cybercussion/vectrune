@@ -349,7 +349,9 @@ result = { actors, selected }
   numeric and string IDs compare by their string value. It supports reads,
   replacements, nested writes and compound writes, including
   `orders[]id.items[]sku.qty += 1`. Missing-match writes do nothing; use `??`
-  for a missing read's fallback.
+  for a missing read's fallback. For example, `item = items[]id ?? null`
+  passes `vectrune check --deny-warnings`. See the
+  [lookup fallback example](../../examples/language/matching_lookup_fallback.rune).
 - `local` and `let` create bindings in the current execution scope. Rune-Web
   initial-state locals are private templates and are omitted from public state.
 
