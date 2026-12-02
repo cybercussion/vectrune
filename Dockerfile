@@ -19,7 +19,7 @@ FROM rust:1-bookworm AS builder
 WORKDIR /src
 
 # Pre-compile dependencies for fast incremental builds
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.loc[k] ./
 RUN mkdir -p src \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf '' > src/lib.rs \
