@@ -81,5 +81,8 @@
     "vscode-oniguruma": "2.0.1",
     "vscode-textmate": "9.3.0"
   },
+  "overrides": {
+    "minimatch": "^11.0.8"
+  },
   "icon": "images/vectrune.png"
 }
