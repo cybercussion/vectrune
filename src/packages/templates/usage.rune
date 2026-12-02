@@ -1,0 +1,26 @@
+#!RUNE
+
+@App
+name = __NAME__ usage guide
+type = REST
+
+@Frontend
+type = rune-web
+path = %ROOT%
+page = home
+
+@Page/home
+title = __NAME__ usage guide
+view:
+    main:
+        h1 "__NAME__ usage guide"
+        p "This Rune library adds a sample GET /__NAME__ route that returns OK."
+        h2 "Install from Git"
+        p "Replace the example URL with the package repository."
+        pre:
+            code "vectrune deps add https://example.com/your/repository.git --tag v0.1.0"
+        h2 "Use the route"
+        p "Add this import to a Rune REST app."
+        pre:
+            code "import \"pkg:__NAME__/__NAME__.rune\""
+        p "Start the app and send a GET request to /__NAME__."

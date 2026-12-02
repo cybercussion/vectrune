@@ -190,9 +190,25 @@ fn init_creates_an_importable_rune_library_without_overwriting_files() {
     assert_eq!(fs::read(library.join("status.rune")).unwrap(), source);
     assert!(library.join("README.md").is_file());
     assert!(library.join(".gitignore").is_file());
+    assert!(!library.join("LICENSE").exists());
+    cli(&library)
+        .args(["test", "tests/smoke.test.rune"])
+        .assert()
+        .success();
+    let guide = cli(&library)
+        .args(["docs/usage.rune", "-o", "html"])
+        .assert()
+        .success();
+    let guide = String::from_utf8_lossy(&guide.get_output().stdout);
+    assert!(guide.contains("<h1>status usage guide</h1>"));
+    assert!(guide.contains("pkg:status/status.rune"));
+    let pages = fs::read_to_string(library.join(".github/workflows/pages.yml")).unwrap();
+    assert!(pages.contains("workflow_dispatch:"));
+    assert!(pages.contains("docs/usage.rune -o html"));
     let workflow = fs::read_to_string(library.join(".github/workflows/catalog-release.yml")).unwrap();
     assert!(workflow.contains("vars.VECTRUNE_CATALOG_PACKAGE_ID || 'status'"));
     assert!(workflow.contains("secrets.VECTRUNE_CATALOG_TOKEN"));
+    assert!(!workflow.contains("catalog-submission.yml@main"));
     for file in ["vectrune.toml", "README.md", "status.rune"] {
         fs::copy(library.join(file), repo.path().join(file)).unwrap();
     }
@@ -207,6 +223,27 @@ fn init_creates_an_importable_rune_library_without_overwriting_files() {
     let app = project.path().join("app.rune");
     fs::write(&app, "import \"pkg:status/status.rune\"\n@App\ntype = REST\n").unwrap();
     cli(project.path()).args(["check", "app.rune"]).assert().success();
+}
+
+#[test]
+fn init_adds_the_mit_license_when_requested() {
+    let workspace = TempDir::new().unwrap();
+    cli(workspace.path())
+        .args(["deps", "init", "licensed", "--mit-license", "Example Author"])
+        .assert()
+        .success();
+    let library = workspace.path().join("licensed");
+    let license = fs::read_to_string(library.join("LICENSE")).unwrap();
+    assert!(license.starts_with("MIT License\n"));
+    assert!(license.lines().any(|line| line.starts_with("Copyright (c) ")
+        && line.ends_with(" Example Author")));
+    let manifest = fs::read_to_string(library.join("vectrune.toml")).unwrap();
+    assert!(manifest.contains("license = \"MIT\""));
+    cli(workspace.path())
+        .args(["deps", "init", "invalid", "--mit-license", " "])
+        .assert()
+        .failure();
+    assert!(!workspace.path().join("invalid").exists());
 }
 
 #[test]

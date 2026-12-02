@@ -63,6 +63,10 @@ it appends the version and leaves the default in place. Set
 `VECTRUNE_CATALOG_PROMOTE=true` to propose a new stable default. A workflow
 authorized only by its repository's `GITHUB_TOKEN` cannot create a cross-repo
 catalog PR. Releases created by that token also do not trigger a separate
-`release: published` workflow. Call the reusable
-`catalog-submission.yml` workflow from the publishing workflow, or manually
-run the scaffolded submission workflow with the published tag.
+`release: published` workflow. Run the scaffolded submission workflow with
+the published tag from the Actions tab, or call the reusable
+`catalog-submission.yml` from the publishing workflow. For a reusable call,
+pin it to the full SHA of a reviewed revision with pinned catalog tooling.
+Existing add-ons that call the workflow at `@main` can also replace it with
+the catalog workflow from a current `vectrune deps init` scaffold. That
+workflow pins its executable tooling and reads the current catalog data.

@@ -124,7 +124,7 @@ builtins:
       - src/builtins/builtin/context_ops.rs
   - name: is-set
     category: context
-    summary: Check if a variable or path exists in context, assigns boolean result.
+    summary: Assign true when a variable or path exists in context and false when it cannot be resolved.
     arguments:
       - name: variable_or_path
         description: Variable name or path like state.players.[id] to check

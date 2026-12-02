@@ -163,6 +163,18 @@ def build_site(destination, binary, base="/", selected_routes=None, site_url="ht
     docs_routes = build_docs(destination, binary, base, site_url, docs_selected)
     manifest = {"locales": [folder for _, folder in LOCALES], "routes": list(dict.fromkeys(["home", *inventory, *docs_routes]))}
     (destination / "routes.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    site_root = site_url.rstrip("/") + base
+    links = [
+        ("Publish an add-on", "artifacts/authoring/", "Scaffold a package and submit it to the official catalog."),
+        ("Add-on catalog", "artifacts/", "Find Rune libraries and native connectors."),
+        ("Language and library reference", "docs/", "Look up syntax, commands, and APIs."),
+    ]
+    lines = ["# Vectrune", "", "> A declarative language and runtime for APIs and web apps.", "", "## Documentation", ""]
+    lines.extend(f"- [{title}]({site_root}{path}): {description}"
+                 for title, path, description in links if path.rstrip("/") in manifest["routes"])
+    lines.extend(["", "## Contributing", "",
+                  "- [CONTRIBUTING.md](https://github.com/davethomas11/vectrune/blob/main/CONTRIBUTING.md): Contribution and review guidelines.", ""])
+    (destination / "llms.txt").write_text("\n".join(lines), encoding="utf-8")
     return manifest
 
 

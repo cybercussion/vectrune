@@ -90,11 +90,13 @@ Installing a native package from a catalog installs its Rune sources and
 manifest. Obtain the library from the matching release or build it locally,
 then approve it for the selected project or global scope.
 
-To start an add-on, run `vectrune deps init my-addon`. This creates a new
-directory with a package manifest, sample Rune route, README, and ignore file.
-Pass `--project DIR` to name the new directory explicitly. See
-[Publish an add-on](https://vectrune.com/artifacts/authoring/) for the
-official catalog submission process.
+To start an add-on, run `vectrune deps init my-addon`. The starter includes
+a manifest, a sample Rune route, a README, a smoke test, a Rune-Web usage
+guide, and GitHub workflows for guide publishing and catalog updates.
+Pass `--project DIR` to name the new directory explicitly or
+`--mit-license "Your Name"` to add an MIT license with that copyright holder.
+See the [package authoring steps](packages.md#authoring-a-package) to run the
+test and preview the guide.
 
 Use `--global` (`-g`) with `deps add`, `deps install`, `deps update`, and
 `deps info` to manage a separate user-wide project. Its manifest, lockfile,

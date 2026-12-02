@@ -35,6 +35,12 @@ view:
             p "%i18n.Artifacts.scaffold_body%"
             pre .artifact-install:
                 code "vectrune deps init my-addon"
+            p "%i18n.Artifacts.scaffold_license%"
+            pre .artifact-install:
+                code "vectrune deps init my-addon --mit-license \"Your Name\""
+            p "%i18n.Artifacts.scaffold_test%"
+            pre .artifact-install:
+                code "vectrune test tests/smoke.test.rune"
         section .card .artifact-authoring-section:
             h2 "%i18n.Artifacts.publish_title%"
             p "%i18n.Artifacts.publish_body%"
@@ -44,6 +50,7 @@ view:
             p "%i18n.Artifacts.usage_body%"
             pre .artifact-install:
                 code "vectrune docs/usage.rune -o html > index.html"
+            p "%i18n.Artifacts.usage_pages%"
             p "%i18n.Artifacts.usage_listing%"
         section .card .artifact-authoring-section:
             h2 "%i18n.Artifacts.submit_title%"

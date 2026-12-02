@@ -152,6 +152,19 @@
               "label": "Understand the generated API contract"
             }
           ]
+        },
+        {
+          "title": "Package a reusable route",
+          "paragraphs": [
+            "Use deps init to create an importable route with a smoke test and a Rune-Web usage guide. Pass --mit-license with the copyright holder if you choose MIT."
+          ],
+          "command": "vectrune deps init my-addon\ncd my-addon\nvectrune test tests/smoke.test.rune\nvectrune docs/usage.rune -o html > usage.html",
+          "links": [
+            {
+              "route": "artifacts/authoring",
+              "label": "Publish an add-on"
+            }
+          ]
         }
       ]
     },
