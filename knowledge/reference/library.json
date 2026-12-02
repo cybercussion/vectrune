@@ -2213,6 +2213,7 @@
       "signature": "objects[]id\nobjects[]id.field = expression\norders[]id.items[]sku.qty += expression",
       "summary": "Select the first object whose named property matches the current binding of the same name, and optionally update it.",
       "sources": [
+        "src/cli/developer.rs",
         "src/object_syntax.rs",
         "src/core/mod.rs",
         "src/apps/rune_web/jscodegen.rs",
@@ -2240,6 +2241,7 @@
         "Supported in extended .vect scripts, backend .rune run: blocks, Rune-Web actions and the browser emulator. Construction expressions also work in Rune-Web initial @Logic state.",
         "Backend field expressions support literals, paths, arithmetic, comparisons, booleans, nullish fallback and ternaries. Helper calls and other statements retain their host-specific support.",
         "Writes belong in executable scripts, run: blocks or actions; initial @Logic state supports construction and reads.",
+        "vectrune check accepts a native lookup assignment with a fallback, such as item = items[]id ?? null.",
         "The first match is updated when IDs repeat."
       ],
       "fields": []

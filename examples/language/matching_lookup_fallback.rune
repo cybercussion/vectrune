@@ -1,0 +1,11 @@
+#!RUNE
+
+@App
+name = Matching lookup with fallback
+type = REST
+
+@Route/GET/items/{id}
+run:
+    items = [{ id: "intro", title: "Introduction" }]
+    item = items[]id ?? null
+    respond 200 { item: item }

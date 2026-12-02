@@ -473,6 +473,14 @@
           ]
         },
         {
+          "title": "Look up a matching object",
+          "paragraphs": [
+            "Use items[]id to find the first item whose id matches the current id binding. The ?? operator gives a fallback when the lookup finds no match."
+          ],
+          "source": "examples/language/matching_lookup_fallback.rune",
+          "command": "vectrune check examples/language/matching_lookup_fallback.rune --deny-warnings"
+        },
+        {
           "title": "Read-only list constants",
           "paragraphs": [
             "Declare arrays in a top-level @Values section to use them as read-only lists in native Rune handlers. Enclose the array in quotes to keep its source text as a string."
