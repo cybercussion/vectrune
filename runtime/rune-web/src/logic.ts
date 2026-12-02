@@ -8,6 +8,75 @@ import { playSound, playMusic, stopMusic, pauseMusic, resumeMusic } from './audi
 import type { RuneApp } from './types';
 import { callableName, inLogicScope } from './modular';
 
+function serializeWatched(val: unknown): string {
+  if (val === undefined) return 'undefined';
+  if (val === null) return 'null';
+  const t = typeof val;
+  if (t === 'string' || t === 'number' || t === 'boolean') return `${t}:${String(val)}`;
+  try {
+    return JSON.stringify(val);
+  } catch {
+    return String(val);
+  }
+}
+
+function readWatchedValue(key: string): unknown {
+  const context = ctx();
+  if (Object.prototype.hasOwnProperty.call(context.app.state, key)) {
+    return context.app.state[key];
+  }
+  return context.app.derived[key];
+}
+
+function snapshotWatchers(): void {
+  const context = ctx();
+  const watchers = context.watcherDefinitions;
+  if (!watchers || watchers.length === 0) return;
+  if (!context.watcherSnapshots) context.watcherSnapshots = new Map();
+  for (const w of watchers) {
+    for (const target of w.targets) {
+      context.watcherSnapshots.set(target, serializeWatched(readWatchedValue(target)));
+    }
+  }
+}
+
+function flushWatchers(): void {
+  const context = ctx();
+  const watchers = context.watcherDefinitions;
+  if (!watchers || watchers.length === 0 || context.runningWatchers) return;
+  if (!context.watcherSnapshots) {
+    snapshotWatchers();
+    return;
+  }
+  const triggered: typeof watchers = [];
+  const nextVals = new Map<string, string>();
+  for (const w of watchers) {
+    let changed = false;
+    for (const target of w.targets) {
+      let cur = nextVals.get(target);
+      if (cur === undefined) {
+        cur = serializeWatched(readWatchedValue(target));
+        nextVals.set(target, cur);
+      }
+      const prev = context.watcherSnapshots.get(target);
+      if (prev !== cur) changed = true;
+    }
+    if (changed) triggered.push(w);
+  }
+  for (const [k, v] of nextVals) {
+    context.watcherSnapshots.set(k, v);
+  }
+  if (triggered.length === 0) return;
+  context.runningWatchers = true;
+  try {
+    for (const w of triggered) {
+      executeSteps(w.steps || [], {});
+    }
+  } finally {
+    context.runningWatchers = false;
+  }
+}
+
 export function createLogicApp(render: RuneApp['render']): RuneApp {
   return {
     state: {} as Record<string, unknown>,
@@ -19,6 +88,11 @@ export function createLogicApp(render: RuneApp['render']): RuneApp {
     resumeMusic,
     computeDerived() {
       const context = ctx();
+      const ver = context.stateVersion || 0;
+      if (context.computedVersion !== undefined && context.computedVersion === ver) {
+        return;
+      }
+      context.computedVersion = ver;
       const baseScope = buildScope({});
       for (const [name, def] of Object.entries(
         context.derivedDefinitions,
@@ -39,6 +113,15 @@ export function createLogicApp(render: RuneApp['render']): RuneApp {
         }
 
         this.derived[name] = resolved;
+      }
+
+      // Evaluate ordered `computed:` definitions so later entries can read earlier ones
+      for (const comp of context.computedDefinitions || []) {
+        try {
+          this.derived[comp.name] = evaluateExpression(comp.expression, buildScope({}));
+        } catch {
+          this.derived[comp.name] = undefined;
+        }
       }
     },
     render,
@@ -73,7 +156,20 @@ export function createLogicApp(render: RuneApp['render']): RuneApp {
       (def.params || []).forEach((param, index) => {
         scopedLocals[param] = args[index];
       });
-      inLogicScope(name, def, receiver, () => executeSteps(def.steps || [], scopedLocals));
+      const depth = context.actionDepth || 0;
+      if (depth === 0 && context.watcherDefinitions && context.watcherDefinitions.length > 0 && !context.watcherSnapshots) {
+        snapshotWatchers();
+      }
+      context.actionDepth = depth + 1;
+      try {
+        inLogicScope(name, def, receiver, () => executeSteps(def.steps || [], scopedLocals));
+      } finally {
+        context.actionDepth = depth;
+      }
+      if (depth === 0) {
+        this.computeDerived();
+        flushWatchers();
+      }
     },
   };
 

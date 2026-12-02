@@ -1,26 +1,21 @@
+pub mod auth;
 pub mod ws;
 pub mod swagger;
 
 use crate::apps::rune_web::build_rune_web_router;
-use crate::core::{execute_steps, extract_auth_configs, jwt_auth, AppState};
+use crate::core::{execute_steps, execute_steps_with_auth, AppState};
 use crate::crud_web_fe::create_web_fe_handler;
 use crate::rune_ast::Value;
 use axum::{
-    extract::{FromRequest, Query, RawQuery},
-    http::{header, HeaderMap, HeaderValue, Method},
-    http::Request,
-    http::StatusCode,
+    extract::{Extension, FromRequest, Query, RawQuery},
+    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     response::{Html, IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
     Router,
 };
-use base64::engine::general_purpose::STANDARD as BASE64;
-use base64::Engine;
-use chrono::Utc;
-use jsonwebtoken::{EncodingKey, Header};
-use serde_json::json;
 use std::collections::HashMap;
 use std::sync::Arc;
+use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 use tower_http::services::ServeDir;
 use crate::apps::rest::ws::ws_handler;
 
@@ -78,7 +73,7 @@ impl NotFound {
                         routes.push((method.to_string(), format!("{path}/{{id}}")));
                     }
                 }
-                "GET" | "POST" | "PUT" | "DELETE" => routes.push((method, path)),
+                "GET" | "POST" | "PUT" | "PATCH" | "DELETE" => routes.push((method, path)),
                 _ => {}
             }
         }
@@ -330,13 +325,16 @@ async fn build_rest_router_inner(
     crate::core::initialize_memory_from_doc(&state.doc, &state.path).await;
 
     let doc = state.doc.clone();
-    let auth_configs = Arc::new(extract_auth_configs(&doc));
+    let auth_schemes = Arc::new(auth::extract_auth_schemes(&doc));
     let mut router = Router::with_state(Router::new(), state.clone());
     let not_found = NotFound::new(state.clone(), bindings.clone());
     let mut root_static = false;
 
     // If @App section has a "run" kv, execute its steps once
     let mut swagger_enabled = false;
+    let mut default_auth: Option<Vec<String>> = None;
+    let mut app_rate_limiter: Option<auth::RateLimiter> = None;
+    let mut cors_layer: Option<CorsLayer> = None;
     if let Some(app_section) = state
         .doc
         .sections
@@ -359,6 +357,69 @@ async fn build_rest_router_inner(
         }
         if let Some(Value::Bool(true)) = app_section.kv.get("swagger") {
             swagger_enabled = true;
+        }
+        if let Some(val) = app_section.kv.get("default_auth") {
+            let names = match val {
+                Value::String(s) => {
+                    let t = s.trim();
+                    if t.starts_with('[') {
+                        serde_json::from_str::<Vec<String>>(t).unwrap_or_default()
+                    } else if !t.is_empty() && !t.eq_ignore_ascii_case("none") {
+                        vec![t.to_string()]
+                    } else {
+                        Vec::new()
+                    }
+                }
+                Value::List(items) => items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect(),
+                _ => Vec::new(),
+            };
+            if !names.is_empty() {
+                default_auth = Some(names);
+            }
+        }
+        if let Some(rl_cfg) = auth::parse_rate_limit(app_section.kv.get("rate_limit")) {
+            app_rate_limiter = Some(auth::RateLimiter::new(rl_cfg));
+        }
+        if let Some(cors_val) = app_section.kv.get("cors") {
+            match cors_val {
+                Value::Bool(true) => {
+                    cors_layer = Some(CorsLayer::permissive());
+                }
+                Value::String(s) if s.trim().starts_with('[') => {
+                    if let Ok(origins) = serde_json::from_str::<Vec<String>>(s.trim()) {
+                        let parsed: Vec<HeaderValue> = origins
+                            .iter()
+                            .filter_map(|o| HeaderValue::from_str(o).ok())
+                            .collect();
+                        if !parsed.is_empty() {
+                            cors_layer = Some(
+                                CorsLayer::new()
+                                    .allow_origin(AllowOrigin::list(parsed))
+                                    .allow_methods(Any)
+                                    .allow_headers(Any),
+                            );
+                        }
+                    }
+                }
+                Value::List(items) => {
+                    let parsed: Vec<HeaderValue> = items
+                        .iter()
+                        .filter_map(|v| v.as_str().and_then(|o| HeaderValue::from_str(o).ok()))
+                        .collect();
+                    if !parsed.is_empty() {
+                        cors_layer = Some(
+                            CorsLayer::new()
+                                .allow_origin(AllowOrigin::list(parsed))
+                                .allow_methods(Any)
+                                .allow_headers(Any),
+                        );
+                    }
+                }
+                _ => {}
+            }
         }
     }
 
@@ -506,6 +567,14 @@ async fn build_rest_router_inner(
             let state_clone = state.clone();
             let run_steps = section.series.get("run").cloned().unwrap_or(default_step);
 
+            let route_policy =
+                auth::resolve_route_policy(section, &auth_schemes, default_auth.as_deref());
+            let route_limiter = if section.kv.contains_key("rate_limit") {
+                auth::parse_rate_limit(section.kv.get("rate_limit")).map(auth::RateLimiter::new)
+            } else {
+                app_rate_limiter.clone()
+            };
+
             if method == "CRUD" {
                 for m in &["GET", "POST", "PUT", "DELETE"] {
                     for &with_id in &[false, true] {
@@ -525,25 +594,17 @@ async fn build_rest_router_inner(
                         let handler =
                             create_handler(state_clone.clone(), run_steps.clone(), bindings.clone());
                         let route_fn = match *m {
-                            "GET" => get(move |params, query| handler(params, None, query)),
-                            "POST" => post(move |params, query, body| handler(params, Some(body), query)),
-                            "PUT" => put(move |params, query, body| handler(params, Some(body), query)),
-                            "DELETE" => delete(move |params, query| handler(params, None, query)),
+                            "GET" => get(move |params, query, auth_ext| handler(params, None, query, auth_ext)),
+                            "POST" => post(move |params, query, auth_ext, body| handler(params, Some(body), query, auth_ext)),
+                            "PUT" => put(move |params, query, auth_ext, body| handler(params, Some(body), query, auth_ext)),
+                            "DELETE" => delete(move |params, query, auth_ext| handler(params, None, query, auth_ext)),
                             _ => unreachable!(),
                         };
-                        let new_router = Router::new();
-                        let mut route = new_router.route(&path, route_fn);
-                        if let Some(auth_name) = section.kv.get("auth").and_then(|v| v.as_str()) {
-                            if let Some(auth_section) = auth_configs.get(auth_name) {
-                                if let Some(Value::String(secret)) = auth_section.kv.get("secret") {
-                                    let secret = secret.clone();
-                                    route =
-                                        route.layer(axum::middleware::from_fn(move |req, next| {
-                                            jwt_auth(req, next, secret.clone())
-                                        }));
-                                }
-                            }
-                        }
+                        let route = apply_route_layers(
+                            Router::new().route(&path, route_fn),
+                            route_policy.clone(),
+                            route_limiter.clone(),
+                        );
                         router = router.merge(route);
                     }
                 }
@@ -552,37 +613,19 @@ async fn build_rest_router_inner(
 
             let handler = create_handler(state_clone.clone(), run_steps.clone(), bindings.clone());
             let route_fn = match method.as_str() {
-                "GET" | "DELETE" => {
-                    let handler = handler.clone();
-                    match method.as_str() {
-                        "GET" => get(move |params, query| handler(params, None, query)),
-                        "DELETE" => delete(move |params, query| handler(params, None, query)),
-                        _ => unreachable!(),
-                    }
-                }
-                "POST" | "PUT" => {
-                    let handler = handler.clone();
-                    match method.as_str() {
-                        "POST" => post(move |params, query, body| handler(params, Some(body), query)),
-                        "PUT" => put(move |params, query, body| handler(params, Some(body), query)),
-                        _ => unreachable!(),
-                    }
-                }
+                "GET" => get(move |params, query, auth_ext| handler(params, None, query, auth_ext)),
+                "DELETE" => delete(move |params, query, auth_ext| handler(params, None, query, auth_ext)),
+                "POST" => post(move |params, query, auth_ext, body| handler(params, Some(body), query, auth_ext)),
+                "PUT" => put(move |params, query, auth_ext, body| handler(params, Some(body), query, auth_ext)),
+                "PATCH" => patch(move |params, query, auth_ext, body| handler(params, Some(body), query, auth_ext)),
                 _ => continue,
             };
 
-            let new_router = Router::new();
-            let mut route = new_router.route(&axum_path, route_fn);
-            if let Some(auth_name) = section.kv.get("auth").and_then(|v| v.as_str()) {
-                if let Some(auth_section) = auth_configs.get(auth_name) {
-                    if let Some(Value::String(secret)) = auth_section.kv.get("secret") {
-                        let secret = secret.clone();
-                        route = route.layer(axum::middleware::from_fn(move |req, next| {
-                            jwt_auth(req, next, secret.clone())
-                        }));
-                    }
-                }
-            }
+            let route = apply_route_layers(
+                Router::new().route(&axum_path, route_fn),
+                route_policy,
+                route_limiter,
+            );
             router = router.merge(route);
         }
     }
@@ -590,7 +633,45 @@ async fn build_rest_router_inner(
     if !root_static && (not_found.enabled || not_found.custom.is_some() || not_found.config_error.is_some()) {
         router = router.fallback(move |request| not_found.clone().respond(request));
     }
-    Ok(add_token_endpoints(router, &auth_configs))
+    let mut final_router = add_token_endpoints(router, &auth_schemes, app_rate_limiter.clone());
+    if let Some(cors) = cors_layer {
+        final_router = final_router.layer(cors);
+    }
+    Ok(final_router)
+}
+
+pub(crate) fn apply_route_layers(
+    mut route: Router,
+    policy: Option<auth::RouteAuthPolicy>,
+    limiter: Option<auth::RateLimiter>,
+) -> Router {
+    let key_is_auth = limiter
+        .as_ref()
+        .is_some_and(|l| l.config.key == "auth");
+    if key_is_auth {
+        if let Some(lim) = limiter {
+            route = route.layer(axum::middleware::from_fn(move |req, next| {
+                auth::rate_limit_middleware(req, next, lim.clone())
+            }));
+        }
+        if let Some(pol) = policy {
+            route = route.layer(axum::middleware::from_fn(move |req, next| {
+                auth::auth_middleware(req, next, pol.clone())
+            }));
+        }
+    } else {
+        if let Some(pol) = policy {
+            route = route.layer(axum::middleware::from_fn(move |req, next| {
+                auth::auth_middleware(req, next, pol.clone())
+            }));
+        }
+        if let Some(lim) = limiter {
+            route = route.layer(axum::middleware::from_fn(move |req, next| {
+                auth::rate_limit_middleware(req, next, lim.clone())
+            }));
+        }
+    }
+    route
 }
 
 fn create_handler(
@@ -601,110 +682,53 @@ fn create_handler(
     axum::extract::Path<HashMap<String, String>>,
     Option<String>,
     RawQuery,
+    Option<Extension<auth::AuthContext>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = (StatusCode, String)> + Send>>
        + Clone {
     move |axum::extract::Path(params): axum::extract::Path<HashMap<String, String>>,
           body: Option<String>,
-          RawQuery(query): RawQuery| {
+          RawQuery(query): RawQuery,
+          auth_ext: Option<Extension<auth::AuthContext>>| {
         let state = state.clone();
         let steps = steps.clone();
         let bindings = bindings.clone();
+        let auth_json = auth_ext.map(|Extension(ctx)| ctx.to_json());
         Box::pin(async move {
-            let execution = execute_steps(state, steps, body, Some(params));
+            let execution = execute_steps_with_auth(state, steps, body, Some(params), auth_json);
             let (status, body) = crate::native::dispatch::with_bindings(bindings, execution).await;
             (status, pretty_json(body, has_pretty(query.as_deref())))
         })
     }
 }
 
-fn add_token_endpoints(
+pub(crate) fn add_token_endpoints(
     mut router: Router,
-    auth_configs: &HashMap<String, crate::rune_ast::Section>,
+    auth_schemes: &HashMap<String, auth::AuthScheme>,
+    app_limiter: Option<auth::RateLimiter>,
 ) -> Router {
-    for (_auth_name, auth_section) in auth_configs.iter() {
-        if let Some(Value::String(token_endpoint)) = auth_section.kv.get("token_endpoint") {
-            let secret = auth_section
-                .kv
-                .get("secret")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let credentials = auth_section.kv.get("token_credentials");
-            let token_expiry = auth_section
-                .kv
-                .get("token_expiry")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(3600);
-
-            let endpoint = token_endpoint.clone();
-            let secret = secret.to_string();
-            let creds = credentials.cloned();
-
-            router = router.route(
-                &endpoint,
-                post({
-                    let secret = secret.clone();
-                    let creds = creds.clone();
-                    move |req: axum::http::Request<axum::body::Body>| {
-                        let secret = secret.clone();
-                        let creds = creds.clone();
-                        async move { token_handler(req, secret, creds, token_expiry).await }
-                    }
+    for scheme in auth_schemes.values() {
+        if let auth::AuthSchemeKind::Jwt {
+            token_endpoint: Some(ref endpoint),
+            ..
+        } = scheme.kind
+        {
+            let scheme_clone = scheme.clone();
+            let mut token_route = Router::new().route(
+                endpoint,
+                post(move |req: Request<axum::body::Body>| {
+                    let s = scheme_clone.clone();
+                    async move { auth::jwt_token_handler(req, s).await }
                 }),
             );
+            if let Some(lim) = app_limiter.clone() {
+                if lim.config.key != "auth" {
+                    token_route = token_route.layer(axum::middleware::from_fn(move |req, next| {
+                        auth::rate_limit_middleware(req, next, lim.clone())
+                    }));
+                }
+            }
+            router = router.merge(token_route);
         }
     }
     router
-}
-
-async fn token_handler(
-    req: Request<axum::body::Body>,
-    secret: String,
-    creds: Option<Value>,
-    token_expiry: i64,
-) -> impl IntoResponse {
-    if let Some(Value::Map(ref map)) = creds {
-        let expected_user = map.get("username").and_then(|v| v.as_str()).unwrap_or("");
-        let expected_pass = map.get("password").and_then(|v| v.as_str()).unwrap_or("");
-        let auth_header = req
-            .headers()
-            .get("Authorization")
-            .and_then(|v| v.to_str().ok());
-        if let Some(auth_header) = auth_header {
-            if let Some(basic) = auth_header.strip_prefix("Basic ") {
-                if let Ok(decoded) = BASE64.decode(basic) {
-                    if let Ok(decoded_str) = std::str::from_utf8(&decoded) {
-                        let mut parts = decoded_str.splitn(2, ':');
-                        let user = parts.next().unwrap_or("");
-                        let pass = parts.next().unwrap_or("");
-                        if user != expected_user || pass != expected_pass {
-                            return (StatusCode::UNAUTHORIZED, "Invalid credentials".to_string())
-                                .into_response();
-                        }
-                    } else {
-                        return (StatusCode::UNAUTHORIZED, "Invalid credentials".to_string())
-                            .into_response();
-                    }
-                } else {
-                    return (StatusCode::UNAUTHORIZED, "Invalid credentials".to_string())
-                        .into_response();
-                }
-            } else {
-                return (StatusCode::UNAUTHORIZED, "Missing Basic Auth".to_string())
-                    .into_response();
-            }
-        } else {
-            return (StatusCode::UNAUTHORIZED, "Missing Basic Auth".to_string()).into_response();
-        }
-    }
-    let claims = json!({
-        "exp": Utc::now().timestamp() + token_expiry,
-        "iat": Utc::now().timestamp(),
-    });
-    let token = jsonwebtoken::encode(
-        &Header::default(),
-        &claims,
-        &EncodingKey::from_secret(secret.as_bytes()),
-    )
-    .unwrap();
-    (StatusCode::OK, token).into_response()
 }

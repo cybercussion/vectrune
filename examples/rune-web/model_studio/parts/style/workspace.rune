@@ -1,0 +1,498 @@
+@Style/model_studio
+
+rules:
+    .model-workspace:
+        display = grid
+        grid-template-columns = 230px minmax(300px, 1fr) 265px
+        gap = 0.65rem
+        align-items = start
+
+    .ms-panel:
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+        border-radius = 9px
+        padding = 0.65rem
+        display = grid
+        gap = 0.7rem
+        min-width = 0
+
+    .ms-section:
+        display = grid
+        gap = 0.45rem
+        min-width = 0
+
+    .ms-section-head:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        gap = 0.4rem
+
+    .ms-panel-title:
+        margin = 0
+        font-size = 0.72rem
+        font-weight = 800
+        letter-spacing = 1.1px
+        text-transform = uppercase
+        color = #b8cbe6
+
+    .ms-count:
+        font-size = 0.7rem
+        font-weight = 700
+        color = {neon_cyan}
+        font-variant-numeric = tabular-nums
+
+    .ms-prim-grid:
+        display = grid
+        grid-template-columns = repeat(2, 1fr)
+        gap = 0.38rem
+
+    .ms-prim-btn:
+        display = flex
+        align-items = center
+        justify-content = center
+        gap = 0.35rem
+        padding = 0.45rem 0.5rem
+        border-radius = 7px
+        border = 1px solid #2b3a60
+        background = {card_bg}
+        color = {text_main}
+        font-family = inherit
+        font-size = 0.76rem
+        font-weight = 700
+        cursor = pointer
+
+    .ms-prim-btn:hover:
+        border-color = {neon_cyan}
+        background = {elevated_bg}
+        color = {neon_cyan}
+
+    .ms-prim-icon:
+        color = {neon_cyan}
+        font-size = 0.9rem
+
+    .ms-setting-row:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        gap = 0.45rem
+
+    .ms-setting-label:
+        font-size = 0.74rem
+        color = {text_muted}
+
+    .ms-palette-list:
+        display = grid
+        grid-template-columns = minmax(0, 1fr)
+        gap = 0.3rem
+        max-height = 240px
+        overflow-y = auto
+        overflow-x = hidden
+        min-width = 0
+
+    .ms-swatch-row:
+        display = grid
+        grid-template-columns = 1fr 28px 26px 24px
+        align-items = center
+        gap = 0.26rem
+        padding = 0.22rem
+        border-radius = 6px
+        background = {card_bg}
+        border = 1px solid transparent
+
+    .ms-swatch-row.active:
+        border-color = {neon_cyan}
+        background = {elevated_bg}
+
+    .ms-swatch-pick:
+        display = flex
+        align-items = center
+        gap = 0.36rem
+        background = transparent
+        border = none
+        color = {text_main}
+        padding = 0.14rem 0.2rem
+        text-align = left
+        cursor = pointer
+        font-family = inherit
+        font-size = 0.74rem
+        min-width = 0
+
+    .ms-swatch-dot:
+        width = 14px
+        height = 14px
+        border-radius = 4px
+        border = 1px solid #ffffff33
+        flex-shrink = 0
+
+    .ms-swatch-sym:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-weight = 800
+        color = {neon_amber}
+
+    .ms-swatch-hex:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.68rem
+        color = {text_muted}
+        overflow = hidden
+        text-overflow = ellipsis
+
+    .ms-color-input:
+        width = 26px
+        height = 24px
+        padding = 0
+        border = 1px solid {grid_border}
+        border-radius = 4px
+        background = transparent
+        cursor = pointer
+
+    .ms-glow-btn, .ms-del-btn, .ms-mini-btn:
+        height = 24px
+        border-radius = 4px
+        border = 1px solid {grid_border}
+        background = {chassis_bg}
+        color = {text_muted}
+        font-size = 0.72rem
+        cursor = pointer
+        padding = 0 0.25rem
+
+    .ms-glow-btn.on:
+        border-color = {neon_amber}
+        color = {neon_amber}
+        background = #2a210c
+        box-shadow = 0 0 8px #ffaa0055
+
+    .ms-del-btn:hover, .ms-mini-btn.danger:hover:
+        border-color = {neon_pink}
+        color = {neon_pink}
+
+    .ms-add-color-row:
+        display = flex
+        align-items = center
+        gap = 0.4rem
+        margin-top = 0.2rem
+
+    .ms-btn-add-color:
+        flex = 1
+
+    .ms-viewport-panel:
+        background = {rack_bg}
+        border = 1px solid {grid_border}
+        border-radius = 9px
+        padding = 0.55rem
+        display = grid
+        gap = 0.45rem
+        min-width = 0
+
+    .ms-toolbox-bar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.45rem
+        padding = 0.34rem 0.42rem
+        border-radius = 7px
+        background = #0a0f1e
+        border = 1px solid {grid_border}
+
+    .ms-toolbox-modes, .ms-toolbox-context:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.28rem
+
+    .ms-tool-btn:
+        display = inline-flex
+        align-items = center
+        gap = 0.3rem
+        padding = 0.28rem 0.56rem
+        border-radius = 6px
+        border = 1px solid #243154
+        background = {card_bg}
+        color = {text_muted}
+        font-family = inherit
+        font-size = 0.74rem
+        font-weight = 700
+        cursor = pointer
+
+    .ms-tool-btn:hover:
+        border-color = {neon_cyan}
+        color = {text_main}
+        background = {elevated_bg}
+
+    .ms-tool-btn.active:
+        background = #0c2b40
+        border-color = {neon_cyan}
+        color = {neon_cyan}
+        box-shadow = 0 0 10px #00e5ff33
+
+    .ms-tool-btn.danger.active:
+        background = #361024
+        border-color = {neon_pink}
+        color = {neon_pink}
+        box-shadow = 0 0 10px #ff2a8533
+
+    .ms-tool-icon:
+        font-size = 0.88rem
+        line-height = 1
+
+    .ms-tool-lbl:
+        letter-spacing = 0.3px
+
+    .ms-gizmo-legend, .ms-paint-chip:
+        display = inline-flex
+        align-items = center
+        gap = 0.32rem
+        padding = 0.18rem 0.46rem
+        border-radius = 5px
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        font-size = 0.7rem
+        font-weight = 700
+        color = {text_muted}
+
+    .ms-gizmo-tip:
+        margin-left = 0.12rem
+        color = {text_muted}
+        font-weight = 600
+
+    .ms-viewport-toolbar:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.4rem
+
+    .ms-cam-presets, .ms-view-toggles:
+        display = flex
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.28rem
+
+    .ms-pill:
+        padding = 0.24rem 0.5rem
+        font-size = 0.72rem
+        font-weight = 700
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        color = {text_muted}
+
+    .ms-pill:hover:
+        border-color = {neon_cyan}
+        color = {text_main}
+
+    .ms-pill.active:
+        background = #0c273b
+        border-color = {neon_cyan}
+        color = {neon_cyan}
+
+    .ms-canvas-stage:
+        position = relative
+        border-radius = 8px
+        overflow = hidden
+        border = 1px solid #28375a
+        background = #090d16
+
+    .ms-viewport-canvas:
+        display = block
+        width = 100%
+        height = auto
+        aspect-ratio = 16 / 10
+        image-rendering = pixelated
+        cursor = grab
+        touch-action = none
+
+    .ms-viewport-canvas:active:
+        cursor = grabbing
+
+    .ms-viewport-hud:
+        display = flex
+        justify-content = space-between
+        align-items = center
+        flex-wrap = wrap
+        gap = 0.4rem
+        padding = 0.36rem 0.6rem
+        background = #0a0f1e
+        border-top = 1px solid {grid_border}
+        font-size = 0.7rem
+
+    .ms-hud-readout:
+        font-family = ui-monospace, SFMono-Regular, monospace
+        color = {neon_cyan}
+
+    .ms-hud-hint:
+        color = {text_muted}
+
+    .ms-parts-list:
+        display = grid
+        grid-template-columns = minmax(0, 1fr)
+        gap = 0.24rem
+        max-height = 175px
+        overflow-y = auto
+        overflow-x = hidden
+        min-width = 0
+
+    .ms-part-item:
+        display = flex
+        align-items = center
+        justify-content = space-between
+        gap = 0.25rem
+        padding = 0.18rem 0.25rem
+        border-radius = 6px
+        background = {card_bg}
+        border = 1px solid transparent
+        min-width = 0
+        max-width = 100%
+        overflow = hidden
+
+    .ms-part-item.selected:
+        border-color = {neon_amber}
+        background = {elevated_bg}
+
+    .ms-part-select:
+        flex = 1
+        display = flex
+        align-items = center
+        gap = 0.38rem
+        background = transparent
+        border = none
+        color = {text_main}
+        font-family = inherit
+        font-size = 0.74rem
+        text-align = left
+        cursor = pointer
+        min-width = 0
+        overflow = hidden
+
+    .ms-part-dot:
+        width = 10px
+        height = 10px
+        border-radius = 3px
+        flex-shrink = 0
+
+    .ms-part-name:
+        flex = 1
+        min-width = 0
+        overflow = hidden
+        text-overflow = ellipsis
+        white-space = nowrap
+
+    .ms-part-meta:
+        font-size = 0.64rem
+        text-transform = uppercase
+        color = {text_muted}
+        flex-shrink = 0
+
+    .ms-part-quick:
+        display = flex
+        gap = 0.2rem
+        flex-shrink = 0
+
+    .ms-prop-section:
+        border-top = 1px solid {grid_border}
+        padding-top = 0.55rem
+
+    .ms-prop-actions:
+        display = flex
+        gap = 0.25rem
+
+    .ms-btn-sm:
+        padding = 0.3rem 0.55rem
+        font-size = 0.72rem
+        font-weight = 700
+        background = {card_bg}
+        border = 1px solid #2f4068
+        color = {text_main}
+
+    .ms-btn-sm:hover:
+        border-color = {neon_cyan}
+
+    .ms-btn-sm.danger:hover:
+        border-color = {neon_pink}
+        color = {neon_pink}
+
+    .ms-btn-xs:
+        padding = 0.18rem 0.42rem
+        font-size = 0.68rem
+        font-weight = 700
+        background = {card_bg}
+        border = 1px solid {grid_border}
+        color = {text_main}
+
+    .ms-btn-xs:hover:
+        border-color = {neon_cyan}
+        color = {neon_cyan}
+
+    .ms-kind-row:
+        display = grid
+        grid-template-columns = repeat(4, 1fr)
+        gap = 0.24rem
+
+    .ms-prop-name-row:
+        display = grid
+        grid-template-columns = 44px 1fr
+        align-items = center
+        gap = 0.35rem
+
+    .ms-prop-lbl:
+        font-size = 0.7rem
+        color = {text_muted}
+
+    .ms-vec-group:
+        display = grid
+        gap = 0.26rem
+        padding = 0.4rem
+        border-radius = 7px
+        background = {chassis_bg}
+        border = 1px solid {grid_border}
+
+    .ms-vec-title:
+        font-size = 0.66rem
+        font-weight = 700
+        text-transform = uppercase
+        letter-spacing = 0.7px
+        color = {text_muted}
+
+    .ms-axis-row:
+        display = grid
+        grid-template-columns = 24px 28px 1fr 28px
+        align-items = center
+        gap = 0.25rem
+
+    .ms-axis-tag:
+        font-size = 0.68rem
+        font-weight = 800
+        text-align = center
+        color = {neon_amber}
+
+    .ms-axis-tag.ax-x, .ms-gizmo-legend .ax-x:
+        color = #ff6b7a
+
+    .ms-axis-tag.ax-y, .ms-gizmo-legend .ax-y:
+        color = #4be681
+
+    .ms-axis-tag.ax-z, .ms-gizmo-legend .ax-z:
+        color = #42ccff
+
+    .ms-axis-val:
+        text-align = center
+        font-family = ui-monospace, SFMono-Regular, monospace
+        font-size = 0.78rem
+        font-weight = 700
+        font-variant-numeric = tabular-nums
+
+    .ms-nudge:
+        height = 24px
+        background = {card_bg}
+        border = 1px solid #2e3e66
+        color = {text_main}
+        font-size = 0.82rem
+        font-weight = 700
+        padding = 0
+
+    .ms-nudge:hover:
+        border-color = {neon_cyan}
+        color = {neon_cyan}
+
+    @media (max-width: 1020px):
+        .model-workspace:
+            grid-template-columns = 1fr

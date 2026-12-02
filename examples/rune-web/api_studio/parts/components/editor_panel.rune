@@ -1,0 +1,126 @@
+@Component/ApiEditorPanel
+view:
+    section .wb-stage aria-label="Main editor workspace":
+        if active_section == 'route':
+            if !is_graphql:
+                ApiRouteEditor
+            if is_graphql:
+                ApiResolverEditor
+
+        if active_section == 'auth':
+            ApiAuthEditor
+
+        if active_section == 'schema':
+            div .wb-view:
+                if !has_selected_schema:
+                    div .wb-empty-state:
+                        h2 "No data model selected"
+                        p "Create a @Schema model to document request payloads in OpenAPI 3.0 and validate incoming bodies."
+                        button .wb-btn-primary type=button click="addSchema" "+ Create Data Model"
+                if has_selected_schema:
+                    div .wb-view-head:
+                        div:
+                            span .wb-eyebrow "DATA MODEL · @Schema"
+                            h2 .wb-view-title "{sel_schema_name}"
+                            p .wb-view-desc "Attach this model to any POST, PUT, PATCH, or CRUD endpoint to auto-generate OpenAPI request schemas."
+                        button .wb-btn-danger type=button click="deleteSelectedSchema" "Delete Model"
+
+                    div .wb-section-card:
+                        label .wb-field:
+                            span .wb-label "Model Name"
+                            input .wb-input type=text value="{sel_schema_name}" data-preserve-draft=true change="renameSelectedSchema(this.value)"
+
+                    div .wb-section-card:
+                        div .wb-card-header:
+                            h3 .wb-card-title "Fields ({sel_schema_fields.length})"
+                            span .wb-card-hint "Primitive types supported by native validate & OpenAPI"
+                        div .wb-table-list:
+                            for f in sel_schema_fields:
+                                div .wb-table-row:
+                                    span .wb-mono-bold "{f.name}"
+                                    span .wb-type-pill "{f.type}"
+                                    button .wb-btn-ghost-danger type=button click="removeSchemaField(f.name)" "Remove"
+                        div .wb-inline-form:
+                            input .wb-input type=text placeholder="Add field name (e.g. email)" value="{new_field_name}" data-preserve-draft=true on_input="setNewFieldName(this.value)"
+                            select .wb-select-sm change="setNewFieldType(this.value)":
+                                option value=string selected="{new_field_type == 'string'}" "string"
+                                option value=number selected="{new_field_type == 'number'}" "number"
+                                option value=bool selected="{new_field_type == 'bool'}" "bool"
+                            button .wb-btn-primary type=button click="addSchemaField" "+ Add Field"
+
+        if active_section == 'app':
+            div .wb-view .wb-view-wide:
+                div .wb-view-head:
+                    div:
+                        span .wb-eyebrow "SERVER CONFIGURATION · @App"
+                        h2 .wb-view-title "{app_name} v{app_version}"
+                        p .wb-view-desc "Set the defaults inherited by every endpoint: default authentication, CORS headers, OpenAPI docs, and global rate limiting."
+
+                div .wb-two-col:
+                    div .wb-section-card:
+                        h3 .wb-card-title "General & Default Auth"
+                        div .wb-form-grid:
+                            label .wb-field:
+                                span .wb-label "API Name"
+                                input .wb-input type=text value="{app_name}" data-preserve-draft=true on_input="setAppName(this.value)"
+                            label .wb-field:
+                                span .wb-label "Version"
+                                input .wb-input type=text value="{app_version}" data-preserve-draft=true on_input="setAppVersion(this.value)"
+                            label .wb-field:
+                                span .wb-label "Listen Port"
+                                input .wb-input type=number value="{app_port}" on_input="setAppPort(this.value)"
+                            label .wb-field:
+                                span .wb-label "Default Auth Policy"
+                                select .wb-select change="setDefaultAuth(this.value)":
+                                    option value=none selected="{default_auth == 'none'}" "None (endpoints are public unless set)"
+                                    for a in auth_schemes:
+                                        option value="{a.name}" selected="{default_auth == a.name}" "{a.name} ({a.type})"
+                        if !is_graphql:
+                            label .wb-toggle-row:
+                                input type=checkbox checked="{swagger_enabled}" change="toggleSwagger"
+                                span "Expose OpenAPI 3.0 JSON (/openapi.json) and Swagger UI (/swagger-ui)"
+
+                    div .wb-section-card:
+                        h3 .wb-card-title "CORS (Cross-Origin Requests)"
+                        label .wb-field:
+                            span .wb-label "Browser Access Policy"
+                            select .wb-select change="setCorsMode(this.value)":
+                                option value=off selected="{cors_mode == 'off'}" "Disabled (same-origin only)"
+                                option value=all selected="{cors_mode == 'all'}" "Allow All Origins (cors = true)"
+                                option value=origins selected="{cors_mode == 'origins'}" "Allow Specific Origins"
+                        if cors_mode == 'origins':
+                            label .wb-field:
+                                span .wb-label "Allowed Origins (comma-separated)"
+                                input .wb-input type=text value="{cors_origins}" data-preserve-draft=true on_input="setCorsOrigins(this.value)"
+                        p .wb-helper "Vectrune automatically injects Access-Control-Allow-* headers using tower-http CorsLayer."
+
+                div .wb-section-card:
+                    div .wb-card-header:
+                        div:
+                            h3 .wb-card-title "Global Rate Limiting"
+                            p .wb-card-hint "Protects every endpoint unless overridden with rate_limit = none or a custom limit."
+                        label .wb-toggle-row:
+                            input type=checkbox checked="{rate_limit_enabled}" change="toggleRateLimit"
+                            span "Enabled"
+                    if rate_limit_enabled:
+                        div .wb-form-grid-3:
+                            label .wb-field:
+                                span .wb-label "Max Requests"
+                                input .wb-input type=number value="{rate_limit_requests}" on_input="setRateLimitRequests(this.value)"
+                            label .wb-field:
+                                span .wb-label "Time Window (seconds)"
+                                input .wb-input type=number value="{rate_limit_window}" on_input="setRateLimitWindow(this.value)"
+                            label .wb-field:
+                                span .wb-label "Limit Bucket Key"
+                                select .wb-select change="setRateLimitKey(this.value)":
+                                    option value=ip selected="{rate_limit_key == 'ip'}" "Per Client IP (ip)"
+                                    option value=auth selected="{rate_limit_key == 'auth'}" "Per Authenticated User (auth)"
+                                    option value=global selected="{rate_limit_key == 'global'}" "Global Shared Bucket (global)"
+                                    option value="header:X-Client-Id" selected="{rate_limit_key == 'header:X-Client-Id'}" "Header (header:X-Client-Id)"
+
+                div .wb-callout:
+                    span .wb-callout-tag "SECURITY SUMMARY"
+                    p .wb-callout-text "{protected_route_count} of {route_count} endpoints require authentication · {auth_count} auth method(s) configured · Declarative TLS / mTLS transport support is proposed in docs/proposals/tls-and-mtls.md."
+
+        if active_section == 'simulator':
+            ApiSimulatorPanel

@@ -11,15 +11,19 @@ export { requestDataSource, setDataSourceToken } from './datasource';
 import { beginGameLoading, markGameReady } from './game_ready';
 import { initContext, ctx } from './context';
 import { getWindowProp, setWindowProp } from './globals';
-import { makeReactive } from './scope';
+import { buildScope, makeReactive } from './scope';
 import { hostedUrl } from './utils';
 import { renderNode } from './rendering';
+import { morphRootHtml } from './morph';
+import { StateHistory } from './history';
+import { evaluateExpression } from './expression';
 import { createMapManager } from './map';
-import { syncSequencerState } from './statement';
+import { createPixel3DViewManager } from './pixel3d_view';
+import { executeStatement, syncSequencerState } from './statement';
 import { bindStudioNoteDrag } from './studio_drag';
 import { bindStudioNoteTools } from './studio_note_tools';
 import { bindStudioTransport, paintStudioPlayhead } from './studio_transport';
-import { bindEvent, setupMemoryUpdateListener } from './events';
+import { bindEvent, parseHandlerSpec, setupMemoryUpdateListener } from './events';
 import { setupNavigator, updateSeoMetadata } from './navigator';
 import {
   registerSounds,
@@ -56,6 +60,7 @@ export {
  */
 export function boot(config: RuneWebConfig): RuneApp {
   const maps = createMapManager();
+  const pixel3dViews = createPixel3DViewManager();
   configureDataSources(config.dataSources);
   beginGameLoading();
   // Register programmable audio definitions from @Sound and @Music
@@ -77,8 +82,8 @@ export function boot(config: RuneWebConfig): RuneApp {
       const title = studio ? root.querySelector<HTMLInputElement>('[data-studio-song-title]:focus') : null;
       const start = title?.selectionStart ?? 0;
       const end = title?.selectionEnd ?? start;
-      const focusedInput = root.querySelector<HTMLInputElement>('input[id]:focus:not([value]), input[id][data-preserve-draft]:focus');
-      const drafts = Array.from(root.querySelectorAll<HTMLInputElement>('input[id][data-preserve-draft]'))
+      const focusedInput = root.querySelector<HTMLInputElement | HTMLTextAreaElement>('input[id]:focus:not([value]), input[id][data-preserve-draft]:focus, textarea[id][data-preserve-draft]:focus');
+      const drafts = Array.from(root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[id][data-preserve-draft], textarea[id][data-preserve-draft]'))
         .filter(input => input !== focusedInput)
         .map(input => ({ id: input.id, value: input.value, declared: input.getAttribute('value') }));
       const inputValue = focusedInput?.value;
@@ -86,24 +91,32 @@ export function boot(config: RuneWebConfig): RuneApp {
       const inputStart = focusedInput?.selectionStart;
       const inputEnd = focusedInput?.selectionEnd;
       const savedMaps = maps.detach(root);
-      root.innerHTML = renderNode(context.pageTree, {});
+      const nextHtml = renderNode(context.pageTree, {});
+      if (root.childNodes.length === 0) {
+        const savedPixel3D = pixel3dViews.detach(root);
+        root.innerHTML = nextHtml;
+        pixel3dViews.restore(root, savedPixel3D, this);
+      } else {
+        morphRootHtml(root, nextHtml);
+        pixel3dViews.restore(root, new Map(), this);
+      }
       maps.restore(root, savedMaps, this);
       for (const draft of drafts) {
         const nextInput = document.getElementById(draft.id);
-        if (nextInput instanceof HTMLInputElement && root.contains(nextInput)
+        if ((nextInput instanceof HTMLInputElement || nextInput instanceof HTMLTextAreaElement) && root.contains(nextInput)
             && nextInput.hasAttribute('data-preserve-draft') && nextInput.getAttribute('value') === draft.declared) {
           nextInput.value = draft.value;
         }
       }
       if (focusedInput && inputValue !== undefined) {
         const nextInput = document.getElementById(focusedInput.id);
-        if (nextInput instanceof HTMLInputElement && root.contains(nextInput)
+        if ((nextInput instanceof HTMLInputElement || nextInput instanceof HTMLTextAreaElement) && root.contains(nextInput)
             && nextInput.getAttribute('value') === inputDeclared
             && (!nextInput.hasAttribute('value') || nextInput.hasAttribute('data-preserve-draft'))) {
           nextInput.value = inputValue;
           nextInput.focus({ preventScroll: true });
           if (inputStart !== null && inputStart !== undefined && inputEnd !== null && inputEnd !== undefined) {
-            nextInput.setSelectionRange(inputStart, inputEnd);
+            try { nextInput.setSelectionRange(inputStart, inputEnd); } catch { /* e.g. type=number or color */ }
           }
         }
       }
@@ -190,6 +203,8 @@ export function boot(config: RuneWebConfig): RuneApp {
       if (n.Element?.children) n.Element.children.forEach(collectLazy);
       if (n.Loop?.body) n.Loop.body.forEach(collectLazy);
       if (n.Conditional?.body) n.Conditional.body.forEach(collectLazy);
+      if (n.Conditional?.else_branches) n.Conditional.else_branches.forEach((b) => (b.body || []).forEach(collectLazy));
+      if (n.Conditional?.else_body) n.Conditional.else_body.forEach(collectLazy);
       if (n.Match?.cases) n.Match.cases.forEach((c) => (c.body || []).forEach(collectLazy));
       if (n.ComponentScope?.body) collectLazy(n.ComponentScope.body);
       if (n.MemoryBinding?.body) n.MemoryBinding.body.forEach(collectLazy);
@@ -220,10 +235,13 @@ export function boot(config: RuneWebConfig): RuneApp {
   initContext({
     pageTree: config.pageTree,
     derivedDefinitions: config.derivedDefinitions,
+    computedDefinitions: config.computedDefinitions || [],
+    watcherDefinitions: config.watcherDefinitions || [],
     helperDefinitions: config.helperDefinitions,
     actionDefinitions: config.actionDefinitions,
     i18nData: config.i18nData,
     app,
+    history: new StateHistory(),
     isRendering: false,
     memorySubscriptions: {},
     navigator: config.navigator || null,
@@ -296,11 +314,32 @@ export function boot(config: RuneWebConfig): RuneApp {
   // Keybindings for games and interactive apps
   if (config.keys && typeof window !== 'undefined') {
     window.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
       const keyMap = config.keys!;
       const action = keyMap[event.code] || keyMap[event.key] || keyMap[event.key.toLowerCase()] || keyMap[event.code.toLowerCase()];
       if (action) {
         event.preventDefault();
-        app.invokeAction(action, []);
+        const spec = parseHandlerSpec(action);
+        if (spec && spec.name) {
+          const scope = buildScope({});
+          const args = spec.args.map((arg) => evaluateExpression(arg, scope));
+          app.invokeAction(spec.name, args);
+        } else if (spec && spec.raw) {
+          executeStatement(spec.raw, {});
+          app.computeDerived();
+        } else {
+          app.invokeAction(action, []);
+        }
       }
     });
   }

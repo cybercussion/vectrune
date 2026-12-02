@@ -502,6 +502,23 @@ The latter shows the document parse, not a trace of execution.
 Implementation: [`src/rune_parser.rs`](../../src/rune_parser.rs);
 examples and execution coverage: [`tests/logic_continuation.rs`](../../tests/logic_continuation.rs).
 
+## Conditional chains (`if` / `else if` / `elif` / `else`)
+
+Conditional branching supports chained `else if` (or `elif`) and `else` blocks across native `run:` blocks, Rune-Web actions and views, and `.vect` scripts:
+
+```rune
+if score >= 90:
+    grade = "A"
+else if score >= 75:
+    grade = "B"
+elif score >= 60:
+    grade = "C"
+else:
+    grade = "F"
+```
+
+- Supported in native `run:` steps (`src/core/mod.rs`), Rune-Web `@Logic` actions/`func` helpers and `@Page`/`@Component` views (`src/apps/rune_web/parser.rs`, `runtime/rune-web/src/statement.ts`, `rendering.ts`), and `.vect` scripts (`src/cli/vect.rs`).
+
 ## Pattern matching and switch blocks
 
 Pattern matching with `match` (or `switch`) evaluates an expression once and executes only the first matching case branch without evaluating remaining branches:
@@ -521,7 +538,17 @@ match status:
 - Supports literals (strings, numbers, booleans) and context identifiers.
 - Comma-separated patterns (e.g. `"easy", "normal":`) match if any pattern matches.
 - Wildcards `else:`, `default:`, `_:` handle unmatched fallbacks.
-- Supported in native REST / Route `run:` blocks as well as Rune-Web and Pixel-3D actions.
+- Supported in native REST / Route `run:` blocks, `.vect` scripts, and Rune-Web / Pixel-3D actions and `func` helpers.
+
+## Compound assignments, spread syntax, and Rune introspection
+
+- **Compound assignments** (`+=`, `-=`, `*=`, `/=`, `%=`) update variables and nested paths in place across native `run:` blocks, Rune-Web actions/`func` helpers, and `.vect` scripts. On strings, `+=` concatenates.
+- **Array append**: `items.push(value)` appends to an array in native `run:`, Rune-Web, and `.vect`.
+- **Object and array spread** (`{ ...base, color: "c" }`, `[0, ...items, 4]`) work in the shared expression engine (`runtime/rune-web/src/core_expression.ts`) across Rune-Web and `.vect`, alongside Rune's `with` overlay operator.
+- **Multi-statement `func` helpers** in `@Logic` and `@Module` support `local`, `if` / `else if` / `else`, `for`, `match`, and direct `return { ... }` object literals.
+- **`rune.parse` and `rune.format`**:
+  - `rune.parse(source)` parses Rune source text into `{ sections: [{ kind, name, path, kv, series }] }` in native `run:`, Rune-Web, and `.vect`.
+  - `rune.format(source, line_width?)` conservatively formats Rune source to match `vectrune fmt` (default width `100`, minimum `20`) in native `run:`, Rune-Web, and `.vect`.
 
 ## Arithmetic and comparisons
 

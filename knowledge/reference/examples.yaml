@@ -1,6 +1,37 @@
 version: 1
 status: starter
 examples:
+  - id: example.web.model-studio
+    title: Rune Model Studio
+    summary: Browser-based Pixel-3D model editor and pose/transform animator built in Rune-Web with live analytic raycaster previews, emissive palettes, local saves, and .rune import/export.
+    source_path: examples/rune-web/model_studio/model_studio.rune
+    companion_files:
+      - examples/rune-web/model_studio/model_studio.logic.test.rune
+      - examples/rune-web/model_studio/model_studio.test.rune
+    app_type: REST
+    concepts:
+      - authentic Pixel-3D analytic block and shape viewport embedded in Rune-Web
+      - integer block and fractional sphere/cylinder/ramp primitive sculpting with undo/redo and mirroring
+      - frame-by-frame pose modeling plus per-frame transform and dissolve animation playback
+      - browser-local model library and round-trip .rune @Palette/@Model/@Logic import and export
+    builtins: []
+    runtime_context: []
+    cli_workflows:
+      - vectrune examples/rune-web/model_studio/model_studio.rune
+      - vectrune examples/rune-web/model_studio/model_studio.rune -o html > model-studio.html
+      - vectrune test examples/rune-web/model_studio
+    test_refs:
+      - examples/rune-web/model_studio/model_studio.logic.test.rune
+      - examples/rune-web/model_studio/model_studio.test.rune
+      - runtime/rune-web/tests/pixel3d_view.test.ts
+      - tests/browser/model_studio.py
+    related_knowledge:
+      - language.pixel-models
+      - runtime.model-shapes
+      - runtime.pixel3d
+    status: recommended
+    notes:
+      - Hosted on the teaching site at /model-studio with a standalone same-origin view at /assets/tools/model-studio/index.html.
   - id: example.web.mobile
     title: Rune Mobile Web counter
     summary: Offline WebView prototype with touch controls, navigation and persisted counter state.

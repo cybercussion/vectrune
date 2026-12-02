@@ -19,13 +19,14 @@ import { parseSections } from './parser/section-parser';
 import { handleRequest } from './engine/mock-api';
 import { executeSteps } from './engine/executor';
 import { createRequestContext } from './engine/context';
+import { EmulatorRateLimiter } from './engine/auth';
 import { serialize as _serialize } from './serializer/index';
 import { createGraphqlEngine } from './engine/graphql';
 import type { GraphqlRequest, GraphqlExample } from './engine/graphql';
 export type { GraphqlRequest, GraphqlExample } from './engine/graphql';
 
-export type { RuneDocument, AppSection, SchemaSection, RouteSection, RunStep } from './types';
-export type { MockRequest, MockResponse } from './engine/context';
+export type { RuneDocument, AppSection, AuthSchemeSection, SchemaSection, RouteSection, RunStep } from './types';
+export type { AuthContext, MockRequest, MockResponse } from './engine/context';
 export type { SerializeFormat } from './serializer/index';
 
 // ---------------------------------------------------------------------------
@@ -69,6 +70,8 @@ export interface RuneEmulatorApp {
   request(req: import('./engine/context').MockRequest): import('./engine/context').MockResponse;
   graphql(req: GraphqlRequest): import('./engine/context').MockResponse;
   graphqlInfo(): { schema: string; examples: GraphqlExample[] };
+  /** Reset fixed-window rate-limit buckets */
+  resetRateLimits(): void;
   /** Direct access to the mutable file store (for inspection / updates) */
   fileStore: Record<string, unknown[]>;
   /** Direct access to the mutable memory store */
@@ -105,6 +108,7 @@ export function createApp(
     }
   }
   Object.assign(memoryStore, seed.memory ?? {});
+  const rateLimiter = new EmulatorRateLimiter();
   let engine: ReturnType<typeof createGraphqlEngine> | undefined;
   const graphqlInfo = () => (engine ??= createGraphqlEngine(doc, fileStore, memoryStore)).info;
   const graphql = (req: GraphqlRequest): import('./engine/context').MockResponse => {
@@ -132,6 +136,9 @@ export function createApp(
     memoryStore,
     graphql,
     graphqlInfo,
+    resetRateLimits() {
+      rateLimiter.reset();
+    },
 
     request(req) {
       if (doc.graphql.fields.length && req.method.toUpperCase() === 'POST' && req.path === '/graphql') {
@@ -143,8 +150,11 @@ export function createApp(
       }
       return handleRequest(
         {
+          app: doc.app,
           routes: doc.routes,
           schemas: doc.schemas,
+          authSchemes: doc.authSchemes,
+          rateLimiter,
           fileStore,
           memoryStore,
         },

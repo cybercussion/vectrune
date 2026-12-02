@@ -1,0 +1,211 @@
+@Component/ApiAuthEditor
+view:
+    div .wb-view:
+        if show_add_auth_picker:
+            div .wb-picker-panel:
+                div .wb-card-header:
+                    div:
+                        h3 .wb-card-title "Choose an Authentication Method"
+                        p .wb-card-hint "Click any of Vectrune’s 7 built-in schemes to add it to your API."
+                    button .wb-btn-subtle type=button click="toggleAddAuthPicker" "Cancel"
+                div .wb-picker-grid:
+                    button .wb-picker-card type=button click="addAuthScheme('jwt')":
+                        span .wb-scheme-badge .scheme-jwt "JWT"
+                        strong "JWT Bearer Token"
+                        span .wb-picker-desc "Best for user logins & SPAs (HS256/RS256/ES256, OIDC JWKS, optional /auth/token)."
+                    button .wb-picker-card type=button click="addAuthScheme('oauth2')":
+                        span .wb-scheme-badge .scheme-oauth2 "OAuth2"
+                        strong "OAuth 2.0 / OIDC"
+                        span .wb-picker-desc "Validate external IdP access tokens via RFC 7662 introspection or JWKS."
+                    button .wb-picker-card type=button click="addAuthScheme('api_key')":
+                        span .wb-scheme-badge .scheme-api_key "API Key"
+                        strong "API Key (Header / Query)"
+                        span .wb-picker-desc "Great for B2B partners & developer portals with per-key scopes."
+                    button .wb-picker-card type=button click="addAuthScheme('basic')":
+                        span .wb-scheme-badge .scheme-basic "Basic"
+                        strong "HTTP Basic Auth"
+                        span .wb-picker-desc "Simple username/password with WWW-Authenticate realm & sha256: hashes."
+                    button .wb-picker-card type=button click="addAuthScheme('bearer')":
+                        span .wb-scheme-badge .scheme-bearer "Bearer"
+                        strong "Opaque Bearer Token"
+                        span .wb-picker-desc "Static machine-to-machine tokens with constant-time verification."
+                    button .wb-picker-card type=button click="addAuthScheme('hmac')":
+                        span .wb-scheme-badge .scheme-hmac "HMAC"
+                        strong "HMAC-SHA256 Webhook"
+                        span .wb-picker-desc "Verify signed webhook payloads from Stripe, GitHub, or internal queues."
+                    button .wb-picker-card type=button click="addAuthScheme('cookie')":
+                        span .wb-scheme-badge .scheme-cookie "Cookie"
+                        strong "Signed Session Cookie"
+                        span .wb-picker-desc "Browser session authentication via HMAC-signed or token-backed cookies."
+
+        if !has_selected_auth and !show_add_auth_picker:
+            div .wb-empty-state:
+                h2 "No authentication methods yet"
+                p "Add JWT, OAuth 2.0, API Keys, HTTP Basic, Bearer tokens, HMAC webhooks, or Session Cookies."
+                button .wb-btn-primary type=button click="toggleAddAuthPicker" "+ Add Authentication Method"
+
+        if has_selected_auth:
+            div .wb-view-head:
+                div:
+                    span .wb-eyebrow "AUTHENTICATION · {sel_auth_title}"
+                    h2 .wb-view-title "@Authentication/{sel_auth_name}"
+                    p .wb-view-desc "{sel_auth_desc}"
+                button .wb-btn-danger type=button click="deleteSelectedAuth" "Delete"
+
+            div .wb-section-card:
+                h3 .wb-card-title "Identity & Scheme Type"
+                div .wb-form-grid:
+                    label .wb-field:
+                        span .wb-label "Scheme Name (referenced by routes)"
+                        input .wb-input .wb-mono type=text value="{selected_auth.name}" data-preserve-draft=true on_input="updateAuthField(['name', this.value])"
+                    label .wb-field:
+                        span .wb-label "Scheme Type"
+                        select .wb-select change="updateAuthField(['type', this.value])":
+                            option value=jwt selected="{selected_auth.type == 'jwt'}" "JWT Bearer (HS256/RS256/ES256/JWKS)"
+                            option value=oauth2 selected="{selected_auth.type == 'oauth2'}" "OAuth 2.0 / OIDC Introspection"
+                            option value=api_key selected="{selected_auth.type == 'api_key'}" "API Key (Header / Query)"
+                            option value=basic selected="{selected_auth.type == 'basic'}" "HTTP Basic Auth"
+                            option value=bearer selected="{selected_auth.type == 'bearer'}" "Opaque Bearer Token"
+                            option value=hmac selected="{selected_auth.type == 'hmac'}" "HMAC-SHA256 Webhook Signature"
+                            option value=cookie selected="{selected_auth.type == 'cookie'}" "Signed Session Cookie"
+
+            if sel_auth_type == 'jwt':
+                div .wb-section-card:
+                    h3 .wb-card-title "JWT Verification & Token Issuer"
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "Signing Algorithm"
+                            select .wb-select change="updateAuthField(['algorithm', this.value])":
+                                option value=HS256 selected="{selected_auth.algorithm == 'HS256'}" "HS256 (HMAC-SHA256)"
+                                option value=HS384 selected="{selected_auth.algorithm == 'HS384'}" "HS384 (HMAC-SHA384)"
+                                option value=HS512 selected="{selected_auth.algorithm == 'HS512'}" "HS512 (HMAC-SHA512)"
+                                option value=RS256 selected="{selected_auth.algorithm == 'RS256'}" "RS256 (RSA Public Key / JWKS)"
+                                option value=ES256 selected="{selected_auth.algorithm == 'ES256'}" "ES256 (ECDSA P-256 / JWKS)"
+                        label .wb-field:
+                            span .wb-label "Token Endpoint (optional POST issuer)"
+                            input .wb-input .wb-mono type=text placeholder="/auth/token" value="{selected_auth.token_endpoint}" data-preserve-draft=true on_input="updateAuthField(['token_endpoint', this.value])"
+                        label .wb-field:
+                            span .wb-label "Shared Secret (for HS*)"
+                            input .wb-input .wb-mono type=text value="{selected_auth.secret}" data-preserve-draft=true on_input="updateAuthField(['secret', this.value])"
+                        label .wb-field:
+                            span .wb-label "JWKS URL (for OIDC / RS256 / ES256)"
+                            input .wb-input .wb-mono type=text placeholder="https://idp.example.com/.well-known/jwks.json" value="{selected_auth.jwks_url}" data-preserve-draft=true on_input="updateAuthField(['jwks_url', this.value])"
+                        label .wb-field:
+                            span .wb-label "Issuer (iss)"
+                            input .wb-input type=text value="{selected_auth.issuer}" data-preserve-draft=true on_input="updateAuthField(['issuer', this.value])"
+                        label .wb-field:
+                            span .wb-label "Audience (aud)"
+                            input .wb-input type=text value="{selected_auth.audience}" data-preserve-draft=true on_input="updateAuthField(['audience', this.value])"
+                        label .wb-field:
+                            span .wb-label "Expiration (seconds)"
+                            input .wb-input type=number value="{selected_auth.expiration}" on_input="updateAuthField(['expiration', this.value])"
+                        label .wb-field:
+                            span .wb-label "Clock Leeway (seconds)"
+                            input .wb-input type=number value="{selected_auth.leeway}" on_input="updateAuthField(['leeway', this.value])"
+
+            if sel_auth_type == 'oauth2':
+                div .wb-section-card:
+                    h3 .wb-card-title "OAuth 2.0 & OIDC Provider"
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "RFC 7662 Introspection URL"
+                            input .wb-input .wb-mono type=text placeholder="https://idp.example.com/oauth/introspect" value="{selected_auth.introspection_url}" data-preserve-draft=true on_input="updateAuthField(['introspection_url', this.value])"
+                        label .wb-field:
+                            span .wb-label "JWKS URL (JWT access tokens)"
+                            input .wb-input .wb-mono type=text placeholder="https://idp.example.com/.well-known/jwks.json" value="{selected_auth.jwks_url}" data-preserve-draft=true on_input="updateAuthField(['jwks_url', this.value])"
+                        label .wb-field:
+                            span .wb-label "Client ID"
+                            input .wb-input .wb-mono type=text value="{selected_auth.client_id}" data-preserve-draft=true on_input="updateAuthField(['client_id', this.value])"
+                        label .wb-field:
+                            span .wb-label "Client Secret"
+                            input .wb-input .wb-mono type=text value="{selected_auth.client_secret}" data-preserve-draft=true on_input="updateAuthField(['client_secret', this.value])"
+                        label .wb-field:
+                            span .wb-label "Authorization URL (OpenAPI)"
+                            input .wb-input .wb-mono type=text value="{selected_auth.authorization_url}" data-preserve-draft=true on_input="updateAuthField(['authorization_url', this.value])"
+                        label .wb-field:
+                            span .wb-label "Token URL (OpenAPI)"
+                            input .wb-input .wb-mono type=text value="{selected_auth.token_url}" data-preserve-draft=true on_input="updateAuthField(['token_url', this.value])"
+
+            if sel_auth_type == 'api_key':
+                div .wb-section-card:
+                    h3 .wb-card-title "API Key Delivery"
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "HTTP Header Name"
+                            input .wb-input .wb-mono type=text value="{selected_auth.header}" data-preserve-draft=true on_input="updateAuthField(['header', this.value])"
+                        label .wb-field:
+                            span .wb-label "Optional Query Parameter"
+                            input .wb-input .wb-mono type=text placeholder="api_key" value="{selected_auth.query}" data-preserve-draft=true on_input="updateAuthField(['query', this.value])"
+
+            if sel_auth_type == 'basic':
+                div .wb-section-card:
+                    h3 .wb-card-title "HTTP Basic Challenge"
+                    label .wb-field:
+                        span .wb-label "WWW-Authenticate Realm"
+                        input .wb-input type=text value="{selected_auth.realm}" data-preserve-draft=true on_input="updateAuthField(['realm', this.value])"
+
+            if sel_auth_type == 'hmac':
+                div .wb-section-card:
+                    h3 .wb-card-title "HMAC-SHA256 Signature Verification"
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "Signature Header"
+                            input .wb-input .wb-mono type=text value="{selected_auth.header}" data-preserve-draft=true on_input="updateAuthField(['header', this.value])"
+                        label .wb-field:
+                            span .wb-label "Webhook Signing Secret"
+                            input .wb-input .wb-mono type=text value="{selected_auth.secret}" data-preserve-draft=true on_input="updateAuthField(['secret', this.value])"
+                        label .wb-field:
+                            span .wb-label "Header Prefix"
+                            input .wb-input .wb-mono type=text placeholder="sha256=" value="{selected_auth.prefix}" data-preserve-draft=true on_input="updateAuthField(['prefix', this.value])"
+                        label .wb-field:
+                            span .wb-label "Digest Encoding"
+                            select .wb-select change="updateAuthField(['encoding', this.value])":
+                                option value=hex selected="{selected_auth.encoding == 'hex'}" "hex (lowercase)"
+                                option value=base64 selected="{selected_auth.encoding == 'base64'}" "base64"
+                        label .wb-field:
+                            span .wb-label "Caller Subject (auth.sub)"
+                            input .wb-input type=text value="{selected_auth.sub}" data-preserve-draft=true on_input="updateAuthField(['sub', this.value])"
+                        label .wb-field:
+                            span .wb-label "Granted Scopes"
+                            input .wb-input type=text value="{selected_auth.scopes}" data-preserve-draft=true on_input="updateAuthField(['scopes', this.value])"
+
+            if sel_auth_type == 'cookie':
+                div .wb-section-card:
+                    h3 .wb-card-title "Session Cookie Settings"
+                    div .wb-form-grid:
+                        label .wb-field:
+                            span .wb-label "Cookie Name"
+                            input .wb-input .wb-mono type=text value="{selected_auth.cookie_name}" data-preserve-draft=true on_input="updateAuthField(['cookie_name', this.value])"
+                        label .wb-field:
+                            span .wb-label "HMAC Signing Secret"
+                            input .wb-input .wb-mono type=text value="{selected_auth.secret}" data-preserve-draft=true on_input="updateAuthField(['secret', this.value])"
+
+            if sel_auth_type != 'hmac':
+                div .wb-section-card:
+                    div .wb-card-header:
+                        h3 .wb-card-title:
+                            if sel_auth_type == 'jwt' or sel_auth_type == 'basic':
+                                "Configured Users & Permissions"
+                            if sel_auth_type == 'api_key':
+                                "Configured API Keys & Permissions"
+                            if sel_auth_type == 'oauth2' or sel_auth_type == 'bearer' or sel_auth_type == 'cookie':
+                                "Configured Tokens & Permissions"
+                        span .wb-card-hint "Used by runtime validation and the Try It simulator"
+                    div .wb-table-list:
+                        for e in sel_auth_entries:
+                            div .wb-cred-item:
+                                div .wb-cred-primary:
+                                    span .wb-mono-bold "{e.k}"
+                                    span .wb-cred-arrow "→ {e.v}"
+                                div .wb-cred-badges:
+                                    if e.roles != "":
+                                        span .wb-role-badge "roles: {e.roles}"
+                                    if e.scopes != "":
+                                        span .wb-scope-badge "scopes: {e.scopes}"
+                                button .wb-btn-ghost-danger type=button click="removeAuthEntry(e.k)" "Remove"
+                    div .wb-cred-form:
+                        input .wb-input type=text placeholder="username / key / token" value="{new_cred_a}" data-preserve-draft=true on_input="setNewCredA(this.value)"
+                        input .wb-input type=text placeholder="password / subject" value="{new_cred_b}" data-preserve-draft=true on_input="setNewCredB(this.value)"
+                        input .wb-input type=text placeholder="roles (admin, user)" value="{new_cred_roles}" data-preserve-draft=true on_input="setNewCredRoles(this.value)"
+                        input .wb-input type=text placeholder="scopes (orders:read)" value="{new_cred_scopes}" data-preserve-draft=true on_input="setNewCredScopes(this.value)"
+                        button .wb-btn-primary type=button click="addAuthEntry" "+ Add"

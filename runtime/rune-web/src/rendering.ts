@@ -77,6 +77,18 @@ export function renderNode(
         .map((child: ViewNode) => renderNode(child, locals))
         .join('');
     }
+    for (const branch of conditional.else_branches || []) {
+      if (Boolean(evaluateExpression(branch.condition, buildScope(locals)))) {
+        return (branch.body || [])
+          .map((child: ViewNode) => renderNode(child, locals))
+          .join('');
+      }
+    }
+    if (conditional.else_body && conditional.else_body.length > 0) {
+      return conditional.else_body
+        .map((child: ViewNode) => renderNode(child, locals))
+        .join('');
+    }
     return '';
   }
 

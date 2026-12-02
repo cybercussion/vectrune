@@ -1,0 +1,65 @@
+@Component/ModelToolsPanel
+view:
+    aside .ms-panel .ms-tools-panel aria-label="Primitives and palette":
+        div .ms-section:
+            div .ms-section-head:
+                h2 .ms-panel-title "Add Primitive"
+                span .ms-count "{primitive_count}/256"
+            div .ms-prim-grid:
+                button .ms-prim-btn type=button click="addPrimitive('box')" title="Add integer grid block (blocks:)":
+                    span .ms-prim-icon "▣"
+                    span "Box"
+                button .ms-prim-btn type=button click="addPrimitive('sphere')" title="Add analytic sphere (shapes:)":
+                    span .ms-prim-icon "●"
+                    span "Sphere"
+                button .ms-prim-btn type=button click="addPrimitive('cylinder')" title="Add capped cylinder (shapes:)":
+                    span .ms-prim-icon "▮"
+                    span "Cylinder"
+                button .ms-prim-btn type=button click="addPrimitive('ramp')" title="Add wedge ramp (shapes:)":
+                    span .ms-prim-icon "◢"
+                    span "Ramp"
+
+        div .ms-section:
+            div .ms-section-head:
+                h2 .ms-panel-title "Model Settings"
+            div .ms-setting-row:
+                label .ms-setting-label for=ms-unit-select "Unit scale"
+                select #ms-unit-select .ms-select-sm aria-label="Model unit scale" change="setModelUnit(this.value)":
+                    option value="0.05" selected="{unit == 0.05}" "0.05 (fine)"
+                    option value="0.08" selected="{unit == 0.08}" "0.08"
+                    option value="0.1" selected="{unit == 0.1}" "0.10"
+                    option value="0.125" selected="{unit == 0.125}" "0.125 (default)"
+                    option value="0.2" selected="{unit == 0.2}" "0.20"
+                    option value="0.25" selected="{unit == 0.25}" "0.25"
+                    option value="0.5" selected="{unit == 0.5}" "0.50"
+                    option value="1" selected="{unit == 1}" "1.0 (tile)"
+            div .ms-setting-row:
+                label .ms-setting-label for=ms-shadow-select "Shadow"
+                select #ms-shadow-select .ms-select-sm aria-label="Contact shadow radius" change="setContactShadow(this.value)":
+                    option value="0" selected="{contact_shadow == 0}" "Off"
+                    option value="0.4" selected="{contact_shadow == 0.4}" "0.40"
+                    option value="0.5" selected="{contact_shadow == 0.5}" "0.50"
+                    option value="0.6" selected="{contact_shadow == 0.6}" "0.60"
+                    option value="0.65" selected="{contact_shadow == 0.65}" "0.65"
+                    option value="0.7" selected="{contact_shadow == 0.7}" "0.70"
+                    option value="0.75" selected="{contact_shadow == 0.75}" "0.75"
+                    option value="0.8" selected="{contact_shadow == 0.8}" "0.80"
+                    option value="0.9" selected="{contact_shadow == 0.9}" "0.90"
+                    option value="1.4" selected="{contact_shadow == 1.4}" "1.40"
+
+        div .ms-section .ms-palette-section:
+            div .ms-section-head:
+                h2 .ms-panel-title "Palette · {palette_name}"
+            div .ms-palette-list:
+                for swatch in palette:
+                    div .ms-swatch-row {.active when active_color == swatch.symbol}:
+                        button .ms-swatch-pick type=button click="selectColor(swatch.symbol)" title="Select & paint with '{swatch.symbol}' ({swatch.hex})":
+                            span .ms-swatch-dot style="background: {swatch.hex};"
+                            span .ms-swatch-sym "{swatch.symbol}"
+                            span .ms-swatch-hex "{swatch.hex}"
+                        input .ms-color-input type=color value="{swatch.hex}" aria-label="Color {swatch.symbol}" change="updateColorHex(swatch.symbol, this.value)"
+                        button .ms-glow-btn {.on when swatch.emissive} type=button click="toggleEmissive(swatch.symbol)" aria-pressed="{swatch.emissive}" title="Toggle emissive bloom glow" "✦"
+                        button .ms-del-btn type=button click="deleteColor(swatch.symbol)" title="Remove color" "×"
+            div .ms-add-color-row:
+                input .ms-color-input type=color value="{new_color_hex}" aria-label="New swatch color" change="setNewColorHex(this.value)"
+                button .ms-btn-sm .ms-btn-add-color type=button click="addPaletteColor" "+ Add color"

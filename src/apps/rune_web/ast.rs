@@ -283,10 +283,14 @@ pub enum ViewNode {
         body: Vec<ViewNode>,
     },
 
-    /// A conditional: `if condition: ...`
+    /// A conditional: `if condition: ...` with optional `else if:` / `elif:` / `else:`
     Conditional {
         condition: String,
         body: Vec<ViewNode>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        else_branches: Vec<ViewConditionalBranch>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        else_body: Vec<ViewNode>,
     },
 
     /// A match switch: `match expression: ...`
@@ -361,8 +365,14 @@ pub struct ResponsiveStyleRule {
     pub rules: HashMap<String, HashMap<String, String>>,
 }
 
-/// A logic definition from `@Logic/<name>`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ViewConditionalBranch {
+    pub condition: String,
+    pub body: Vec<ViewNode>,
+}
+
+/// A logic definition from `@Logic/<name>`.
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[allow(dead_code)]
 pub struct LogicDefinition {
     /// Local state variables with initial values
@@ -372,8 +382,16 @@ pub struct LogicDefinition {
     #[serde(default)]
     pub locals: HashMap<String, String>,
 
-    /// Derived values computed from state
+    /// Derived values computed from state (legacy `derive:` block)
     pub derived: HashMap<String, DerivedDefinition>,
+
+    /// Ordered reactive computed expressions (`computed:` block)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub computed: Vec<ComputedDefinition>,
+
+    /// Reactive state watchers (`watch a, b:` blocks)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub watchers: Vec<WatcherDefinition>,
 
     /// Helper functions scoped to this logic block
     pub helpers: HashMap<String, HelperDefinition>,
@@ -384,8 +402,20 @@ pub struct LogicDefinition {
     /// Periodic timer ticker (e.g., "tick 40ms")
     pub timer: Option<String>,
 
-    /// Key bindings mapping key name or code to action name (e.g. "ArrowLeft" -> "moveLeft")
+    /// Key bindings mapping key name or code to action invocation (e.g. "Digit1" -> "setToolMode('select')")
     pub keys: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ComputedDefinition {
+    pub name: String,
+    pub expression: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WatcherDefinition {
+    pub targets: Vec<String>,
+    pub steps: Vec<ActionStep>,
 }
 
 /// A single action handler.
@@ -426,6 +456,8 @@ pub struct DerivedCase {
 pub struct HelperDefinition {
     pub params: Vec<String>,
     pub body: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<ActionStep>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -441,11 +473,21 @@ pub struct ActionMatchCase {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActionConditionalBranch {
+    pub condition: String,
+    pub steps: Vec<ActionStep>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum ActionStep {
     Statement(String),
     Conditional {
         condition: String,
         steps: Vec<ActionStep>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        else_branches: Vec<ActionConditionalBranch>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        else_steps: Vec<ActionStep>,
     },
     ForLoop {
         item_name: String,

@@ -15,6 +15,9 @@ view:
                 h3 "%i18n.LanguageTour.route_title%"
                 p "%i18n.LanguageTour.route_desc%"
             article .tour-card:
+                h3 "%i18n.LanguageTour.auth_title%"
+                p "%i18n.LanguageTour.auth_desc%"
+            article .tour-card:
                 h3 "%i18n.LanguageTour.component_title%"
                 p "%i18n.LanguageTour.component_desc%"
             article .tour-card:
@@ -22,5 +25,4 @@ view:
                 p "%i18n.LanguageTour.builtins_desc%"
         pre:
             code .code-block .language-rune "%i18n.LanguageTour.example_code%"
-        a .content-link href=#app click="navigate('documents')" "%i18n.DocumentSyntax.tour_link%"
-
+        a .content-link href="{i18n.Common.base_path}documents" data-route-link=true click="navigate('documents')" "%i18n.DocumentSyntax.tour_link%"

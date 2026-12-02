@@ -161,9 +161,14 @@ fn prune_node(
             collection: collection.clone(),
             body: body.iter().map(|child| prune_node(child, active_route, bind_var, chunk_base, chunks)).collect(),
         },
-        ViewNode::Conditional { condition, body } => ViewNode::Conditional {
+        ViewNode::Conditional { condition, body, else_branches, else_body } => ViewNode::Conditional {
             condition: condition.clone(),
             body: body.iter().map(|child| prune_node(child, active_route, bind_var, chunk_base, chunks)).collect(),
+            else_branches: else_branches.iter().map(|b| super::ast::ViewConditionalBranch {
+                condition: b.condition.clone(),
+                body: b.body.iter().map(|child| prune_node(child, active_route, bind_var, chunk_base, chunks)).collect(),
+            }).collect(),
+            else_body: else_body.iter().map(|child| prune_node(child, active_route, bind_var, chunk_base, chunks)).collect(),
         },
         ViewNode::ComponentScope { props, body } => ViewNode::ComponentScope {
             props: props.clone(),

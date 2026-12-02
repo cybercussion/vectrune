@@ -1,4 +1,5 @@
 import { compileCoreExpression } from './core_expression';
+import './emulator';
 // ============================================================================
 // Expression evaluation engine
 // ============================================================================
@@ -18,6 +19,7 @@ import { voxelGenerate, voxelMove, voxelTarget, voxelMine, voxelRead, voxelFill,
 import type { Scope } from './types';
 import { nearby, entityGroup } from './pixel3d/entities';
 import { sideLevel } from './pixel3d/sidemap';
+import { executeHelperSteps } from './statement';
 
 const MAX_DEPTH = 64;
 const voxelFunctions: Record<string, (...args: unknown[]) => unknown> = {
@@ -95,7 +97,7 @@ export function resolvePath(expr: string, scope: Scope): unknown {
     const segment = segments[i];
     if (current === null || current === undefined) return undefined;
 
-    if (Array.isArray(current) && segment === 'length') {
+    if ((Array.isArray(current) || typeof current === 'string') && segment === 'length') {
       current = current.length;
     } else if (
       Array.isArray(current) &&
@@ -151,12 +153,36 @@ export function parseHelperCall(
   if (!context) return null;
   const { helperDefinitions } = context;
 
-  const parenMatch = trimmed.match(/^([A-Za-z_][\w.-]*)\((.*)?\)$/);
+  const parenMatch = trimmed.match(/^([A-Za-z_][\w.-]*)\(([\s\S]*)\)$/);
   if (parenMatch && helperDefinitions[callableName(parenMatch[1], 'helper')]) {
-    return {
-      name: callableName(parenMatch[1], 'helper'),
-      args: parenMatch[2] ? splitTopLevel(parenMatch[2], ',') : [],
-    };
+    // Ensure the opening '(' closes at the very end, not e.g. `f(a) + g(b)`.
+    let depth = 0;
+    let inQuote: string | null = null;
+    let singleCall = true;
+    const openIdx = parenMatch[1].length;
+    for (let i = openIdx; i < trimmed.length; i++) {
+      const ch = trimmed[i];
+      if (inQuote) {
+        if (ch === '\\') { i++; continue; }
+        if (ch === inQuote) inQuote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { inQuote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') {
+        depth--;
+        if (depth === 0 && i < trimmed.length - 1) {
+          singleCall = false;
+          break;
+        }
+      }
+    }
+    if (singleCall) {
+      return {
+        name: callableName(parenMatch[1], 'helper'),
+        args: parenMatch[2] ? splitTopLevel(parenMatch[2], ',') : [],
+      };
+    }
   }
 
   const firstSpace = trimmed.indexOf(' ');
@@ -216,18 +242,21 @@ export function callHelper(
   });
 
   const result = inLogicScope(name, helper, undefined, () => {
-  for (const line of helper.body || []) {
-    const trimmed = String(line || '').trim();
-    if (trimmed.startsWith('return ')) {
-      return evaluateExpression(
-        trimmed.slice(7),
-        buildScope(helperLocals),
-        depth,
-      );
+    if (helper.steps && helper.steps.length > 0) {
+      return executeHelperSteps(helper.steps, helperLocals);
     }
-  }
+    for (const line of helper.body || []) {
+      const trimmed = String(line || '').trim();
+      if (trimmed.startsWith('return ')) {
+        return evaluateExpression(
+          trimmed.slice(7),
+          buildScope(helperLocals),
+          depth,
+        );
+      }
+    }
 
-  return undefined;
+    return undefined;
   });
   return helper.scope && ctx().logicOwner !== helper.scope ? readonlyModuleValue(result, helper.scope) : result;
 }

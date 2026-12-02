@@ -9,6 +9,8 @@ pub fn add_single_route(
     description: &str,
     section: &crate::rune_ast::Section,
     components_schemas: &serde_json::Map<String, serde_json::Value>,
+    default_auth: Option<&[String]>,
+    app_has_rate_limit: bool,
 ) {
     let path_item = paths
         .entry(axum_path.to_string())
@@ -26,10 +28,12 @@ pub fn add_single_route(
 
     add_path_parameters(&mut operation, axum_path);
 
-    // Add request body for POST and PUT
-    if method == "post" || method == "put" {
+    // Add request body for POST, PUT, and PATCH
+    if method == "post" || method == "put" || method == "patch" {
         add_expect_request_body(&mut operation, section, components_schemas);
     }
+
+    super::apply_route_security(&mut operation, section, default_auth, app_has_rate_limit);
 
     path_item.insert(method.to_string(), serde_json::Value::Object(operation));
 }

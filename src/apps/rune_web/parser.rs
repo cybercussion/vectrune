@@ -169,6 +169,14 @@ pub fn parse_rune_web_frontend(
                 for (k, v) in logic_def.derived {
                     existing.derived.insert(k, v);
                 }
+                for comp in logic_def.computed {
+                    if let Some(pos) = existing.computed.iter().position(|c| c.name == comp.name) {
+                        existing.computed[pos] = comp;
+                    } else {
+                        existing.computed.push(comp);
+                    }
+                }
+                existing.watchers.extend(logic_def.watchers);
                 for (k, v) in logic_def.helpers {
                     existing.helpers.insert(k, v);
                 }
@@ -234,15 +242,7 @@ pub fn parse_rune_web_frontend(
             name
         });
 
-        let logic = logic_definitions.entry(logic_name).or_insert_with(|| LogicDefinition {
-            state: HashMap::new(),
-            locals: HashMap::new(),
-            derived: HashMap::new(),
-            helpers: HashMap::new(),
-            actions: HashMap::new(),
-            timer: None,
-            keys: HashMap::new(),
-        });
+        let logic = logic_definitions.entry(logic_name).or_insert_with(LogicDefinition::default);
 
         for (k, v) in &page_def.state {
             logic.state.insert(k.clone(), v.clone());
@@ -1179,10 +1179,35 @@ fn expand_component_refs_in_node(
                 body: expanded_body,
             })
         }
-        ViewNode::Conditional { condition, body } => {
+        ViewNode::Conditional { condition, body, else_branches, else_body } => {
             let mut expanded_body = Vec::new();
             for child in body {
                 expanded_body.push(expand_component_refs_in_node(
+                    child,
+                    component_definitions,
+                    resolved_components,
+                    stack,
+                )?);
+            }
+            let mut expanded_branches = Vec::new();
+            for branch in else_branches {
+                let mut b_body = Vec::new();
+                for child in &branch.body {
+                    b_body.push(expand_component_refs_in_node(
+                        child,
+                        component_definitions,
+                        resolved_components,
+                        stack,
+                    )?);
+                }
+                expanded_branches.push(ViewConditionalBranch {
+                    condition: branch.condition.clone(),
+                    body: b_body,
+                });
+            }
+            let mut expanded_else = Vec::new();
+            for child in else_body {
+                expanded_else.push(expand_component_refs_in_node(
                     child,
                     component_definitions,
                     resolved_components,
@@ -1193,6 +1218,8 @@ fn expand_component_refs_in_node(
             Ok(ViewNode::Conditional {
                 condition: condition.clone(),
                 body: expanded_body,
+                else_branches: expanded_branches,
+                else_body: expanded_else,
             })
         }
         ViewNode::Match { expression, cases } => {
@@ -1340,8 +1367,30 @@ fn extract_view_nodes_from(items: &[Value], start: usize, bindings: &HashMap<Str
                 i += 1;
             }
             Value::Map(map) => {
-                // Process each key-value pair in the map
+                // Process each key-value pair in the map, attaching `else if:`/`elif:`/`else:`
+                // directly onto an immediately preceding ViewNode::Conditional.
                 for (key, values) in map {
+                    let trimmed_k = key.trim();
+                    if let Some(cond) = trimmed_k
+                        .strip_prefix("else if ")
+                        .or_else(|| trimmed_k.strip_prefix("elif "))
+                    {
+                        if let Some(ViewNode::Conditional { else_branches, .. }) = nodes.last_mut() {
+                            let body = extract_view_content(values, bindings)?;
+                            else_branches.push(ViewConditionalBranch {
+                                condition: cond.trim().to_string(),
+                                body,
+                            });
+                            continue;
+                        }
+                    }
+                    if trimmed_k == "else" {
+                        if let Some(ViewNode::Conditional { else_body, .. }) = nodes.last_mut() {
+                            let body = extract_view_content(values, bindings)?;
+                            else_body.extend(body);
+                            continue;
+                        }
+                    }
                     nodes.push(parse_view_element_or_control(key, values, bindings)?);
                 }
                 i += 1;
@@ -1756,7 +1805,12 @@ fn parse_conditional_structure(sig: &str, values: &Value, bindings: &HashMap<Str
     let condition = rest.trim().to_string();
     let body = extract_view_content(values, bindings)?;
 
-    Ok(ViewNode::Conditional { condition, body })
+    Ok(ViewNode::Conditional {
+        condition,
+        body,
+        else_branches: Vec::new(),
+        else_body: Vec::new(),
+    })
 }
 
 /// Parse a match structure: "match expression"
@@ -2050,6 +2104,42 @@ pub(crate) fn parse_logic_section(section: &crate::rune_ast::Section) -> Result<
         }
     }
 
+    // Parse computed properties from the "computed:" series
+    let mut computed = Vec::new();
+    if let Some(comp_items) = section.series.get("computed") {
+        for item in comp_items {
+            if let Value::String(s) = item {
+                let trimmed = s.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') {
+                    continue;
+                }
+                if let Some((key, expr)) = parse_kv_string(trimmed) {
+                    if let Some(pos) = computed.iter().position(|c: &ComputedDefinition| c.name == key) {
+                        computed[pos] = ComputedDefinition { name: key, expression: expr };
+                    } else {
+                        computed.push(ComputedDefinition { name: key, expression: expr });
+                    }
+                }
+            }
+        }
+    }
+
+    // Parse reactive watchers from "watch <key1>, <key2>" series
+    let mut watchers = Vec::new();
+    for (series_key, watch_items) in &section.series {
+        if let Some(rest) = series_key.strip_prefix("watch ") {
+            let targets: Vec<String> = rest
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            if !targets.is_empty() {
+                let steps = parse_action_steps(watch_items)?;
+                watchers.push(WatcherDefinition { targets, steps });
+            }
+        }
+    }
+
     // Parse helper functions from "func <name>(...)" series
     for (series_key, helper_items) in &section.series {
         if series_key.starts_with("func ") {
@@ -2061,8 +2151,9 @@ pub(crate) fn parse_logic_section(section: &crate::rune_ast::Section) -> Result<
                         _ => None,
                     })
                     .collect();
+                let steps = parse_action_steps(helper_items)?;
 
-                helpers.insert(helper_name, HelperDefinition { params, body, ..Default::default() });
+                helpers.insert(helper_name, HelperDefinition { params, body, steps, ..Default::default() });
             }
         }
     }
@@ -2125,6 +2216,8 @@ pub(crate) fn parse_logic_section(section: &crate::rune_ast::Section) -> Result<
         state,
         locals,
         derived,
+        computed,
+        watchers,
         helpers,
         actions,
         timer,
@@ -2190,7 +2283,38 @@ fn parse_action_steps(items: &[Value]) -> Result<Vec<ActionStep>, ParseError> {
                         steps.push(ActionStep::Conditional {
                             condition: condition.to_string(),
                             steps: nested_steps,
+                            else_branches: Vec::new(),
+                            else_steps: Vec::new(),
                         });
+                    } else if let Some(cond) = trimmed
+                        .strip_prefix("else if ")
+                        .or_else(|| trimmed.strip_prefix("elif "))
+                    {
+                        let nested_steps = match value {
+                            Value::List(nested) => parse_action_steps(nested)?,
+                            _ => Vec::new(),
+                        };
+                        if let Some(ActionStep::Conditional { else_branches, .. }) = steps.last_mut() {
+                            else_branches.push(ActionConditionalBranch {
+                                condition: cond.trim().to_string(),
+                                steps: nested_steps,
+                            });
+                        } else {
+                            steps.push(ActionStep::Conditional {
+                                condition: cond.trim().to_string(),
+                                steps: nested_steps,
+                                else_branches: Vec::new(),
+                                else_steps: Vec::new(),
+                            });
+                        }
+                    } else if trimmed == "else" {
+                        let nested_steps = match value {
+                            Value::List(nested) => parse_action_steps(nested)?,
+                            _ => Vec::new(),
+                        };
+                        if let Some(ActionStep::Conditional { else_steps, .. }) = steps.last_mut() {
+                            else_steps.extend(nested_steps);
+                        }
                     } else if trimmed.starts_with("match ") || trimmed.starts_with("switch ") {
                         let expr = if let Some(e) = trimmed.strip_prefix("match ") {
                             e.trim()
@@ -2243,6 +2367,8 @@ fn parse_action_steps(items: &[Value]) -> Result<Vec<ActionStep>, ParseError> {
                         steps.push(ActionStep::Conditional {
                             condition: condition.to_string(),
                             steps: nested_steps,
+                            else_branches: Vec::new(),
+                            else_steps: Vec::new(),
                         });
                     }
 

@@ -1,0 +1,439 @@
+@Logic/api_studio
+
+func make_resolver(id, kind, name, return_type, args, roles, scopes, steps):
+    return {"id": id, "kind": kind, "name": name, "return_type": return_type, "args": args, "roles": roles, "scopes": scopes, "steps": steps}
+
+func build_graphql_preset(key):
+    match key:
+        "starter_graphql":
+            local s1 = make_schema(1, "Greeting", [{"name": "message", "type": "string"}, {"name": "target", "type": "string"}])
+            local g1 = make_resolver(1, "query", "hello", "Greeting", [{"name": "name", "type": "string"}], "", "", "return { message: \"Hello from Vectrune GraphQL\", target: name }")
+            return {"api_protocol": "graphql", "project_id": "starter_graphql", "app_name": "StarterGraphQL", "app_version": "1.0.0", "app_port": 4000, "swagger_enabled": false, "cors_mode": "all", "cors_origins": "", "default_auth": "none", "rate_limit_enabled": false, "rate_limit_requests": 60, "rate_limit_window": 60, "rate_limit_key": "ip", "auth_schemes": [], "schemas": [s1], "routes": [], "resolvers": [g1], "memory_collections": []}
+
+        else:
+            local a1 = make_auth_scheme(1, "JWTAuth", "jwt", {"algorithm": "HS256", "secret": "books-graphql-secret-change-me", "issuer": "books.vectrune.dev", "audience": "books-graphql", "leeway": 60, "expiration": 3600, "token_endpoint": "/auth/token", "entries": [{"k": "alice", "v": "alice-pass", "roles": "admin", "scopes": "books:read, books:write"}, {"k": "bob", "v": "bob-pass", "roles": "viewer", "scopes": "books:read"}]})
+            local s1 = make_schema(1, "Book", [{"name": "id", "type": "number"}, {"name": "title", "type": "string"}, {"name": "author", "type": "string"}, {"name": "owner", "type": "string"}])
+            local g1 = make_resolver(1, "query", "books", "Book", [], "", "books:read", "books = memory.get \"books\"\nreturn books")
+            local g2 = make_resolver(2, "query", "book", "Book", [{"name": "id", "type": "number"}], "", "books:read", "books = memory.get \"books\"\nbook = books.find it.id == id\nreturn book")
+            local g3 = make_resolver(3, "mutation", "addBook", "Book", [{"name": "title", "type": "string"}, {"name": "author", "type": "string"}], "admin", "books:write", "books = memory.get \"books\"\nnew_id = books.max it.id + 1\nnew_book = { id: new_id, title: title, author: author, owner: auth.sub }\nmemory.append \"books\" new_book\nreturn new_book")
+            local mem = [{"name": "books", "records": [{"id": 1, "title": "The Rust Programming Language", "author": "Steve Klabnik", "owner": "alice"}, {"id": 2, "title": "Vectrune in Action", "author": "Dave Thomas", "owner": "alice"}]}]
+            return {"api_protocol": "graphql", "project_id": "book_graphql", "app_name": "BookCatalogGraphQL", "app_version": "1.0.0", "app_port": 4000, "swagger_enabled": false, "cors_mode": "all", "cors_origins": "", "default_auth": "JWTAuth", "rate_limit_enabled": true, "rate_limit_requests": 4, "rate_limit_window": 60, "rate_limit_key": "auth", "auth_schemes": [a1], "schemas": [s1], "routes": [], "resolvers": [g1, g2, g3], "memory_collections": mem}
+
+func gql_scalar_name(rune_type):
+    match (rune_type ?? "string").toLowerCase():
+        "number":
+            return "Float!"
+        "bool", "boolean":
+            return "Boolean!"
+        "string":
+            return "String!"
+        else:
+            return (rune_type ?? "String") + "!"
+
+func resolver_sdl_return(r):
+    local rtype = (r.return_type ?? "").trim()
+    if rtype == "" or rtype == "JSON":
+        return "JSON"
+    if r.kind == "query" and r.name.endsWith("s"):
+        return "[" + rtype + "!]!"
+    return rtype + "!"
+
+func build_resolver_rows(res_list, sel_id):
+    local out = []
+    for r in res_list:
+        local is_sel = r.id == sel_id
+        local badge = r.kind == "mutation" ? "MUTATION" : "QUERY"
+        local cls = r.kind == "mutation" ? "method-patch" : "method-get"
+        local lock = ((r.roles ?? "").trim() != "" or (r.scopes ?? "").trim() != "") ? ("RBAC") : "App auth"
+        local ret = resolver_sdl_return(r)
+        out.push({"id": r.id, "kind": r.kind, "badge": badge, "cls": cls, "name": r.name, "ret": ret, "lock": lock, "selected": is_sel})
+    return out
+
+func format_graphql_sdl(schema_list, res_list):
+    local out = ["scalar JSON", ""]
+    for s in schema_list:
+        local sname = sanitize_ident(s.name, "Record")
+        out.push("type " + sname + " {")
+        for f in (s.fields ?? []):
+            local fname = sanitize_ident(f.name, "field")
+            local ft = gql_scalar_name(f.type)
+            out.push("  " + fname + ": " + ft)
+        out.push("}")
+        out.push("")
+    local queries = res_list.filter(r => r.kind == "query")
+    out.push("type Query {")
+    out.push("  health: String!")
+    for q in queries:
+        local arg_parts = []
+        for a in (q.args ?? []):
+            local at = gql_scalar_name(a.type)
+            arg_parts.push(a.name + ": " + at)
+        local sig = q.name + (arg_parts.length > 0 ? ("(" + arg_parts.join(", ") + ")") : "")
+        local ret = resolver_sdl_return(q)
+        out.push("  " + sig + ": " + ret)
+    out.push("}")
+    local muts = res_list.filter(r => r.kind == "mutation")
+    if muts.length > 0:
+        out.push("")
+        out.push("type Mutation {")
+        for m in muts:
+            local arg_parts = []
+            for a in (m.args ?? []):
+                local at = gql_scalar_name(a.type)
+                arg_parts.push(a.name + ": " + at)
+            local sig = m.name + (arg_parts.length > 0 ? ("(" + arg_parts.join(", ") + ")") : "")
+            local ret = resolver_sdl_return(m)
+            out.push("  " + sig + ": " + ret)
+        out.push("}")
+    return out.join("\n").trim() + "\n"
+
+func format_graphql_rune(app_name, app_version, app_port, cors_mode, cors_origins, default_auth, rl_enabled, rl_req, rl_win, rl_key, auth_list, schema_list, res_list, mem_list):
+    local out = ["#!RUNE", "# Generated by Rune API Studio (GraphQL)", ""]
+    local safe_app = sanitize_ident(app_name, "MyGraphQLAPI")
+    out.push("@App")
+    out.push("name = " + safe_app)
+    out.push("version = " + ((app_version ?? "").trim() != "" ? app_version.trim() : "1.0.0"))
+    out.push("type = GraphQL")
+    out.push("port = " + clamp(round(to_number(app_port, 4000)), 1, 65535))
+    if cors_mode == "all":
+        out.push("cors = true")
+    else if cors_mode == "origins":
+        local origins = split_csv(cors_origins)
+        if origins.length > 0:
+            out.push("cors = " + json.stringify(origins))
+    if (default_auth ?? "") != "" and default_auth != "none":
+        out.push("default_auth = " + default_auth)
+    if rl_enabled:
+        local rl_obj = {"requests": clamp(round(to_number(rl_req, 60)), 1, 100000), "window": clamp(round(to_number(rl_win, 60)), 1, 86400), "key": (rl_key ?? "ip")}
+        out.push("rate_limit = " + json.stringify(rl_obj))
+    out.push("")
+
+    for a in auth_list:
+        local aname = sanitize_ident(a.name, "AuthScheme")
+        out.push("@Authentication/" + aname)
+        out.push("type = " + a.type)
+        match a.type:
+            "jwt":
+                out.push("algorithm = " + (a.algorithm != "" ? a.algorithm : "HS256"))
+                if (a.secret ?? "") != "":
+                    out.push("secret = \"" + a.secret + "\"")
+                if (a.issuer ?? "") != "":
+                    out.push("issuer = \"" + a.issuer + "\"")
+                if (a.audience ?? "") != "":
+                    out.push("audience = \"" + a.audience + "\"")
+                if to_number(a.expiration, 3600) > 0:
+                    out.push("expiration = " + round(to_number(a.expiration, 3600)))
+                if (a.token_endpoint ?? "") != "":
+                    out.push("token_endpoint = \"" + a.token_endpoint + "\"")
+                local entries = a.entries ?? []
+                if entries.length > 0:
+                    out.push("users:")
+                    for e in entries:
+                        local rlist = split_csv(e.roles)
+                        local slist = split_csv(e.scopes)
+                        local row = {"username": e.k, "password": e.v, "roles": rlist, "scopes": slist}
+                        out.push("    " + json.stringify(row))
+            "oauth2":
+                if (a.introspection_url ?? "") != "":
+                    out.push("introspection_url = \"" + a.introspection_url + "\"")
+                if (a.issuer ?? "") != "":
+                    out.push("issuer = \"" + a.issuer + "\"")
+                local entries = a.entries ?? []
+                if entries.length > 0:
+                    out.push("tokens:")
+                    for e in entries:
+                        local rlist = split_csv(e.roles)
+                        local slist = split_csv(e.scopes)
+                        local row = {"token": e.k, "sub": e.v, "roles": rlist, "scopes": slist}
+                        out.push("    " + json.stringify(row))
+            "api_key":
+                out.push("header = \"" + ((a.header ?? "") != "" ? a.header : "X-API-Key") + "\"")
+                local entries = a.entries ?? []
+                if entries.length > 0:
+                    out.push("keys:")
+                    for e in entries:
+                        local rlist = split_csv(e.roles)
+                        local slist = split_csv(e.scopes)
+                        local row = {"key": e.k, "sub": e.v, "roles": rlist, "scopes": slist}
+                        out.push("    " + json.stringify(row))
+            "basic":
+                out.push("realm = \"" + ((a.realm ?? "") != "" ? a.realm : "Vectrune API") + "\"")
+                local entries = a.entries ?? []
+                if entries.length > 0:
+                    out.push("users:")
+                    for e in entries:
+                        local rlist = split_csv(e.roles)
+                        local slist = split_csv(e.scopes)
+                        local row = {"username": e.k, "password": e.v, "roles": rlist, "scopes": slist}
+                        out.push("    " + json.stringify(row))
+            "bearer", "cookie":
+                if a.type == "cookie":
+                    out.push("cookie_name = \"" + ((a.cookie_name ?? "") != "" ? a.cookie_name : "vectrune_session") + "\"")
+                    if (a.secret ?? "") != "":
+                        out.push("secret = \"" + a.secret + "\"")
+                local entries = a.entries ?? []
+                if entries.length > 0:
+                    out.push("tokens:")
+                    for e in entries:
+                        local rlist = split_csv(e.roles)
+                        local slist = split_csv(e.scopes)
+                        local row = {"token": e.k, "sub": e.v, "roles": rlist, "scopes": slist}
+                        out.push("    " + json.stringify(row))
+            "hmac":
+                out.push("header = \"" + ((a.header ?? "") != "" ? a.header : "X-Webhook-Signature") + "\"")
+                out.push("secret = \"" + (a.secret ?? "webhook-secret") + "\"")
+        out.push("")
+
+    for s in schema_list:
+        local sname = sanitize_ident(s.name, "Record")
+        out.push("@Schema/" + sname)
+        for f in (s.fields ?? []):
+            local fname = sanitize_ident(f.name, "field")
+            out.push(fname + " = " + (f.type ?? "string"))
+        out.push("")
+
+    for r in res_list:
+        local kind_hdr = r.kind == "mutation" ? "Mutation" : "Query"
+        local rtype = (r.return_type ?? "").trim()
+        local hdr = "@GraphQL/" + kind_hdr
+        if rtype != "" and rtype != "JSON" and !(r.kind == "query" and r.name.endsWith("s")):
+            hdr = hdr + "/" + rtype
+        out.push(hdr)
+        local rroles = split_csv(r.roles)
+        if rroles.length > 0:
+            out.push("roles = " + json.stringify(rroles))
+        local rscopes = split_csv(r.scopes)
+        if rscopes.length > 0:
+            out.push("scopes = " + json.stringify(rscopes))
+        local arg_parts = []
+        for a in (r.args ?? []):
+            arg_parts.push(a.name + ": " + (a.type ?? "string"))
+        local sig = sanitize_ident(r.name, "field") + (arg_parts.length > 0 ? ("(" + arg_parts.join(", ") + ")") : "")
+        out.push(sig + ":")
+        local raw_steps = (r.steps ?? "").trim()
+        if raw_steps == "":
+            out.push("    return {}")
+        else:
+            for line in raw_steps.split("\n"):
+                if line.trim() != "":
+                    out.push("    " + line.trim())
+        out.push("")
+
+    for m in (mem_list ?? []):
+        out.push("@Memory/" + sanitize_ident(m.name, "items"))
+        for rec in (m.records ?? []):
+            local rec_keys = keys(rec)
+            local first = true
+            for k in rec_keys:
+                local v = rec[k]
+                local v_str = v.split != null ? json.stringify(v) : ("" + v)
+                out.push((first ? "+ " : "  ") + k + " = " + v_str)
+                first = false
+        out.push("")
+
+    return out.join("\n").trim() + "\n"
+
+func format_graphql_tests(app_name, default_auth, res_list):
+    local safe_app = sanitize_ident(app_name, "GraphQLApi")
+    local out = ["#!RUNE", "# Auto-generated native GraphQL tests — run with: vectrune test", ""]
+    local has_auth = (default_auth ?? "") != "" and default_auth != "none"
+    if has_auth:
+        out.push("@Test/" + safe_app + "/RejectsUnauthGraphQL")
+        out.push("run:")
+        out.push("    req = { method: \"POST\", path: \"/graphql\", body: \"{\\\"query\\\":\\\"{ health }\\\"}\" }")
+        out.push("    res = test-request req")
+        out.push("    assert res.status == 401")
+    else:
+        out.push("@Test/" + safe_app + "/HealthQuery")
+        out.push("run:")
+        out.push("    req = { method: \"POST\", path: \"/graphql\", body: \"{\\\"query\\\":\\\"{ health }\\\"}\" }")
+        out.push("    res = test-request req")
+        out.push("    assert res.status == 200")
+        out.push("    assert res.text contains \"OK\"")
+    return out.join("\n").trim() + "\n"
+
+func build_sample_gql_operation(resolver, schema_list):
+    if resolver == null:
+        return {"query": "query {\n  health\n}", "variables": "{}"}
+    local op_kind = resolver.kind == "mutation" ? "mutation" : "query"
+    local op_name = resolver.name.slice(0, 1).toUpperCase() + resolver.name.slice(1)
+    local var_defs = []
+    local call_args = []
+    local vars_obj = {}
+    for a in (resolver.args ?? []):
+        local gql_t = gql_scalar_name(a.type)
+        var_defs.push("$" + a.name + ": " + gql_t)
+        call_args.push(a.name + ": $" + a.name)
+        match (a.type ?? "string").toLowerCase():
+            "number":
+                vars_obj[a.name] = 1
+            "bool":
+                vars_obj[a.name] = true
+            else:
+                if a.name == "name":
+                    vars_obj[a.name] = "World"
+                else if a.name == "title":
+                    vars_obj[a.name] = "New Book"
+                else if a.name == "author":
+                    vars_obj[a.name] = "Ada Lovelace"
+                else:
+                    vars_obj[a.name] = "sample"
+
+    local sel_fields = []
+    local matched_schema = schema_list.find(s => s.name == resolver.return_type)
+    if matched_schema != null:
+        for f in (matched_schema.fields ?? []):
+            sel_fields.push(f.name)
+
+    local header_args = var_defs.length > 0 ? ("(" + var_defs.join(", ") + ")") : ""
+    local field_args = call_args.length > 0 ? ("(" + call_args.join(", ") + ")") : ""
+    local body_sel = sel_fields.length > 0 ? (" {\n    " + sel_fields.join("\n    ") + "\n  }") : ""
+    local q_str = op_kind + " " + op_name + header_args + " {\n  " + resolver.name + field_args + body_sel + "\n}"
+    return {"query": q_str, "variables": json.stringify(vars_obj, null, 2)}
+
+action setApiProtocol(proto):
+    if proto == api_protocol:
+        stop
+    if proto == "graphql":
+        call selectPreset "book_graphql"
+    else:
+        call selectPreset "secure_orders"
+
+action selectResolver(id):
+    selected_resolver_id = to_number(id, selected_resolver_id)
+    active_section = "route"
+
+action addResolver(kind):
+    call pushApiUndo
+    local id = next_id
+    next_id += 1
+    local k = kind == "mutation" ? "mutation" : "query"
+    local rname = k == "mutation" ? ("createItem" + id) : ("item" + id)
+    local rtype = schemas.length > 0 ? schemas[0].name : "JSON"
+    local created = make_resolver(id, k, rname, rtype, [], "", "", "return { caller: auth.sub, ok: true }")
+    local next_list = deep_clone(resolvers)
+    next_list.push(created)
+    resolvers = next_list
+    selected_resolver_id = id
+    active_section = "route"
+    status_message = "Added GraphQL " + k + ": " + rname
+
+action deleteSelectedResolver:
+    if selected_resolver == null:
+        stop
+    call pushApiUndo
+    resolvers = resolvers.filter(r => r.id != selected_resolver_id)
+    selected_resolver_id = resolvers.length > 0 ? resolvers[0].id : 0
+    status_message = "Deleted GraphQL resolver."
+
+action updateResolverField(pair):
+    local field = pair[0]
+    local val = pair[1]
+    local next_list = deep_clone(resolvers)
+    for r in next_list:
+        if r.id == selected_resolver_id:
+            if field == "name":
+                r.name = sanitize_ident(val, r.name)
+            else:
+                r[field] = val
+    resolvers = next_list
+
+action setNewArgName(val):
+    new_arg_name = val
+
+action setNewArgType(val):
+    new_arg_type = val
+
+action addResolverArg:
+    if selected_resolver == null:
+        stop
+    local aname = sanitize_ident(new_arg_name, "")
+    if aname == "":
+        status_message = "Enter an argument name first."
+        stop
+    call pushApiUndo
+    local next_list = deep_clone(resolvers)
+    for r in next_list:
+        if r.id == selected_resolver_id:
+            local args = r.args ?? []
+            args.push({"name": aname, "type": new_arg_type})
+            r.args = args
+    resolvers = next_list
+    new_arg_name = ""
+    status_message = "Added argument " + aname
+
+action removeResolverArg(aname):
+    if selected_resolver == null:
+        stop
+    call pushApiUndo
+    local next_list = deep_clone(resolvers)
+    for r in next_list:
+        if r.id == selected_resolver_id:
+            r.args = (r.args ?? []).filter(a => a.name != aname)
+    resolvers = next_list
+
+action applyResolverSnippet(kind):
+    local snippet = "return { ok: true }"
+    match kind:
+        "mem_list":
+            snippet = "items = memory.get \"books\"\nreturn items"
+        "mem_find":
+            snippet = "items = memory.get \"books\"\nfound = items.find it.id == id\nreturn found"
+        "auth_echo":
+            snippet = "return { caller: auth.sub, scheme: auth.scheme, roles: auth.roles }"
+    call updateResolverField ["steps", snippet]
+    status_message = "Applied resolver snippet."
+
+func build_sim_gql_arg_rows(resolver, vars_str):
+    local out = []
+    if resolver == null:
+        return out
+    local parsed = json.try_parse(vars_str)
+    if parsed == null:
+        parsed = {}
+    for a in (resolver.args ?? []):
+        local existing = parsed[a.name]
+        local val_str = existing != null ? ("" + existing) : ""
+        out.push({"name": a.name, "type": (a.type ?? "string"), "value": val_str})
+    return out
+
+action selectSimResolver(id):
+    sim_resolver_id = to_number(id, sim_resolver_id)
+    local res = resolvers.find(r => r.id == sim_resolver_id)
+    local sample = build_sample_gql_operation(res, schemas)
+    sim_gql_query = sample.query
+    sim_gql_vars = sample.variables
+
+action openResolverInSimulator(id):
+    call selectSimResolver id
+    active_section = "simulator"
+    call runSimRequest
+
+action setSimGqlQuery(val):
+    sim_gql_query = val
+
+action setSimGqlVars(val):
+    sim_gql_vars = val
+
+action setSimGqlArg(aname, atype, val):
+    local parsed = json.try_parse(sim_gql_vars)
+    if parsed == null:
+        parsed = {}
+    local t = (atype ?? "string").toLowerCase()
+    if t == "number":
+        parsed[aname] = to_number(val, 0)
+    else if t == "bool" or t == "boolean":
+        parsed[aname] = (val == "true" or val == true)
+    else:
+        parsed[aname] = "" + val
+    sim_gql_vars = json.stringify(parsed, null, 2)
+
+action copyGraphqlSdl:
+    clipboard.copy(exported_sdl)
+    status_message = "Copied GraphQL SDL schema to clipboard."
+
+action downloadGraphqlSdl:
+    local safe_name = sanitize_ident(app_name, "schema")
+    local fname = safe_name.toLowerCase() + ".graphql"
+    download(fname, exported_sdl)
+    status_message = "Downloaded " + fname

@@ -74,6 +74,10 @@ impl JsCodegen {
         }
         let derived_json = serde_json::to_string(&normalized_derived)
             .unwrap_or_else(|_| "{}".to_string());
+        let computed_json = serde_json::to_string(&self.logic.computed)
+            .unwrap_or_else(|_| "[]".to_string());
+        let watchers_json = serde_json::to_string(&self.logic.watchers)
+            .unwrap_or_else(|_| "[]".to_string());
 
         let helper_json = serde_json::to_string(&self.logic.helpers)
             .unwrap_or_else(|_| "{}".to_string());
@@ -116,6 +120,8 @@ impl JsCodegen {
 __RuneWeb.boot({{
   pageTree: {page_json},
   derivedDefinitions: {derived_json},
+  computedDefinitions: {computed_json},
+  watcherDefinitions: {watchers_json},
   helperDefinitions: {helper_json},
   actionDefinitions: {actions_json},
   i18nData: {i18n_json},
@@ -810,6 +816,7 @@ mod tests {
             )]),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let page = ViewNode::Element {
             tag: "main".to_string(),
@@ -849,6 +856,7 @@ mod tests {
             actions: HashMap::new(),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let gen = JsCodegen::new(ViewNode::Text("hi".to_string()), logic, "{}".to_string(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         assert_eq!(gen.parse_value("\"hello\""), serde_json::Value::String("hello".to_string()));
@@ -867,6 +875,7 @@ mod tests {
             actions: HashMap::new(),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let gen = JsCodegen::new(ViewNode::Text("hi".to_string()), logic, "{}".to_string(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         
@@ -919,7 +928,7 @@ mod tests {
 
     #[test]
     fn portable_object_fixtures_match_initial_state_compilation() {
-        let logic = LogicDefinition { state: HashMap::new(), locals: HashMap::new(), derived: HashMap::new(), helpers: HashMap::new(), actions: HashMap::new(), timer: None, keys: HashMap::new() };
+        let logic = LogicDefinition::default();
         let gen = JsCodegen::new(ViewNode::Text("".into()), logic, "{}".into(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         let fixtures: serde_json::Value = serde_json::from_str(include_str!("../../../tests/conformance/objects.json")).unwrap();
         for fixture in fixtures.as_array().unwrap() {
@@ -940,7 +949,7 @@ mod tests {
                 ("profile".into(), "{ name, score }".into()),
                 ("actors".into(), "[batch with { y: 20 }]".into()),
             ]),
-            derived: HashMap::new(), helpers: HashMap::new(), actions: HashMap::new(), timer: None, keys: HashMap::new(),
+            derived: HashMap::new(), helpers: HashMap::new(), actions: HashMap::new(), timer: None, keys: HashMap::new(), ..Default::default()
         };
         let gen = JsCodegen::new(ViewNode::Text("".into()), logic, "{}".into(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         let state: serde_json::Value = serde_json::from_str(&gen.generate_state_json()).unwrap();
@@ -970,6 +979,7 @@ mod tests {
             actions: HashMap::new(),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let gen = JsCodegen::new(ViewNode::Text("hi".to_string()), logic, "{}".to_string(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         let state_json_str = gen.generate_state_json();
@@ -1020,6 +1030,7 @@ mod tests {
             actions: HashMap::new(),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let source = "</script><p>source code</p>";
         let generator = JsCodegen::new(ViewNode::Text(source.into()), logic, "{}".into(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
@@ -1043,6 +1054,7 @@ mod tests {
             actions: HashMap::new(),
             timer: None,
             keys: HashMap::new(),
+            ..Default::default()
         };
         let generator = JsCodegen::new(ViewNode::Text("test".into()), logic, "{}".into(), None, HashMap::new(), None, None, None, HashMap::new(), HashMap::new());
         let generated = generator.generate();

@@ -20,4 +20,5 @@ view:
                     span .hero-code-heading .hero-code-route "@Route/GET /health"
                     span "run:"
                     span .hero-code-indent "respond 200 \"OK\""
-
+            div .hero-preview-footer:
+                a .hero-preview-link href="{i18n.Common.base_path}api-studio" data-route-link=true click="openApiStudio('hello_world')" "%i18n.Hero.preview_cta%"

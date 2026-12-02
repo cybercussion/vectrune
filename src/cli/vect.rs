@@ -1,4 +1,4 @@
-use crate::execution::{run_program_with_io as run_exec_program_with_io, ExecBranch, ExecProgram, ExecStmt};
+use crate::execution::{run_program_with_io as run_exec_program_with_io, ExecBranch, ExecMatchCase, ExecProgram, ExecStmt};
 use crate::builtins::is_builtin;
 use anyhow::{anyhow, bail, Context as AnyhowContext, Result};
 use std::fs;
@@ -22,6 +22,11 @@ pub enum VectStmt {
         branches: Vec<VectBranch>,
         else_body: Vec<VectStmt>,
     },
+    Match {
+        line_no: usize,
+        expression: String,
+        cases: Vec<VectMatchCase>,
+    },
     /// `while <cond>:` loop.
     While {
         line_no: usize,
@@ -43,6 +48,12 @@ pub enum VectStmt {
 #[derive(Debug, Clone, PartialEq)]
 pub struct VectBranch {
     pub condition: String,
+    pub body: Vec<VectStmt>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VectMatchCase {
+    pub pattern: String,
     pub body: Vec<VectStmt>,
 }
 
@@ -151,6 +162,21 @@ fn lower_stmt(stmt: &VectStmt) -> ExecStmt {
                 .collect(),
             else_body: lower_block(else_body),
         },
+        VectStmt::Match {
+            line_no,
+            expression,
+            cases,
+        } => ExecStmt::Match {
+            line_no: *line_no,
+            expression: expression.clone(),
+            cases: cases
+                .iter()
+                .map(|c| ExecMatchCase {
+                    pattern: c.pattern.clone(),
+                    body: lower_block(&c.body),
+                })
+                .collect(),
+        },
         VectStmt::While { line_no, condition, body } => ExecStmt::While {
             line_no: *line_no,
             condition: condition.clone(),
@@ -236,7 +262,11 @@ fn parse_block(
                 line.content
             );
         }
-        if stop_on_else && (line.content.starts_with("else if ") || line.content == "else:") {
+        if stop_on_else
+            && (line.content.starts_with("else if ")
+                || line.content.starts_with("elif ")
+                || line.content == "else:")
+        {
             break;
         }
 
@@ -299,6 +329,11 @@ fn parse_block(
         }
         if line.content.starts_with("if ") {
             let stmt = parse_if_chain(lines, index, base_indent)?;
+            statements.push(stmt);
+            continue;
+        }
+        if line.content.starts_with("match ") {
+            let stmt = parse_match(lines, index, base_indent)?;
             statements.push(stmt);
             continue;
         }
@@ -391,6 +426,11 @@ fn parse_if_chain(lines: &[SourceLine], index: &mut usize, base_indent: usize) -
             branches.push(VectBranch { condition, body });
             continue;
         }
+        if line.content.starts_with("elif ") {
+            let (condition, body) = parse_if_or_else_if_branch(lines, index, base_indent, "elif ")?;
+            branches.push(VectBranch { condition, body });
+            continue;
+        }
         if line.content == "else:" {
             *index += 1;
             else_body = parse_expected_indented_block(lines, index, base_indent, true, line.line_no)?;
@@ -403,6 +443,49 @@ fn parse_if_chain(lines: &[SourceLine], index: &mut usize, base_indent: usize) -
         line_no: first.line_no,
         branches,
         else_body,
+    })
+}
+
+fn parse_match(lines: &[SourceLine], index: &mut usize, base_indent: usize) -> Result<VectStmt> {
+    let first = &lines[*index];
+    let expression = first
+        .content
+        .strip_prefix("match ")
+        .and_then(|rest| rest.strip_suffix(':'))
+        .map(str::trim)
+        .filter(|e| !e.is_empty())
+        .ok_or_else(|| anyhow!("invalid match syntax on line {}", first.line_no))?
+        .to_string();
+    *index += 1;
+    if *index >= lines.len() || lines[*index].indent <= base_indent {
+        bail!("expected indented match cases after line {}", first.line_no);
+    }
+    let case_indent = lines[*index].indent;
+    let mut cases = Vec::new();
+    while *index < lines.len() {
+        let line = &lines[*index];
+        if line.indent < case_indent {
+            break;
+        }
+        if line.indent > case_indent {
+            bail!("unexpected indentation in match on line {}", line.line_no);
+        }
+        let pattern = line
+            .content
+            .strip_suffix(':')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| anyhow!("expected match case ending with ':' on line {}", line.line_no))?
+            .to_string();
+        let case_line_no = line.line_no;
+        *index += 1;
+        let body = parse_expected_indented_block(lines, index, case_indent, false, case_line_no)?;
+        cases.push(VectMatchCase { pattern, body });
+    }
+    Ok(VectStmt::Match {
+        line_no: first.line_no,
+        expression,
+        cases,
     })
 }
 

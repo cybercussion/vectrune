@@ -70,7 +70,7 @@ pub fn is_builtin(name: &str) -> bool {
 
     let core_builtins = [
         "func", "log", "respond", "parse-json", "validate", "verify", "csv.read", "csv.write",
-        "csv.append", "json.read", "load-rune", "set-memory",
+        "csv.append", "json.read", "load-rune", "rune.parse", "rune.format", "set-memory",
         "memory.set", "get-memory", "memory.get", "clear-memory", "memory.clear",
         "del-memory", "memory.del", "append", "memory.append", "delete", "is-set",
         "return", "#",
@@ -85,6 +85,94 @@ pub enum BuiltinResult {
     Ok,
     Respond(u16, String),
     Error(String),
+}
+
+pub fn builtin_rune_parse(
+    args: &[String],
+    ctx: &mut Context,
+    assign_to: Option<&str>,
+) -> BuiltinResult {
+    if args.is_empty() {
+        return BuiltinResult::Error("rune.parse: missing source".to_string());
+    }
+    let source = match ctx.get(args[0].as_str()) {
+        Some(JsonValue::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => args[0].clone(),
+    };
+    match crate::rune_parser::parse_rune(&source) {
+        Ok(doc) => {
+            let sections: Vec<JsonValue> = doc
+                .sections
+                .iter()
+                .map(|sec| {
+                    let kind = sec.path.first().cloned().unwrap_or_default();
+                    let name = if sec.path.len() > 1 {
+                        sec.path[1..].join("/")
+                    } else {
+                        String::new()
+                    };
+                    let mut kv = serde_json::Map::new();
+                    for (k, v) in &sec.kv {
+                        kv.insert(k.clone(), v.to_json());
+                    }
+                    let mut series = serde_json::Map::new();
+                    for (k, items) in &sec.series {
+                        series.insert(
+                            k.clone(),
+                            JsonValue::Array(items.iter().map(|v| v.to_json()).collect()),
+                        );
+                    }
+                    serde_json::json!({
+                        "kind": kind,
+                        "name": name,
+                        "path": sec.path,
+                        "kv": kv,
+                        "series": series,
+                    })
+                })
+                .collect();
+            let result = serde_json::json!({ "sections": sections });
+            if let Some(var_name) = assign_to {
+                ctx.insert(var_name.to_string(), result.clone());
+            }
+            ctx.insert(LAST_EXEC_RESULT.to_string(), result);
+            BuiltinResult::Ok
+        }
+        Err(e) => BuiltinResult::Error(format!("rune.parse error: {}", e)),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn builtin_rune_format(
+    args: &[String],
+    ctx: &mut Context,
+    assign_to: Option<&str>,
+) -> BuiltinResult {
+    if args.is_empty() {
+        return BuiltinResult::Error("rune.format: missing source".to_string());
+    }
+    let source = match ctx.get(args[0].as_str()) {
+        Some(JsonValue::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => args[0].clone(),
+    };
+    let width = args
+        .get(1)
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(100)
+        .max(20);
+    match crate::cli::formatting::format_source(&source, width) {
+        Ok(formatted) => {
+            let result = JsonValue::String(formatted);
+            if let Some(var_name) = assign_to {
+                ctx.insert(var_name.to_string(), result.clone());
+            }
+            ctx.insert(LAST_EXEC_RESULT.to_string(), result);
+            BuiltinResult::Ok
+        }
+        Err(e) => BuiltinResult::Error(format!("rune.format error: {}", e)),
+    }
 }
 
 // --- Builtin function declarations ---
@@ -443,6 +531,26 @@ pub async fn call_builtin(
                 }
                 return BuiltinResult::Ok;
             }
+            "push" => {
+                if args.is_empty() {
+                    return BuiltinResult::Error("push: missing value".to_string());
+                }
+                let raw_val = &args[0];
+                let pushed = ctx
+                    .get(raw_val.as_str())
+                    .cloned()
+                    .or_else(|| serde_json::from_str::<JsonValue>(raw_val).ok())
+                    .unwrap_or_else(|| JsonValue::String(raw_val.clone()));
+                if let Some(arr) = ctx.get_mut(target).and_then(|v| v.as_array_mut()) {
+                    arr.push(pushed);
+                    let new_len = arr.len();
+                    if let Some(var) = assign_to {
+                        ctx.insert(var.to_string(), JsonValue::from(new_len));
+                    }
+                    return BuiltinResult::Ok;
+                }
+                return BuiltinResult::Error(format!("push: '{}' is not an array", target));
+            }
             "remove" => {
                 if args.is_empty() {
                     return BuiltinResult::Error("remove: missing index".to_string());
@@ -497,6 +605,9 @@ pub async fn call_builtin(
         #[cfg(not(target_arch = "wasm32"))]
         "datasource" => builtin_data_source(args, ctx, &app_state, assign_to).await,
         "load-rune" => builtin_load_rune(args, ctx, assign_to, app_state),
+        "rune.parse" => builtin_rune_parse(args, ctx, assign_to),
+        #[cfg(not(target_arch = "wasm32"))]
+        "rune.format" => builtin_rune_format(args, ctx, assign_to),
         "set-memory" | "memory.set" => builtin_set_memory(args, ctx).await,
         "get-memory" | "memory.get" => builtin_get_memory(args, assign_to, ctx).await,
         "clear-memory" | "memory.clear" => builtin_clear_memory(args, ctx).await,

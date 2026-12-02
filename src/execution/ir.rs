@@ -20,6 +20,11 @@ pub enum ExecStmt {
         branches: Vec<ExecBranch>,
         else_body: Vec<ExecStmt>,
     },
+    Match {
+        line_no: usize,
+        expression: String,
+        cases: Vec<ExecMatchCase>,
+    },
     /// Loop repeatedly while `condition` evaluates true.
     While {
         line_no: usize,
@@ -51,6 +56,12 @@ pub enum ExecStmt {
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct ExecBranch {
     pub condition: String,
+    pub body: Vec<ExecStmt>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize)]
+pub struct ExecMatchCase {
+    pub pattern: String,
     pub body: Vec<ExecStmt>,
 }
 

@@ -97,6 +97,10 @@ export function buildScope(locals: Record<string, unknown>, expression?: string)
     }
     const scope: Scope = {};
     for (const name of names) {
+      if (name === 'history' && c.history && !(locals && Object.prototype.hasOwnProperty.call(locals, 'history'))) {
+        scope.history = c.history.view();
+        continue;
+      }
       for (const source of [locals, c.app.derived, c.app.state]) {
         if (source && Object.prototype.propertyIsEnumerable.call(source, name)) {
           scope[name] = source === c.app.state && moduleState(name) ? readonlyModuleValue(source[name], name) : source[name];
@@ -106,7 +110,8 @@ export function buildScope(locals: Record<string, unknown>, expression?: string)
     }
     return scope;
   }
-  const scope = Object.assign({}, c.app.state, c.app.derived, locals || {});
+  const historyBase = c.history ? { history: c.history.view() } : {};
+  const scope = Object.assign(historyBase, c.app.state, c.app.derived, locals || {});
   for (const name of moduleStateNames()) {
     if (scope[name] === c.app.state[name]) scope[name] = readonlyModuleValue(scope[name], name);
   }
@@ -171,6 +176,7 @@ export function makeReactive(obj: Record<string, unknown>): Record<string, unkno
           : value;
       if (target[prop as string] === rawValue) return true;
       target[prop as string] = rawValue;
+      context.stateVersion = (context.stateVersion || 0) + 1;
       const navigator = context.navigator;
       if (typeof prop === 'string' && navigator && (prop === navigator.bind || prop === navigator.fragment)) {
         handleNavigatorStateChange(prop, rawValue);
@@ -180,6 +186,7 @@ export function makeReactive(obj: Record<string, unknown>): Record<string, unkno
     },
     deleteProperty(target: Record<string, unknown>, prop: string | symbol) {
       delete target[prop as string];
+      context.stateVersion = (context.stateVersion || 0) + 1;
       scheduleRender();
       return true;
     },

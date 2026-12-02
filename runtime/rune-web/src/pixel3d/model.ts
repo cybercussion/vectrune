@@ -6,6 +6,7 @@ export interface Block {
   color: number;
   shape?: 'box' | 'sphere' | 'cylinder' | 'ramp';
   emissive?: boolean;
+  order?: number;
 }
 
 export interface BlockModel {
@@ -46,6 +47,26 @@ interface BlockGeometry {
   center: [number, number, number];
 }
 const geometryCache = new WeakMap<Block, BlockGeometry>();
+let modelStampBuffer = new Uint32Array(0);
+let modelRenderStamp = 0;
+
+function orderedBlocks(blocks: Block[]): Block[] {
+  let prev = blocks.length > 0 ? (blocks[0].order ?? 0) : 0;
+  let sorted = true;
+  for (let i = 1; i < blocks.length; i++) {
+    const cur = blocks[i].order ?? 0;
+    if (cur < prev) {
+      sorted = false;
+      break;
+    }
+    prev = cur;
+  }
+  if (sorted) return blocks;
+  return blocks
+    .map((block, index) => ({ block, index, order: block.order ?? 0 }))
+    .sort((a, b) => a.order - b.order || a.index - b.index)
+    .map(item => item.block);
+}
 
 function geometry(block: Block): BlockGeometry {
   let cached = geometryCache.get(block);
@@ -88,7 +109,19 @@ export function renderModel(
     origin[0] = x * tc - z * ts;
     origin[2] = (x * ts + z * tc) / axialScale;
   }
-  for (const block of model.blocks) {
+  const totalPixels = width * height;
+  if (modelStampBuffer.length < totalPixels) {
+    modelStampBuffer = new Uint32Array(totalPixels);
+    modelRenderStamp = 0;
+  }
+  modelRenderStamp = (modelRenderStamp + 1) >>> 0;
+  if (modelRenderStamp === 0) {
+    modelStampBuffer.fill(0);
+    modelRenderStamp = 1;
+  }
+  const currentStamp = modelRenderStamp;
+  const blocks = orderedBlocks(model.blocks);
+  for (const block of blocks) {
     const { max, center } = geometry(block);
     let left = width, right = 0, top = height, bottom = 0, clipped = false, frontCorners = 0;
     let outsideLeft = 0, outsideRight = 0, outsideTop = 0, outsideBottom = 0;
@@ -197,8 +230,11 @@ export function renderModel(
         const index = y * width + x;
         const hit = near > 0.001 ? near : far;
         if (near <= 0.001) face = exitFace;
-        if (valid && far >= near && hit > 0.001 && hit < depth[index]) {
-          depth[index] = hit;
+        const eps = Math.max(1, hit) * 1e-5;
+        const sameModel = modelStampBuffer[index] === currentStamp;
+        if (valid && far >= near && hit > 0.001 && (sameModel ? hit <= depth[index] + eps : hit < depth[index])) {
+          depth[index] = sameModel ? Math.min(depth[index], hit) : hit;
+          modelStampBuffer[index] = currentStamp;
           buffer[index] = curvedShade !== undefined ? shade(color, curvedShade)
             : face === 3 ? shade(color, .9) : face === 2 ? colorZ : face === 0 ? colorX : colorY;
           if (emitter) {
