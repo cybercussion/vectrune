@@ -577,6 +577,12 @@ Examples in the current codebase include:
 
 Comparison operators like `>`, `<`, `==`, `!=` work in conditional expressions and do not conflict with multiline key markers.
 
+Native `if` conditions evaluate numeric arithmetic on either side of a
+comparison. Use parentheses to group operations. For example,
+`if correct * 100 >= pass_percent * total:` compares the computed values.
+An arithmetic operand that fails to produce a number leaves the comparison
+false. See the [arithmetic comparisons example](../../examples/language/arithmetic_comparisons.rune).
+
 ## @Values
 
 A top-level `@Values` section declares read-only constants for server-side `run:` blocks.

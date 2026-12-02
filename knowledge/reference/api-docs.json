@@ -231,6 +231,13 @@
           "source": "examples/beginner/not_found.rune"
         },
         {
+          "title": "Compare computed values",
+          "paragraphs": [
+            "In a native if condition, each side of a comparison can be a numeric expression. For example, compare correct * 100 with pass_percent * total to check a threshold without rounding."
+          ],
+          "source": "examples/language/arithmetic_comparisons.rune"
+        },
+        {
           "title": "Branching with match and switch",
           "paragraphs": [
             "Use match <expression>: or switch <expression>: to branch on an evaluated variable or string expression across multiple cases without evaluating every branch.",
