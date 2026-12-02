@@ -239,8 +239,8 @@ export function renderModel(
             : face === 3 ? shade(color, .9) : face === 2 ? colorZ : face === 0 ? colorX : colorY;
           if (emitter) {
             const tile = (y >> 2) * emitter.width + (x >> 2);
-            if (!emitter.colors[tile] || hit <= emitter.depths[tile] + eps) {
-              emitter.depths[tile] = emitter.colors[tile] ? Math.min(emitter.depths[tile], hit) : hit;
+            if (!emitter.colors[tile] || hit < emitter.depths[tile]) {
+              emitter.depths[tile] = hit;
               emitter.pixels[tile] = index;
               emitter.colors[tile] = emissiveColor;
             }
