@@ -212,6 +212,13 @@
           ]
         },
         {
+          "title": "Check whether a request field exists",
+          "paragraphs": [
+            "After parse-json, use is-set body.response to check whether the request included response. Negative numbers and explicit null values count as present. A missing field returns false."
+          ],
+          "source": "examples/language/presence_check.rune"
+        },
+        {
           "title": "Responses and execution",
           "paragraphs": [
             "respond 201 body returns status 201 and serializes the context variable body. respond 404 \"Not found\" returns a literal message. respond 202 { queued: true, queueId: id } evaluates a Rune object expression and serializes it as JSON. A response stops the current request step sequence.",

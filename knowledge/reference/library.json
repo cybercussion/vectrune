@@ -1568,9 +1568,9 @@
       "sources": [
         "src/builtins/builtin/context_ops.rs"
       ],
-      "returns": "True when the variable or path exists, including when its value is null. False when it cannot be resolved.",
+      "returns": "True when the variable or path exists, including when its value is negative, zero, or null. False when it cannot be resolved.",
       "errors": "Omitting the path argument is a builtin error.",
-      "example": "body = { name: null }\nexists = is-set body.name\nmissing = is-set body.email",
+      "example": "body = { response: -1, feedback: null }\npresent = is-set body.response\nfeedback_present = is-set body.feedback\nmissing = is-set body.extra",
       "parameters": [],
       "aliases": [],
       "notes": [],

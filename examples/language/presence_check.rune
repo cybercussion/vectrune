@@ -1,0 +1,11 @@
+#!RUNE
+
+@App
+name = Response presence
+type = REST
+
+@Route/POST/response
+run:
+    body = parse-json body
+    present = is-set body.response
+    respond 200 { present: present }
