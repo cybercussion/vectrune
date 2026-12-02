@@ -119,16 +119,24 @@ pub fn snapshot(path: &Path) -> BTreeMap<PathBuf, Option<u64>> {
         .collect()
 }
 
+fn snapshot_projects(paths: &[PathBuf]) -> BTreeMap<PathBuf, Option<u64>> {
+    paths.iter().flat_map(|path| snapshot(path)).collect()
+}
+
 pub async fn run(path: &Path, args: &ArgMatches) -> Result<bool> {
+    run_projects(&[path.to_path_buf()], args).await
+}
+
+pub(super) async fn run_projects(paths: &[PathBuf], args: &ArgMatches) -> Result<bool> {
     let json = args.get_flag("json");
     if json {
         super::diagnostics::set_json_lines();
     }
-    let mut previous = snapshot(path);
+    let mut previous = snapshot_projects(paths);
     let mut success;
     loop {
         success = tokio::select! {
-            result = super::developer::run_once("test", args, path) => match result {
+            result = super::developer::run_tests(paths, args) => match result {
                 Ok(success) => success,
                 Err(error) => {
                     if json { super::diagnostics::emit(serde_json::json!({"command":"test","success":false,"error":error.to_string()}))?; }
@@ -151,7 +159,7 @@ pub async fn run(path: &Path, args: &ArgMatches) -> Result<bool> {
                 signal = tokio::signal::ctrl_c() => { signal?; return Ok(success); }
                 _ = tokio::time::sleep(Duration::from_millis(200)) => {}
             }
-            let current = snapshot(path);
+            let current = snapshot_projects(paths);
             if current != previous {
                 // Wait until a burst of edits settles, without delaying Ctrl-C.
                 previous = current;
@@ -159,7 +167,7 @@ pub async fn run(path: &Path, args: &ArgMatches) -> Result<bool> {
                     signal = tokio::signal::ctrl_c() => { signal?; return Ok(success); }
                     _ = tokio::time::sleep(Duration::from_millis(200)) => {}
                 }
-                let current = snapshot(path);
+                let current = snapshot_projects(paths);
                 if current != previous {
                     previous = current;
                     continue;

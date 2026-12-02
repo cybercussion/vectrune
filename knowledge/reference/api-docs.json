@@ -154,6 +154,14 @@
           ]
         },
         {
+          "title": "Test independent apps together",
+          "paragraphs": [
+            "A positional directory loads as a single project. Repeat --app with a directory or entry file for each independent app to keep its constants, routes, and test fixtures separate.",
+            "Use --list to see the app-qualified test names or --filter to match names within each suite. JSON output combines the results in one report."
+          ],
+          "command": "vectrune test --app examples/testing --app examples/language/objects/objects-api.test.rune --json"
+        },
+        {
           "title": "Package a reusable route",
           "paragraphs": [
             "Use deps init to create an importable route with a smoke test and a Rune-Web usage guide. Pass --mit-license with the copyright holder if you choose MIT."

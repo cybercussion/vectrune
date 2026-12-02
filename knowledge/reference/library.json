@@ -4568,7 +4568,8 @@
       "parameters": [],
       "aliases": [],
       "notes": [
-        "Test-only declaration or command; availability depends on the selected test type."
+        "Test-only declaration or command; availability depends on the selected test type.",
+        "A positional directory is loaded as one project. Repeat vectrune test --app PATH for separate app suites. The combined report uses PATH::TestName, and --filter matches the name within each suite."
       ],
       "fields": []
     },

@@ -27,6 +27,7 @@ pub fn commands() -> Vec<Command> {
             command.arg(Arg::new("deny-warnings").long("deny-warnings").action(ArgAction::SetTrue).help("Treat linter warnings as failures"))
         } else if name == "test" {
             command.arg(Arg::new("watch").long("watch").action(ArgAction::SetTrue).conflicts_with("list").help("Rerun tests after source and fixture changes; Ctrl-C exits"))
+                .arg(Arg::new("app").long("app").value_name("PATH").value_parser(clap::value_parser!(PathBuf)).action(ArgAction::Append).conflicts_with("project").help("Run a separate suite for this Rune entry file or app directory; repeat for multiple apps"))
                 .arg(Arg::new("type").long("type").default_value("all").value_parser(["native", "logic", "all"]).help("Select native HTTP tests, JavaScript logic tests, or both"))
                 .arg(Arg::new("filter").long("filter").value_name("NAME").help("Only run test names containing NAME"))
                 .arg(Arg::new("list").long("list").action(ArgAction::SetTrue).help("List matching tests without running startup or test code"))
@@ -439,8 +440,16 @@ pub async fn run(name: &str, args: &ArgMatches) -> Result<bool> {
 }
 
 async fn dispatch(name: &str, args: &ArgMatches) -> Result<bool> {
-    let path = if name == "test" && args.get_one::<String>("project").is_none() {
-        PathBuf::from(".")
+    let path = if name == "test" {
+        if let Some(apps) = args.get_many::<PathBuf>("app") {
+            let paths = apps.cloned().collect::<Vec<_>>();
+            if args.get_flag("watch") {
+                return super::test_watch::run_projects(&paths, args).await;
+            }
+            return run_tests(&paths, args).await;
+        }
+        args.get_one::<String>("project")
+            .map_or_else(|| PathBuf::from("."), PathBuf::from)
     } else {
         project_path(args)
     };
@@ -456,30 +465,47 @@ async fn dispatch(name: &str, args: &ArgMatches) -> Result<bool> {
 pub async fn run_once(name: &str, args: &ArgMatches, path: &Path) -> Result<bool> {
     let json = args.get_flag("json");
     if name == "doctor" {
-        return doctor(args, &path, json);
+        return doctor(args, path, json);
     }
-    let doc = match load_project(&path) {
-        Ok(doc) => doc,
-        Err(error) => {
-            let diagnostics = vec![Diagnostic {
-                severity: "error",
-                code: "load",
-                file: Some(path.display().to_string()),
-                section: String::new(),
-                message: error.to_string(),
-                location: None,
-                suggestion: Some("Check source syntax and import paths relative to the importing file".into()),
-            }];
-            print_check(name, &path, &diagnostics, json, false)?;
-            return Ok(false);
-        }
+    let (doc, diagnostics) = project_diagnostics(path);
+    if name == "check" {
+        return print_check(name, path, &diagnostics, json, args.get_flag("deny-warnings"));
+    }
+    let Some(doc) = doc.filter(|_| !diagnostics.iter().any(|d| d.severity == "error")) else {
+        return print_check(name, path, &diagnostics, json, false);
     };
-    let diagnostics = check(&doc);
-    if name == "check" || diagnostics.iter().any(|d| d.severity == "error") {
-        let deny_warnings = name == "check" && args.get_flag("deny-warnings");
-        return print_check(name, &path, &diagnostics, json, deny_warnings);
+    super::testing::run(path, doc, args).await
+}
+
+fn project_diagnostics(path: &Path) -> (Option<RuneDocument>, Vec<Diagnostic>) {
+    match load_project(path) {
+        Ok(doc) => {
+            let diagnostics = check(&doc);
+            (Some(doc), diagnostics)
+        }
+        Err(error) => (None, vec![Diagnostic {
+            severity: "error",
+            code: "load",
+            file: Some(path.display().to_string()),
+            section: String::new(),
+            message: error.to_string(),
+            location: None,
+            suggestion: Some("Check source syntax and import paths relative to the importing file".into()),
+        }]),
     }
-    super::testing::run(&path, doc, args).await
+}
+
+pub(super) async fn run_tests(paths: &[PathBuf], args: &ArgMatches) -> Result<bool> {
+    let mut projects = Vec::new();
+    for path in paths {
+        let (doc, diagnostics) = project_diagnostics(path);
+        let Some(doc) = doc.filter(|_| !diagnostics.iter().any(|d| d.severity == "error")) else {
+            return print_check("test", path, &diagnostics, args.get_flag("json"), false);
+        };
+        projects.push((path.as_path(), doc));
+    }
+    let qualify_names = args.try_get_many::<PathBuf>("app").ok().flatten().is_some();
+    super::testing::run_projects(projects, args, qualify_names).await
 }
 
 fn print_check(

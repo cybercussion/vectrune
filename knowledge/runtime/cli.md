@@ -366,6 +366,24 @@ Current behavior:
 - imports are resolved relative to the importing file
 - when sections overlap, imported content is merged first and the importing file is merged after it
 
+## Testing multiple apps
+
+`vectrune test [PATH]` treats a directory as one project and merges its
+Rune files. Omit `PATH` to use the current directory.
+
+To keep independent apps' routes, constants, and fixtures separate, repeat
+`--app PATH` once per app. Each path can be an app directory or a Rune entry
+file. Relative paths resolve from the current directory.
+
+```sh
+vectrune test --app examples/testing --app examples/language/objects/objects-api.test.rune --json
+```
+
+The command checks each selected project before it runs tests. It runs the
+suites in the supplied order and emits one combined report with test names
+in the form `PATH::TestName`. Use `--filter` to match the test name within
+each suite. `--list`, `--type`, and `--watch` apply to all selected apps.
+
 ## Formatting Rune files
 
 `vectrune fmt <entry-or-directory>` formats the entry and its imports;
