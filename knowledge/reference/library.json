@@ -1792,10 +1792,10 @@
       ],
       "returns": "First matching JSON value, or null. it refers to the current element.",
       "errors": "The native method requires a supported comparison rather than an arbitrary callback.",
-      "example": "user = users.find it.id == id",
+      "example": "item = items.find it.id == \"1.10\"",
       "parameters": [],
       "aliases": [],
-      "notes": [],
+      "notes": ["Equality and inequality compare two strings by exact text. A number and a numeric string are compared by numeric value."],
       "fields": []
     },
     {
@@ -1809,10 +1809,10 @@
       ],
       "returns": "Zero-based index, or -1 when no match is found.",
       "errors": "",
-      "example": "index = users.find-index it.id == id",
+      "example": "index = items.find-index it.id == \"1.10\"",
       "parameters": [],
       "aliases": [],
-      "notes": [],
+      "notes": ["Uses the same comparison rules as find, including exact matching for pairs of string IDs."],
       "fields": []
     },
     {

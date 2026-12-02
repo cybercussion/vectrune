@@ -376,6 +376,12 @@ A step may be:
 - a response command like `respond 200 user`
 - a conditional block using `if ...`
 
+Native `find` and `find-index` compare two strings by exact text. For example,
+`items.find it.id == "1.10"` selects the string ID `"1.10"`. Comparisons
+between a number and a numeric string still use the numeric value, as when
+a URL parameter is used to look up a numeric ID. See the
+[string ID example](../../examples/language/find_string_ids.rune).
+
 In native backend execution, a `func` invocation propagates builtin errors
 from its steps to its caller, stopping the surrounding `run:` block. For
 example, `func read_config load-rune missing.rune` followed by `read_config`

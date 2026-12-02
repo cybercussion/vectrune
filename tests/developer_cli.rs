@@ -665,3 +665,57 @@ fn watch_recovers_from_failed_assertions_missing_imports_and_atomic_saves() {
     assert!(status.success());
     assert!(child.0.wait().unwrap().success());
 }
+
+#[test]
+fn find_and_find_index_distinguish_numeric_looking_strings() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(
+        dir.path().join("app.rune"),
+        include_str!("../examples/language/find_string_ids.rune"),
+    )
+    .unwrap();
+    let suite = dir.path().join("find.test.rune");
+    fs::write(
+        &suite,
+        r#"import "app.rune"
+
+@Test/StringIds
+run:
+    request = { path: "/items/1.10" }
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.item.id == "1.10"
+    assert reply.body.index == 1
+    request.path = "/items/1.100"
+    reply = test-request request
+    assert reply.body.item == null
+    assert reply.body.index == -1
+
+@Test/QuotedIds
+run:
+    items = [{ id: "1.1" }, { id: "1.10" }, { id: "x==y" }]
+    picked = items.find it.id == "1.10"
+    assert picked.id == "1.10"
+    index = items.find-index it.id=="1.10"
+    assert index == 1
+    different = items.find it.id != "1.10"
+    assert different.id == "1.1"
+    reversed = items.find "x==y" == it.id
+    assert reversed.id == "x==y"
+    id = "1.10"
+    wrapped = items.find "it.id == id"
+    assert wrapped.id == "1.10"
+
+@Test/NumberAndStringStillMatch
+run:
+    request = { path: "/items/5" }
+    reply = test-request request
+    assert reply.status == 200
+    assert reply.body.item.id == 5
+    assert reply.body.index == 2
+"#,
+    )
+    .unwrap();
+    let report = json(cli().arg("test").arg(suite).arg("--json"), true);
+    assert_eq!(report["passed"], 3, "{report}");
+}
