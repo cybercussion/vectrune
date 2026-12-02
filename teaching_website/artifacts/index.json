@@ -99,7 +99,7 @@
         "url": "https://cybercussion.github.io/vectrune-next-step/",
         "source": "https://github.com/cybercussion/vectrune-next-step/blob/main/docs/usage.rune"
       },
-      "default_version": "0.3.0",
+      "default_version": "0.4.0",
       "releases": [
         {
           "version": "0.1.0",
@@ -118,6 +118,12 @@
           "tag": "v0.3.0",
           "commit": "ed45afc5fb6841bd5e9044e3e7822eb545bc69f7",
           "url": "https://github.com/cybercussion/vectrune-next-step/releases/tag/v0.3.0"
+        },
+        {
+          "version": "0.4.0",
+          "tag": "v0.4.0",
+          "commit": "2d427aaf435544dfe08b9b6baaabbae04a0776b4",
+          "url": "https://github.com/cybercussion/vectrune-next-step/releases/tag/v0.4.0"
         }
       ]
     }
