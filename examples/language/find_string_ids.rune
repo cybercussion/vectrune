@@ -1,0 +1,12 @@
+#!RUNE
+
+@App
+name = Find exact IDs
+type = REST
+
+@Route/GET/items/{id}
+run:
+    items = [{ id: "1.1" }, { id: "1.10" }, { id: 5 }]
+    item = items.find it.id == id
+    index = items.find-index it.id == id
+    respond 200 { item: item, index: index }

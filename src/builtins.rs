@@ -286,6 +286,7 @@ pub async fn call_builtin(
         // Unclosed quote, push as is
         processed_args.push(current);
     }
+    let raw_args = args;
     let args = &processed_args;
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -298,26 +299,32 @@ pub async fn call_builtin(
         let target = &name[..dot_pos];
         let method = &name[dot_pos + 1..];
 
-        // Helper: resolve a simple comparison like "it.id == id" or "it.id != id"
-        fn parse_comparison(expr_parts: &[String]) -> Option<(String, String, String)> {
-            let joined = expr_parts.join(" ");
-            if let Some(pos) = joined.find("==") {
-                let (l, r) = joined.split_at(pos);
-                return Some((
-                    l.trim().to_string(),
-                    "==".to_string(),
-                    r[2..].trim().to_string(),
-                ));
+        fn parse_comparison(
+            raw_parts: &[String],
+            processed_parts: &[String],
+        ) -> Option<(String, String, String)> {
+            fn split(expression: &str) -> Option<(String, String, String)> {
+                let mut rest = expression;
+                for token in crate::rune_parser::expression_tokens(expression) {
+                    rest = rest.trim_start();
+                    let offset = expression.len() - rest.len();
+                    rest = &rest[token.len()..];
+                    if matches!(token, "==" | "!=") {
+                        return Some((
+                            expression[..offset].trim().to_string(),
+                            token.to_string(),
+                            rest.trim().to_string(),
+                        ));
+                    }
+                }
+                None
             }
-            if let Some(pos) = joined.find("!=") {
-                let (l, r) = joined.split_at(pos);
-                return Some((
-                    l.trim().to_string(),
-                    "!=".to_string(),
-                    r[2..].trim().to_string(),
-                ));
-            }
-            None
+
+            // Keep quotes around operands. A whole quoted condition is also accepted.
+            split(&raw_parts.join(" ")).or_else(|| match processed_parts {
+                [condition] => split(condition),
+                _ => None,
+            })
         }
 
         fn parse_literal_or_number(s: &str) -> Option<JsonValue> {
@@ -331,7 +338,9 @@ pub async fn call_builtin(
                 return Some(JsonValue::Bool(false));
             }
             if s.starts_with('"') && s.ends_with('"') && s.len() >= 2 {
-                return Some(JsonValue::String(s[1..s.len() - 1].to_string()));
+                return Some(JsonValue::String(crate::util::unescape_string(
+                    &s[1..s.len() - 1],
+                )));
             }
             if let Ok(n) = s.parse::<f64>() {
                 return Some(JsonValue::from(n));
@@ -376,57 +385,13 @@ pub async fn call_builtin(
             let lv = resolve_path(ctx, it, left).unwrap_or(JsonValue::Null);
             let rv = resolve_path(ctx, it, right).unwrap_or(JsonValue::Null);
 
-            // Helper to compare with light coercion between common types (e.g., "1" == 1)
-            fn loose_cmp(a: &JsonValue, b: &JsonValue) -> Option<std::cmp::Ordering> {
-                use serde_json::Value::*;
-                match (a, b) {
-                    (Number(na), Number(nb)) => na.as_f64().partial_cmp(&nb.as_f64()),
-                    (String(sa), String(sb)) => {
-                        if let (Ok(na), Ok(nb)) = (sa.parse::<f64>(), sb.parse::<f64>()) {
-                            na.partial_cmp(&nb)
-                        } else {
-                            sa.partial_cmp(sb)
-                        }
-                    }
-                    (Number(na), String(sb)) => {
-                        if let (Some(fa), Ok(fb)) = (na.as_f64(), sb.parse::<f64>()) {
-                            fa.partial_cmp(&fb)
-                        } else {
-                            None
-                        }
-                    }
-                    (String(sa), Number(nb)) => {
-                        if let (Ok(fa), Some(fb)) = (sa.parse::<f64>(), nb.as_f64()) {
-                            fa.partial_cmp(&fb)
-                        } else {
-                            None
-                        }
-                    }
-                    (Bool(ba), Bool(bb)) => ba.partial_cmp(bb),
-                    (Null, Null) => Some(std::cmp::Ordering::Equal),
-                    _ => {
-                        if a == b {
-                            Some(std::cmp::Ordering::Equal)
-                        } else {
-                            None
-                        }
-                    }
-                }
-            }
-
+            let equal = match (&lv, &rv) {
+                (JsonValue::String(left), JsonValue::String(right)) => left == right,
+                _ => crate::core::loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Equal),
+            };
             match op {
-                "==" => loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Equal),
-                "!=" => loose_cmp(&lv, &rv) != Some(std::cmp::Ordering::Equal),
-                ">=" => matches!(
-                    loose_cmp(&lv, &rv),
-                    Some(std::cmp::Ordering::Greater) | Some(std::cmp::Ordering::Equal)
-                ),
-                "<=" => matches!(
-                    loose_cmp(&lv, &rv),
-                    Some(std::cmp::Ordering::Less) | Some(std::cmp::Ordering::Equal)
-                ),
-                ">" => loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Greater),
-                "<" => loose_cmp(&lv, &rv) == Some(std::cmp::Ordering::Less),
+                "==" => equal,
+                "!=" => !equal,
                 _ => false,
             }
         }
@@ -437,27 +402,7 @@ pub async fn call_builtin(
                     Some(JsonValue::Array(a)) => a.clone(),
                     _ => Vec::new(),
                 };
-                let cmp = parse_comparison(args).or_else(|| {
-                    // Fallback: if args already consolidated as a single string condition
-                    if args.len() == 1 {
-                        let s = &args[0];
-                        if let Some(p) = s.find("==") {
-                            return Some((
-                                s[..p].trim().to_string(),
-                                "==".to_string(),
-                                s[p + 2..].trim().to_string(),
-                            ));
-                        }
-                        if let Some(p) = s.find("!=") {
-                            return Some((
-                                s[..p].trim().to_string(),
-                                "!=".to_string(),
-                                s[p + 2..].trim().to_string(),
-                            ));
-                        }
-                    }
-                    None
-                });
+                let cmp = parse_comparison(raw_args, args);
                 if let Some((l, op, r)) = cmp {
                     let mut found: Option<JsonValue> = None;
                     for item in arr.iter() {
@@ -477,7 +422,7 @@ pub async fn call_builtin(
                     Some(JsonValue::Array(a)) => a.clone(),
                     _ => Vec::new(),
                 };
-                let cmp = parse_comparison(args);
+                let cmp = parse_comparison(raw_args, args);
                 let mut idx: i64 = -1;
                 if let Some((l, op, r)) = cmp {
                     for (i, item) in arr.iter().enumerate() {

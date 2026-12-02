@@ -199,6 +199,13 @@
           "command": "curl -i http://127.0.0.1:3000/greetings/Ada"
         },
         {
+          "title": "Find records by ID",
+          "paragraphs": [
+            "Native find and find-index compare two string IDs exactly, so 1.1 and 1.10 select different records. A numeric ID can still match a URL parameter with the same numeric value."
+          ],
+          "source": "examples/language/find_string_ids.rune"
+        },
+        {
           "title": "Request bodies",
           "paragraphs": [
             "POST and PUT handlers receive the raw request body as body. Run parse-json to replace body with its parsed JSON value, or assign parsed = parse-json body to preserve the raw body.",
