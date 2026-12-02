@@ -1,0 +1,91 @@
+//! Every path that compares values, driven by `tests/conformance/comparisons.json`.
+//! `loose` records what `==` returns on each path today, including where paths disagree,
+//! so a change to `==` has to be made on purpose.
+use rune_runtime::{
+    builtins::Context,
+    core::{execute_steps_outcome, AppState, StepOutcome},
+    rune_parser::parse_rune,
+};
+use serde_json::{json, Value};
+use std::{collections::HashMap, io::Cursor, sync::Arc};
+
+fn rows() -> Vec<Value> {
+    serde_json::from_str(include_str!("conformance/comparisons.json")).unwrap()
+}
+
+/// Runs `steps` with `a` and `b` in context and reports which response it gave.
+async fn native(steps: &str, a: &Value, b: &Value) -> Value {
+    let document = parse_rune(&format!("@Route/GET /test\nrun:\n{steps}")).unwrap();
+    let run = document.sections[0].series["run"].clone();
+    let state = AppState {
+        doc: Arc::new(document),
+        schemas: Arc::new(HashMap::new()),
+        data_sources: Arc::new(HashMap::new()),
+        path: Default::default(),
+    };
+    let mut ctx = Context::new();
+    ctx.insert("a".into(), a.clone());
+    ctx.insert("b".into(), b.clone());
+    ctx.insert("rows".into(), json!([{ "v": a }]));
+    match execute_steps_outcome(state, &run, &mut ctx).await {
+        StepOutcome::Responded(200, body) => json!(body == "yes"),
+        StepOutcome::Responded(400, _) => json!(false),
+        StepOutcome::Responded(status, body) => json!(format!("{status} {body}")),
+        StepOutcome::Failed(error) => json!(format!("error: {error}")),
+        StepOutcome::Completed => json!("no response"),
+    }
+}
+
+fn vect(op: &str, a: &Value, b: &Value) -> Value {
+    let source = format!(
+        "a = {a}\nb = {b}\nif a {op} b:\n    stdio -> \"yes\"\nelse:\n    stdio -> \"no\"\n"
+    );
+    let program = match rune_runtime::cli::vect::parse_program(&source) {
+        Ok(program) => program,
+        Err(error) => return json!(format!("error: {error}")),
+    };
+    let mut output = Vec::new();
+    match rune_runtime::cli::vect::run_program_with_io(&program, &mut Cursor::new(""), &mut output)
+    {
+        Ok(_) => json!(String::from_utf8(output).unwrap().trim() == "yes"),
+        Err(error) => json!(format!("error: {error}")),
+    }
+}
+
+async fn observe(op: &str, a: &Value, b: &Value) -> Value {
+    json!({
+        "if": native(&format!("    if a {op} b:\n        respond 200 \"yes\"\n    respond 200 \"no\"\n"), a, b).await,
+        "expression": native(&format!("    r = {{ eq: a {op} b }}\n    if r.eq == true:\n        respond 200 \"yes\"\n    respond 200 \"no\"\n"), a, b).await,
+        "find": native(&format!("    hit = rows.find it.v {op} b\n    if hit != null:\n        respond 200 \"yes\"\n    respond 200 \"no\"\n"), a, b).await,
+        "validate": native(&format!("    validate a {op} b \"different\"\n    respond 200 \"yes\"\n"), a, b).await,
+        "vect": vect(op, a, b),
+    })
+}
+
+/// Guards the harness itself: every path must tell obviously equal and different values apart.
+#[tokio::test]
+async fn every_path_answers_both_ways() {
+    for (a, b, expected) in [("x", "x", true), ("x", "y", false)] {
+        let actual = observe("==", &json!(a), &json!(b)).await;
+        for (path, value) in actual.as_object().unwrap() {
+            assert_eq!(*value, json!(expected), "`{path}` on {a} == {b}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn loose_equality_stays_as_recorded() {
+    let mut changed = Vec::new();
+    for row in rows() {
+        let actual = observe("==", &row["a"], &row["b"]).await;
+        for (path, value) in actual.as_object().unwrap() {
+            if row["loose"][path] != *value {
+                changed.push(format!(
+                    "{} == {} on `{path}`: recorded {}, got {value}",
+                    row["a"], row["b"], row["loose"][path]
+                ));
+            }
+        }
+    }
+    assert!(changed.is_empty(), "{}", changed.join("\n"));
+}
