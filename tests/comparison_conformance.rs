@@ -142,7 +142,11 @@ async fn loose_equality_in_server_rendered_views_matches_browser() {
     for row in rows() {
         let a = &row["a"];
         let b = &row["b"];
-        let expected = row["loose"]["web"].as_bool().unwrap();
+        let expected = row["loose"]["ssr"].as_bool().unwrap();
+        assert_eq!(
+            row["loose"]["ssr"], row["loose"]["web"],
+            "SSR loose equality for {a} == {b} should match browser"
+        );
         let source = format!(
             "@App\nname = SSR\ntype = REST\n\n@Frontend\ntype = rune-web\npath = %ROOT%\npage = home\n\n@Logic/home\nstate:\n    a = {a}\n    b = {b}\n\n@Page/home\ntitle = SSR\nlogic = home\nview:\n    main:\n        if a == b:\n            p \"EQ_YES\"\n        if a != b:\n            p \"NE_YES\"\n"
         );

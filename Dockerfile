@@ -10,6 +10,7 @@ COPY runtime/rune-web/package.json runtime/rune-web/package-lock.json ./
 RUN npm ci
 
 COPY runtime/rune-web/ ./
+COPY runtime/rune-emulator/src /src/runtime/rune-emulator/src
 RUN npm run build
 
 # ---------------------------------------------------------------------------
