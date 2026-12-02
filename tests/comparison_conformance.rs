@@ -120,3 +120,37 @@ async fn strict_operators_inside_text_are_text() {
         assert_eq!(native(steps, &a, &b).await, json!(true), "{steps}");
     }
 }
+
+/// Server-rendered pages have their own condition evaluator.
+#[tokio::test]
+async fn strict_equality_works_in_server_rendered_views() {
+    let document = parse_rune(
+        "@App\nname = SSR\ntype = REST\n\n@Frontend\ntype = rune-web\npath = %ROOT%\npage = home\n\n@Logic/home\nstate:\n    text = \"7\"\n    number = 7\n\n@Page/home\ntitle = SSR\nlogic = home\nview:\n    main:\n        if text === number:\n            p \"WRONG\"\n        if text !== number:\n            p \"DIFFERENT\"\n        if number === 7:\n            p \"SAME\"\n",
+    )
+    .unwrap();
+    let html = rune_runtime::apps::rune_web::render_html_for_path(&document, "/").await.unwrap();
+    let body = html.split("<script").next().unwrap();
+    assert!(!body.contains("WRONG"), "{body}");
+    assert!(body.contains("DIFFERENT") && body.contains("SAME"), "{body}");
+}
+
+/// `vectrune test` assertions accept the strict operators and fail when they should.
+#[test]
+fn strict_operators_work_in_test_assertions() {
+    let dir = tempfile::tempdir().unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.path().join(name), text).unwrap();
+    write("app.rune", "#!RUNE\n@App\nname = T\ntype = REST\n\n@Route/GET/x\nrun:\n    respond 200 { n: 7, s: \"7\" }\n");
+    let run = |assertion: &str| {
+        write("a.test.rune", &format!("#!RUNE\nimport \"app.rune\"\n\n@Test/Strict\nrun:\n    request = {{ method: \"GET\", path: \"/x\" }}\n    response = test-request request\n    assert {assertion}\n"));
+        std::process::Command::new(env!("CARGO_BIN_EXE_vectrune"))
+            .args(["test", dir.path().to_str().unwrap(), "--type", "native"])
+            .output()
+            .unwrap()
+            .status
+            .success()
+    };
+    assert!(run("response.body.n === 7"));
+    assert!(run("response.body.s !== 7"));
+    assert!(!run("response.body.s === 7"));
+    assert!(!run("response.body.n !== 7"));
+}
