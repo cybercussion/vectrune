@@ -1032,6 +1032,10 @@ pub(crate) fn expression_tokens(source: &str) -> Vec<&str> {
                 ('+', '+') | ('-', '-') | ('=', '>') | ('?', '?') | ('?', '.')) {
                 end = index + next.len_utf8();
                 chars.next();
+                if next == '=' && matches!(ch, '=' | '!') && chars.peek().is_some_and(|(_, c)| *c == '=') {
+                    end += 1;
+                    chars.next();
+                }
             }
         }
         tokens.push(&source[start..end]);

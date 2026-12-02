@@ -1,4 +1,5 @@
 import { compileCoreExpression } from './core_expression';
+import { strictEqual } from './equality';
 import './emulator';
 // ============================================================================
 // Expression evaluation engine
@@ -878,7 +879,13 @@ export function compileExpression(expr: string, depth = 0): CompiledExpr {
     return (scope: Scope) => cParts.every((fn) => Boolean(fn(scope)));
   }
 
-  // 14. Comparison == and !=
+  // 14. Comparison ===, !==, == and !=
+  for (const operator of [' === ', ' !== ']) if (includesTopLevel(trimmed, operator)) {
+    const [left, right] = splitTopLevel(trimmed, operator);
+    const cL = compileExpression(left, nextDepth);
+    const cR = compileExpression(right, nextDepth);
+    return (scope: Scope) => strictEqual(cL(scope), cR(scope)) === (operator === ' === ');
+  }
   if (includesTopLevel(trimmed, ' != ')) {
     const [left, right] = splitTopLevel(trimmed, ' != ');
     const cL = compileExpression(left, nextDepth);

@@ -32,8 +32,8 @@ internal class SourceLexer(private val tokens: SourceTokens) : LexerBase() {
     private val number = Pattern.compile("[0-9]+(?:\\.[0-9]+)?(?:[eE][+-]?[0-9]+)?").matcher("")
     private val interpolation = Pattern.compile("\\{[A-Za-z_][A-Za-z0-9_.:\\[\\]-]*}").matcher("")
     private val operator = Pattern.compile(
-        if (isVect) "==|!=|<=|>=|<-|->|&&|\\|\\||\\.\\.|[=<>+*/%&|!-]"
-        else "==|!=|<=|>=|<-|=>|\\+\\+|--|[=<>+*/&|!-]"
+        if (isVect) "===|!==|==|!=|<=|>=|<-|->|&&|\\|\\||\\.\\.|[=<>+*/%&|!-]"
+        else "===|!==|==|!=|<=|>=|<-|=>|\\+\\+|--|[=<>+*/&|!-]"
     ).matcher("")
 
     override fun start(buffer: CharSequence, startOffset: Int, endOffset: Int, initialState: Int) {

@@ -647,7 +647,7 @@ fn render_view_node(node: &ast::ViewNode, data: &JsonMap<String, JsonValue>, loc
                 let val_trimmed = value.trim();
                 let prop_val = if val_trimmed.starts_with('{') && val_trimmed.ends_with('}') {
                     let expression = &val_trimmed[1..val_trimmed.len() - 1];
-                    if expression.contains(" == ") || expression.contains(" != ") || expression.contains(" >= ") || expression.contains(" <= ") || expression.contains(" > ") || expression.contains(" < ") {
+                    if expression.contains(" === ") || expression.contains(" !== ") || expression.contains(" == ") || expression.contains(" != ") || expression.contains(" >= ") || expression.contains(" <= ") || expression.contains(" > ") || expression.contains(" < ") {
                         JsonValue::Bool(evaluate_condition(expression, data, locals))
                     } else {
                         resolve_expression_value(expression, data, locals).unwrap_or(JsonValue::Null)
@@ -1121,6 +1121,13 @@ fn evaluate_condition(condition: &str, data: &JsonMap<String, JsonValue>, locals
     }
     if let Some((left, right)) = trimmed.split_once(" && ") {
         return evaluate_condition(left, data, locals) && evaluate_condition(right, data, locals);
+    }
+    for operator in [" === ", " !== "] {
+        if let Some((left, right)) = trimmed.split_once(operator) {
+            let left = resolve_expression_value(left, data, locals).unwrap_or(JsonValue::Null);
+            let right = resolve_expression_value(right, data, locals).unwrap_or(JsonValue::Null);
+            return crate::equality::strict_eq(&left, &right) == (operator == " === ");
+        }
     }
     if let Some((left, right)) = trimmed.split_once(" != ") {
         return resolve_expression_value(left, data, locals) != resolve_expression_value(right, data, locals);

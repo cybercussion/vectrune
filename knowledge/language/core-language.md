@@ -589,6 +589,24 @@ Examples in the current codebase include:
 
 Comparison operators like `>`, `<`, `==`, `!=` work in conditional expressions and do not conflict with multiline key markers.
 
+### Relaxed `==` and exact `===`
+
+`==` is relaxed. It can treat text and numbers as equal, and some paths convert more than others.
+`===` and `!==` are exact and give the same answer everywhere: same type and same value, with no conversion.
+
+| Comparison | Result |
+|---|---|
+| `"7" === 7` | false |
+| `"1.10" === "1.1"` | false |
+| `3 === 3.0` | true: numbers compare by value |
+| `[1, 2] === [1, 2]` | true: lists and objects compare by content |
+| `{ a: 1, b: 2 } === { b: 2, a: 1 }` | true: key order does not matter |
+
+A missing value counts as `null`. Use `===` for ids and typed answers. See the
+[strict equality example](../../examples/language/strict_equality.rune).
+
+`tests/conformance/comparisons.json` records what `==` returns on each path, so it only changes on purpose.
+
 Native `if` conditions evaluate numeric arithmetic on either side of a
 comparison. Use parentheses to group operations. For example,
 `if correct * 100 >= pass_percent * total:` compares the computed values.

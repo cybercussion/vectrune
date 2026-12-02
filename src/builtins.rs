@@ -309,7 +309,7 @@ pub async fn call_builtin(
                     rest = rest.trim_start();
                     let offset = expression.len() - rest.len();
                     rest = &rest[token.len()..];
-                    if matches!(token, "==" | "!=") {
+                    if matches!(token, "==" | "!=" | "===" | "!==") {
                         return Some((
                             expression[..offset].trim().to_string(),
                             token.to_string(),
@@ -392,6 +392,8 @@ pub async fn call_builtin(
             match op {
                 "==" => equal,
                 "!=" => !equal,
+                "===" => crate::equality::strict_eq(&lv, &rv),
+                "!==" => !crate::equality::strict_eq(&lv, &rv),
                 _ => false,
             }
         }

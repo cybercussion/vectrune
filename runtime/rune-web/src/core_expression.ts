@@ -1,4 +1,5 @@
 // Canonical expression AST shared by Rune-Web, the emulator and native Vect scripts.
+import { strictEqual } from './equality';
 import { entitiesChanged } from './pixel3d/entities';
 import { formatRuneSource } from './rune_fmt';
 import { parseRuneSource } from './rune_parse';
@@ -22,7 +23,7 @@ export type Expr =
 type Token = { value: string; kind: string };
 const precedence: Record<string, number> = {
   '??': 1, or: 2, '||': 2, and: 3, '&&': 3,
-  '==': 4, '!=': 4, contains: 4, '<': 5, '>': 5, '<=': 5, '>=': 5,
+  '==': 4, '!=': 4, '===': 4, '!==': 4, contains: 4, '<': 5, '>': 5, '<=': 5, '>=': 5,
   '+': 6, '-': 6, '*': 7, '/': 7, '%': 7,
 };
 export const coreFunctions: Record<string, (...args: any[]) => any> = {
@@ -116,7 +117,7 @@ function tokenize(source: string): Token[] {
     }
     const id = tail.match(/^[A-Za-z_$][\w$]*/);
     if (id) { out.push({ kind: 'id', value: id[0] }); i += id[0].length; continue; }
-    const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
+    const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||===|!==|==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
     if (!op) throw new Error(`Unexpected token: ${tail.slice(0, 20)}`);
     out.push({ kind: 'op', value: op[0] }); i += op[0].length;
   }
@@ -323,6 +324,7 @@ export function evaluateCoreExpression(e: Expr, scope: Record<string, any>, func
         case '/': return x / y; case '%': return x % y;
         case '==': return (x == null && y == null) || String(x) === String(y);
         case '!=': return !(x == null && y == null) && String(x) !== String(y);
+        case '===': return strictEqual(x, y); case '!==': return !strictEqual(x, y);
         case '<': return x < y; case '>': return x > y; case '<=': return x <= y; case '>=': return x >= y;
         case 'contains': return String(x).toLowerCase().includes(String(y).toLowerCase());
       }

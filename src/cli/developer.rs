@@ -796,7 +796,7 @@ fn command_diagnostics(doc: &RuneDocument) -> Vec<Diagnostic> {
                 || command.split_whitespace().any(|w| {
                     matches!(
                         w,
-                        "+" | "-" | "*" | "/" | "==" | "!=" | ">" | "<" | ">=" | "<="
+                        "+" | "-" | "*" | "/" | "===" | "!==" | "==" | "!=" | ">" | "<" | ">=" | "<="
                     )
                 })
             {

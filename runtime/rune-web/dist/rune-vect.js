@@ -24,6 +24,18 @@ var __RuneVect = (() => {
     run: () => run
   });
 
+  // src/equality.ts
+  function strictEqual(a, b) {
+    if (a === b) return true;
+    if (a == null || b == null) return a == null && b == null;
+    if (typeof a !== "object" || typeof b !== "object") return false;
+    if (Array.isArray(a) || Array.isArray(b))
+      return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((value, i) => strictEqual(value, b[i]));
+    const left = a, right = b;
+    const keys = Object.keys(left);
+    return keys.length === Object.keys(right).length && keys.every((key) => Object.prototype.hasOwnProperty.call(right, key) && strictEqual(left[key], right[key]));
+  }
+
   // src/pixel3d/entities.ts
   var active;
   var groups = /* @__PURE__ */ new WeakMap();
@@ -60,6 +72,8 @@ var __RuneVect = (() => {
   var ASSIGN_OPS = /* @__PURE__ */ new Set(["=", "+=", "-=", "*=", "/="]);
   var SPACED_OPS = /* @__PURE__ */ new Set([
     "=",
+    "===",
+    "!==",
     "==",
     "!=",
     "<=",
@@ -145,6 +159,7 @@ var __RuneVect = (() => {
       }
       if (i + 1 < len && TWO_CHAR_OPS.has(source.slice(i, i + 2))) {
         end = i + 2;
+        if (source[end] === "=" && /^[=!]=$/.test(source.slice(i, end))) end++;
       }
       i = end;
       tokens.push({ text: source.slice(start, end), start, end });
@@ -831,6 +846,8 @@ var __RuneVect = (() => {
     "&&": 3,
     "==": 4,
     "!=": 4,
+    "===": 4,
+    "!==": 4,
     contains: 4,
     "<": 5,
     ">": 5,
@@ -972,7 +989,7 @@ var __RuneVect = (() => {
         i += id[0].length;
         continue;
       }
-      const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
+      const op = tail.match(/^(?:\.\.\.|\?\?|&&|\|\||===|!==|==|!=|<=|>=|=>|[+*/%<>()\[\]{},.:?!-])/);
       if (!op) throw new Error(`Unexpected token: ${tail.slice(0, 20)}`);
       out.push({ kind: "op", value: op[0] });
       i += op[0].length;
@@ -1265,6 +1282,10 @@ var __RuneVect = (() => {
             return x == null && y == null || String(x) === String(y);
           case "!=":
             return !(x == null && y == null) && String(x) !== String(y);
+          case "===":
+            return strictEqual(x, y);
+          case "!==":
+            return !strictEqual(x, y);
           case "<":
             return x < y;
           case ">":

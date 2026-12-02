@@ -304,7 +304,7 @@ fn split_comparison(expr: &str) -> Option<(&str, &str, &str)> {
         match token {
             "(" | "[" | "{" => depth += 1,
             ")" | "]" | "}" => depth = depth.saturating_sub(1),
-            "==" | "!=" | ">=" | "<=" | ">" | "<" if depth == 0 => {
+            "===" | "!==" | "==" | "!=" | ">=" | "<=" | ">" | "<" if depth == 0 => {
                 return Some((expr[..offset].trim_end(), token, rest.trim_start()));
             }
             _ => {}
@@ -339,6 +339,8 @@ pub fn eval_condition(ctx: &Context, expr: &str, it: Option<&JsonValue>) -> bool
         };
         let ordering = loose_cmp(&left, &right);
         return match operator {
+            "===" => crate::equality::strict_eq(&left, &right),
+            "!==" => !crate::equality::strict_eq(&left, &right),
             "==" => ordering == Some(Equal),
             "!=" => ordering != Some(Equal),
             ">=" => matches!(ordering, Some(Greater | Equal)),

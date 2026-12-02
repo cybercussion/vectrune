@@ -159,6 +159,8 @@ Conditions are evaluated by the shared `eval_condition` engine in `src/core/mod.
 |---|---|
 | `==` | Equal (loose: numeric strings compared as numbers) |
 | `!=` | Not equal |
+| `===` | Exactly equal: same type and value, no conversion |
+| `!==` | Not exactly equal |
 | `>` | Greater than |
 | `<` | Less than |
 | `>=` | Greater than or equal |

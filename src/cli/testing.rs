@@ -190,7 +190,7 @@ pub(super) fn assertion(expression: &str, ctx: &Context) -> Result<()> {
         if depth != 0 {
             continue;
         }
-        for operator in ["==", "!=", ">=", "<=", ">", "<", " contains "] {
+        for operator in ["===", "!==", "==", "!=", ">=", "<=", ">", "<", " contains "] {
             if expression[index..].starts_with(operator) {
                 let left = operand(&expression[..index], ctx)?;
                 let right = operand(&expression[index + operator.len()..], ctx)?;
@@ -207,6 +207,8 @@ pub(super) fn assertion(expression: &str, ctx: &Context) -> Result<()> {
                 let passed = match operator {
                     "==" => equal,
                     "!=" => !equal,
+                    "===" => crate::equality::strict_eq(&left, &right),
+                    "!==" => !crate::equality::strict_eq(&left, &right),
                     ">" => ordering == Some(Greater),
                     "<" => ordering == Some(Less),
                     ">=" => matches!(ordering, Some(Greater | Equal)),
