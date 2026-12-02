@@ -927,19 +927,20 @@
       "id": "memory-set",
       "category": "native",
       "name": "memory.set",
-      "signature": "memory.set <key> [value]",
+      "signature": "memory.set <key> [value]\nmemory.set <path> <value> --key-from-context",
       "summary": "Store a value in the process memory backend.",
       "sources": [
         "src/builtins/builtin/memory.rs"
       ],
       "returns": "Uses an exact context-variable lookup for value; otherwise stores literal text. If omitted, value uses the key token.",
-      "errors": "Missing key is a builtin error.",
-      "example": "memory.set \"user\" body",
+      "errors": "Missing key or a context key that does not resolve to a nonempty string is a builtin error.",
+      "example": "memory.set \"user\" body\nmemory.set path.params.id record --key-from-context",
       "parameters": [],
       "aliases": [
         "set-memory"
       ],
       "notes": [
+        "Keys are literal by default. In native Rune, --key-from-context resolves the key operand against the current context and requires an explicit value.",
         "The implemented VECTRUNE_MEMORY_BACKEND is memory. State is process-local and is lost on restart."
       ],
       "fields": []
@@ -948,19 +949,20 @@
       "id": "memory-get",
       "category": "native",
       "name": "memory.get",
-      "signature": "result = memory.get <key>",
+      "signature": "result = memory.get <key>\nresult = memory.get <path> --key-from-context",
       "summary": "Read a value from the process memory backend.",
       "sources": [
         "src/builtins/builtin/memory.rs"
       ],
       "returns": "Assigns the stored JSON value and ___last_exec_result___ when found. A missing key logs a warning and leaves the context unchanged; it does not assign null.",
-      "errors": "Missing key is a builtin error.",
-      "example": "user = memory.get \"user\"",
+      "errors": "Missing key or a context key that does not resolve to a nonempty string is a builtin error.",
+      "example": "user = memory.get \"user\"\nstored = memory.get path.params.id --key-from-context",
       "parameters": [],
       "aliases": [
         "get-memory"
       ],
       "notes": [
+        "Keys are literal by default. In native Rune, --key-from-context resolves the key operand against the current context.",
         "The implemented VECTRUNE_MEMORY_BACKEND is memory. State is process-local and is lost on restart."
       ],
       "fields": []

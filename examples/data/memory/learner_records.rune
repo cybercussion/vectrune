@@ -1,0 +1,19 @@
+#!RUNE
+
+@App
+name = Learner records
+type = REST
+
+@Route/PUT/learners/{id}
+run:
+    record = parse-json body
+    memory.set path.params.id record --key-from-context
+    respond 200 record
+
+@Route/GET/learners/{id}
+run:
+    record = memory.get id --key-from-context
+    found = is-set record
+    if found == true:
+        respond 200 record
+    respond 404 "Learner record not found"

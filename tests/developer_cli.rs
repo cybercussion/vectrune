@@ -5,6 +5,15 @@ use std::fs;
 fn cli() -> Command {
     assert_cmd::cargo::cargo_bin_cmd!("vectrune")
 }
+
+#[test]
+fn memory_keys_can_resolve_to_separate_learner_records() {
+    let suite = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/data/memory/learner_records.test.rune");
+    let report = json(cli().arg("test").arg(suite).arg("--json"), true);
+    assert_eq!(report["passed"], 3, "{report}");
+}
+
 fn json(command: &mut Command, success: bool) -> Value {
     let output = command.output().unwrap();
     assert_eq!(

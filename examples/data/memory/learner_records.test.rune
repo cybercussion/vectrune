@@ -1,0 +1,69 @@
+#!RUNE
+import "learner_records.rune"
+
+@Route/POST/test/invalid-key
+run:
+    record = parse-json body
+    memory.set record.key record --key-from-context
+    respond 200 record
+
+@Route/GET/test/invalid-key
+run:
+    record = memory.get missing_key --key-from-context
+    respond 200 record
+
+@Test/SeparateLearnerRecords
+run:
+    request = { method: "PUT", path: "/learners/alex", body: { name: "Alex", points: 2 } }
+    response = test-request request
+    assert response.status == 200
+    request = { method: "PUT", path: "/learners/sam", body: { name: "Sam", points: 5 } }
+    response = test-request request
+    assert response.status == 200
+    request = { path: "/learners/alex" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.name == "Alex"
+    assert response.body.points == 2
+    request = { path: "/learners/sam" }
+    response = test-request request
+    assert response.status == 200
+    assert response.body.name == "Sam"
+    assert response.body.points == 5
+    request = { path: "/learners/unknown" }
+    response = test-request request
+    assert response.status == 404
+
+@Test/LiteralAndContextKeys
+run:
+    key = "resolved"
+    literal = { points: 1 }
+    dynamic = { points: 2 }
+    memory.set key literal
+    set-memory key dynamic --key-from-context
+    bare = memory.get key
+    quoted = get-memory "key"
+    resolved = get-memory key --key-from-context
+    assert bare.points == 1
+    assert quoted.points == 1
+    assert resolved.points == 2
+    memory.set "$key" literal
+    symbol = memory.get "$key"
+    assert symbol.points == 1
+
+@Test/InvalidContextKeys
+run:
+    request = { method: "POST", path: "/test/invalid-key", body: { key: 5 } }
+    response = test-request request
+    assert response.status == 500
+    assert response.text contains "record.key"
+    request = { method: "POST", path: "/test/invalid-key", body: { key: "" } }
+    response = test-request request
+    assert response.status == 500
+    request = { path: "/test/invalid-key" }
+    response = test-request request
+    assert response.status == 500
+    assert response.text contains "missing_key"
+    fallback = memory.get record.key
+    written = is-set fallback
+    assert written == false

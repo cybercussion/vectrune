@@ -148,6 +148,11 @@ builtins:
       - set-memory
     category: memory
     summary: Persist a value in shared memory.
+    arguments:
+      - name: key
+        description: Literal key, or a context path when the command ends with --key-from-context.
+      - name: value
+        description: Value to store. Required when resolving the key from context.
     sources:
       - src/builtins.rs
       - src/builtins/builtin/memory.rs
@@ -156,6 +161,9 @@ builtins:
       - get-memory
     category: memory
     summary: Retrieve a value from shared memory.
+    arguments:
+      - name: key
+        description: Literal key, or a context path when followed by --key-from-context.
     sources:
       - src/builtins.rs
       - src/builtins/builtin/memory.rs
