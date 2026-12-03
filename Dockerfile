@@ -29,7 +29,7 @@ RUN mkdir -p src \
     && rm -rf src build.rs
 
 # Copy application sources and compile the real binary
-COPY build.rs ./
+COPY build.rs LICENSE ./
 COPY src ./src
 COPY knowledge ./knowledge
 COPY native ./native
