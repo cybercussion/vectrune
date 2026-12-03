@@ -125,13 +125,43 @@ async fn strict_operators_inside_text_are_text() {
 #[tokio::test]
 async fn strict_equality_works_in_server_rendered_views() {
     let document = parse_rune(
-        "@App\nname = SSR\ntype = REST\n\n@Frontend\ntype = rune-web\npath = %ROOT%\npage = home\n\n@Logic/home\nstate:\n    text = \"7\"\n    number = 7\n\n@Page/home\ntitle = SSR\nlogic = home\nview:\n    main:\n        if text === number:\n            p \"WRONG\"\n        if text !== number:\n            p \"DIFFERENT\"\n        if number === 7:\n            p \"SAME\"\n",
+        "@App\nname = SSR\ntype = REST\n\n@Frontend\ntype = rune-web\npath = %ROOT%\npage = home\n\n@Logic/home\nstate:\n    text = \"7\"\n    number = 7\n\n@Page/home\ntitle = SSR\nlogic = home\nview:\n    main:\n        if text === number:\n            p \"WRONG\"\n        if text !== number:\n            p \"DIFFERENT\"\n        if number === 7:\n            p \"SAME\"\n        if text == number:\n            p \"LOOSE_MATCH\"\n        if text != number:\n            p \"LOOSE_MISMATCH\"\n",
     )
     .unwrap();
     let html = rune_runtime::apps::rune_web::render_html_for_path(&document, "/").await.unwrap();
     let body = html.split("<script").next().unwrap();
     assert!(!body.contains("WRONG"), "{body}");
-    assert!(body.contains("DIFFERENT") && body.contains("SAME"), "{body}");
+    assert!(!body.contains("LOOSE_MISMATCH"), "{body}");
+    assert!(body.contains("DIFFERENT") && body.contains("SAME") && body.contains("LOOSE_MATCH"), "{body}");
+}
+
+/// Server-rendered loose `==` / `!=` must agree with the browser evaluator across the conformance matrix.
+#[tokio::test]
+async fn loose_equality_in_server_rendered_views_matches_browser() {
+    let mut mismatches = Vec::new();
+    for row in rows() {
+        let a = &row["a"];
+        let b = &row["b"];
+        let expected = row["loose"]["ssr"].as_bool().unwrap();
+        assert_eq!(
+            row["loose"]["ssr"], row["loose"]["web"],
+            "SSR loose equality for {a} == {b} should match browser"
+        );
+        let source = format!(
+            "@App\nname = SSR\ntype = REST\n\n@Frontend\ntype = rune-web\npath = %ROOT%\npage = home\n\n@Logic/home\nstate:\n    a = {a}\n    b = {b}\n\n@Page/home\ntitle = SSR\nlogic = home\nview:\n    main:\n        if a == b:\n            p \"EQ_YES\"\n        if a != b:\n            p \"NE_YES\"\n"
+        );
+        let document = parse_rune(&source).unwrap();
+        let html = rune_runtime::apps::rune_web::render_html_for_path(&document, "/").await.unwrap();
+        let body = html.split("<script").next().unwrap();
+        let eq_yes = body.contains("EQ_YES");
+        let ne_yes = body.contains("NE_YES");
+        if eq_yes != expected || ne_yes != !expected {
+            mismatches.push(format!(
+                "{a} == {b}: browser expects {expected}, SSR got eq={eq_yes}, ne={ne_yes}"
+            ));
+        }
+    }
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
 }
 
 /// `vectrune test` assertions accept the strict operators and fail when they should.

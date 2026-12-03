@@ -10,6 +10,7 @@ COPY runtime/rune-web/package.json runtime/rune-web/package-lock.json ./
 RUN npm ci
 
 COPY runtime/rune-web/ ./
+COPY runtime/rune-emulator/src /src/runtime/rune-emulator/src
 RUN npm run build
 
 # ---------------------------------------------------------------------------
@@ -19,7 +20,7 @@ FROM rust:1-bookworm AS builder
 WORKDIR /src
 
 # Pre-compile dependencies for fast incremental builds
-COPY Cargo.toml Cargo.lock ./
+COPY Cargo.toml Cargo.loc[k] ./
 RUN mkdir -p src \
     && printf 'fn main() {}\n' > src/main.rs \
     && printf '' > src/lib.rs \
@@ -28,7 +29,7 @@ RUN mkdir -p src \
     && rm -rf src build.rs
 
 # Copy application sources and compile the real binary
-COPY build.rs ./
+COPY build.rs LICENSE ./
 COPY src ./src
 COPY knowledge ./knowledge
 COPY native ./native

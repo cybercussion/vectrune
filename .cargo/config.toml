@@ -1,0 +1,4 @@
+[alias]
+# Re-run a failing test with full debug info and backtrace line numbers:
+#   RUST_BACKTRACE=1 cargo test-debug --test <suite> <test_name>
+test-debug = "test --profile test-debug"
